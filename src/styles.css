@@ -19606,7 +19606,7 @@ body:has(.app-root.is-public) {
 
 /* the shirt preview's side tag, top left of the picture box (30 Nov 2026) */
 .pg-hero { position: relative; }
-@media (min-width: 48rem) { .pg-hero { position: sticky; } }
+@media (min-width: 48rem) { .pg-hero { position: sticky; top: var(--pg-hero-top, 0); } }
 .pg-side-tag {
   position: absolute;
   top: 0.6rem;

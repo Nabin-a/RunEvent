@@ -343,7 +343,9 @@ export function ShirtGallery({
 
   return (
     <div className="pg" ref={galleryRef}>
-      <figure className="pg-hero" ref={heroRef} style={{ top: barH + 12 }}>
+      {/* the sticky offset as a variable: only the wide layout sticks; on phones the box is
+          positioned for its side tag, and a plain "top" would push it down over the styles */}
+      <figure className="pg-hero" ref={heroRef} style={{ '--pg-hero-top': `${barH + 12}px` } as React.CSSProperties}>
         {/* which side is on screen (30 Nov 2026, user request): a tag on the picture */}
         {backSrc && (
           <span className={`pg-side-tag${shownBack ? ' is-back' : ''}`} aria-live="polite">
