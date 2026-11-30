@@ -127,32 +127,32 @@ export function ProductPhoto({
     />
   );
   if (!back || flip !== 'button') return img;
-  // the same as the race shirt preview (30 Nov 2026, user request): a "ด้านหน้า / ด้านหลัง" tag on
-  // the picture, and the two-part switch (touch screens always; with a mouse when the card is
-  // pointed at or holds the focus)
-  const pick = (toBack: boolean) => (e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setPinned(toBack);
-    setHover(false);
-  };
+  // souvenir shirts (30 Nov 2026, user requests): one small tag in the picture's corner says the
+  // side on screen and turns the shirt when pressed; a tap or a sideways swipe on the picture works
+  // too, and a mouse over it shows the back. Nothing else covers the picture on a small card.
   return (
     <>
       {img}
-      <span className={`photo-side-tag${showBack ? ' is-back' : ''}`} aria-hidden="true">
-        {tx(showBack ? 'ด้านหลัง' : 'ด้านหน้า')}
-      </span>
-      <span className="photo-side" role="group" aria-label={tx('ด้านของสินค้า')}>
-        {/* small cards on phones say just "หน้า | หลัง" (the button keeps its full name) */}
-        <button ref={btnRef} type="button" aria-pressed={!showBack} aria-label={tx('ด้านหน้า')} onPointerEnter={enter} onPointerLeave={leave} onClick={pick(false)}>
-          <span className="photo-side-pre">{tx('ด้าน')}</span>
-          {tx('หน้า')}
-        </button>
-        <button type="button" aria-pressed={showBack} aria-label={tx('ด้านหลัง')} onPointerEnter={enter} onPointerLeave={leave} onClick={pick(true)}>
-          <span className="photo-side-pre">{tx('ด้าน')}</span>
-          {tx('หลัง')}
-        </button>
-      </span>
+      <button
+        ref={btnRef}
+        type="button"
+        className={`photo-side-tag${showBack ? ' is-back' : ''}`}
+        aria-pressed={showBack}
+        aria-label={showBack ? tx('ด้านหลัง กดเพื่อดูด้านหน้า') : tx('ด้านหน้า กดเพื่อดูด้านหลัง')}
+        onPointerEnter={enter}
+        onPointerLeave={leave}
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          setPinned(!showBack);
+          setHover(false);
+        }}
+      >
+        <span>{tx(showBack ? 'ด้านหลัง' : 'ด้านหน้า')}</span>
+        <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true">
+          <path d="M2.5 6h9l-2.5-2.5M13.5 10h-9l2.5 2.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
     </>
   );
 }
