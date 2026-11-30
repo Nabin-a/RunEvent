@@ -14767,6 +14767,79 @@ body:has(.app-root.is-public) {
   }
 }
 
+/* the cart on phones (30 Nov 2026, user request "fix display mobile screen ตะกร้าสินค้า"):
+   the title above the back button; each line is picture + name/price, then the quantity and a
+   full-size remove button on one row under the name */
+@media (max-width: 48rem) {
+  .sf-checkout-head {
+    flex-direction: column-reverse;
+    align-items: flex-start;
+    gap: 0.5rem;
+  }
+  .sf-checkout-head h2 {
+    font-size: 1.375rem;
+    line-height: 1.3;
+  }
+  .sf-cart-line {
+    grid-template-columns: 4rem minmax(0, 1fr) auto;
+    grid-template-areas:
+      'art copy copy'
+      'art qty remove';
+    align-items: start;
+    gap: 0.6rem 0.75rem;
+    padding: 0.75rem;
+  }
+  .sf-cart-line .sf-cart-art {
+    grid-area: art;
+  }
+  .sf-cart-line .sf-cart-copy {
+    grid-area: copy;
+  }
+  .sf-cart-line .sf-cart-copy strong {
+    line-height: 1.35;
+  }
+  .sf-cart-line .sf-qty {
+    grid-area: qty;
+    grid-column: auto;
+    justify-self: start;
+  }
+  .sf-cart-line .sf-cart-remove {
+    grid-area: remove;
+    grid-column: auto;
+    justify-self: end;
+    align-self: center;
+    min-height: 2.25rem;
+    padding: 0 0.75rem;
+    border: 1px solid var(--line-medium);
+    border-radius: var(--radius-pill);
+    color: var(--danger-ink);
+    text-decoration: none;
+    font-weight: 600;
+  }
+  .sf-cart-line .sf-cart-remove:focus-visible {
+    outline: 2px solid var(--brand);
+    outline-offset: 2px;
+  }
+  .sf-subtotal {
+    align-items: baseline;
+  }
+}
+
+/* the shop's summary step (30 Nov 2026): a product name is the row's label and is long, so each
+   item shows its name on one line and the size, quantity and seller under it, at every width */
+.sf-checkout .reg-review-part[data-review='items'] .reg-review-rows > div {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.1rem;
+}
+.sf-checkout .reg-review-part[data-review='items'] .reg-review-rows dt {
+  color: var(--ink-primary);
+  font-weight: 600;
+}
+.sf-checkout .reg-review-part[data-review='items'] .reg-review-rows dd {
+  color: var(--ink-secondary);
+  font-size: 0.8125rem;
+}
+
 /* =====================================================================
    Registration souvenir step (forms A and B): several items, sizes and quantities
    ===================================================================== */
@@ -19665,3 +19738,24 @@ body:has(.app-root.is-public) {
 .photo-side-tag::after { content: ''; position: absolute; inset: -0.4rem -0.3rem; }
 .photo-side-tag.is-back { background: var(--ink-primary); border-color: var(--ink-primary); color: var(--bg-surface); }
 .photo-side-tag:focus-visible { outline: 2px solid var(--focus-ring, var(--ink-primary)); outline-offset: 2px; }
+
+/* the emergency contact's list (30 Nov 2026): fills the three fields under it */
+.reg-lab-ec-pick {
+  margin: 0.35rem 0 0.85rem;
+}
+
+/* the tag after a taken choice in a dropdown, e.g. "สมัครแล้ว" (30 Nov 2026) */
+.kr-menu-tag {
+  display: inline-block;
+  margin-left: 0.4rem;
+  padding: 0.05rem 0.45rem;
+  border: 1px solid var(--line-medium);
+  border-radius: var(--radius-pill);
+  background: var(--bg-subtle, var(--bg-surface));
+  color: var(--ink-secondary);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  line-height: 1.5;
+  vertical-align: 0.1em;
+  white-space: nowrap;
+}

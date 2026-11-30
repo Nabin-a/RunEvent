@@ -27,6 +27,8 @@ export type SelectMenuOption = {
   /** already taken elsewhere (e.g. a friend already on this order): a check before the label;
    *  usually with `disabled` (30 Nov 2026) */
   checked?: boolean;
+  /** a small tag after the label saying why the choice is taken, e.g. "สมัครแล้ว" (30 Nov 2026) */
+  tag?: string;
 };
 
 export function SelectMenu({
@@ -280,10 +282,13 @@ export function SelectMenu({
                   <path d="M3 8.5l3.2 3L13 4.5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
                 </svg>
               )}
-              {o.hint ? (
+              {o.hint || o.tag ? (
                 <>
-                  <span className="kr-menu-label">{o.label}</span>
-                  <small className="kr-menu-hint">{o.hint}</small>
+                  <span className="kr-menu-label">
+                    {o.label}
+                    {o.tag && <span className="kr-menu-tag">{o.tag}</span>}
+                  </span>
+                  {o.hint && <small className="kr-menu-hint">{o.hint}</small>}
                 </>
               ) : (
                 o.label

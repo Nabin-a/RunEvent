@@ -782,6 +782,47 @@ export function RegistrationLabView({
     relation: '',
     phone: profile?.phone ?? '',
   };
+  /** the people the emergency contact can be filled from: the profile's contacts and the saved
+   *  friends for your own card; yourself and the other saved friends for someone else's card */
+  const ecChoices: { id: string; name: string; relation: string; phone: string; group: string; hint: string }[] = [];
+  if (forSelf === true) {
+    for (const c of contacts)
+      ecChoices.push({
+        id: `ec:${c.id}`,
+        name: c.contactName,
+        relation: c.relationship,
+        phone: c.phone,
+        group: tx('ผู้ติดต่อฉุกเฉินในโปรไฟล์'),
+        hint: [tx(c.relationship), c.isPrimary ? tx('ผู้ติดต่อหลัก') : ''].filter(Boolean).join(' · '),
+      });
+  } else if (forSelf === false && ownerEmergency.name && ownerEmergency.phone) {
+    ecChoices.push({
+      id: 'owner',
+      name: ownerEmergency.name,
+      relation: '',
+      phone: ownerEmergency.phone,
+      group: tx('บัญชีของฉัน'),
+      hint: tx('ตัวฉัน'),
+    });
+  }
+  for (const pt of saved) {
+    if (forSelf === false && pt.id === savedId) continue;
+    if (!pt.phone?.trim()) continue;
+    const name = `${pt.firstName} ${pt.lastName}`.trim();
+    if (!name) continue;
+    ecChoices.push({
+      id: `pt:${pt.id}`,
+      name,
+      relation: forSelf === true ? pt.relationshipToOwner ?? '' : '',
+      phone: pt.phone,
+      group: tx('เพื่อนที่บันทึกไว้'),
+      hint: forSelf === true && pt.relationshipToOwner ? tx(pt.relationshipToOwner) : '',
+    });
+  }
+  const phoneDigits = (x: string) => x.replace(/\D/g, '');
+  const ecPicked = ecChoices.find(
+    (c) => c.name.trim() === emergencyName.trim() && phoneDigits(c.phone) === phoneDigits(emergencyPhone) && emergencyPhone.trim() !== ''
+  );
   const fillFriend = (p: SavedParticipant | null) => {
     fillFrom(p);
     if (!p?.emergencyContactName?.trim() && !p?.emergencyContactPhone?.trim()) {
@@ -819,7 +860,12 @@ export function RegistrationLabView({
   const pickedEc = contacts.find(
     (c) => c.contactName === emergencyName && c.phone === emergencyPhone
   );
-  const ecFromProfile = forSelf === true && contacts.length > 0 && ecMode === 'saved';
+  // 30 Nov 2026 (user request "ผู้ติดต่อฉุกเฉินอยากให้มี dropdown field แล้วเลือกรายชื่อผู้ติดต่อ"):
+  // the three fields always show, with a list above them to fill them from; no card picker
+  const ecFromProfile = false;
+  void ecMode;
+  void setEcMode;
+  // the "saved / new" tabs are no longer used by the emergency contact (see ecChoices)
   // "from the profile": the runner picks a contact (none is picked for them, 27 Nov 2026)
   const saveEditedContact = async (d: EmergencyContactDraft) => {
     const wasPicked = pickedEc?.id === ecEditId;
@@ -1023,6 +1069,7 @@ export function RegistrationLabView({
     const nick = ptNick(pt);
     return `${nick ? `(${nick}) ` : ''}${en || th}`;
   };
+  void modeTabs;
   const ptMeta = (pt: SavedParticipant) =>
     [
       pt.relationshipToOwner ? tx(pt.relationshipToOwner) : '',
@@ -1456,15 +1503,31 @@ export function RegistrationLabView({
   // and not pickable, with the card it is on
   const whoOptions = [
     ...[...saved].sort(byLastUsed).map((pt) => {
-      const at = people.findIndex((x, k) => k !== editing && !x.isSelf && x.savedId === pt.id);
+      // the same person by English name + date of birth (the server's key), not only the same saved
+      // entry (30 Nov 2026, user request): a card typed in by hand, the account's own card, or a
+      // place this account already holds in the event also mark the friend added and not pickable
+      const norm = (x: string) => x.trim().toLowerCase().replace(/\s+/g, ' ');
+      const ptEn = norm(`${pt.firstNameEn ?? ''} ${pt.lastNameEn ?? ''}`);
+      const ptKey = ptEn && pt.dateOfBirth ? `${ptEn}|${pt.dateOfBirth.slice(0, 10)}` : null;
+      const at = people.findIndex(
+        (x, k) => k !== editing && ((!x.isSelf && x.savedId === pt.id) || (ptKey !== null && x.personKey === ptKey))
+      );
+      const held = at < 0 && ptKey ? group?.heldKeys?.[ptKey] : undefined;
       const meta = ptMeta(pt);
       return {
         value: pt.id,
         label: ptName(pt),
-        hint: at >= 0 ? txf('เพิ่มแล้ว · คนที่ {0}', at + 1) : meta || undefined,
+        hint:
+          at >= 0
+            ? txf('คนที่ {0} ในรายการนี้', at + 1)
+            : held
+              ? txf('ใบสมัคร {0}', held)
+              : meta || undefined,
         group: tx('เพื่อนที่บันทึกไว้'),
-        disabled: at >= 0,
-        checked: at >= 0,
+        disabled: at >= 0 || !!held,
+        checked: at >= 0 || !!held,
+        // a tag says why it is taken (30 Nov 2026, user request "มี tag กำกับด้วยว่าสมัครแล้ว")
+        tag: held ? tx('สมัครแล้ว') : at >= 0 ? tx('อยู่ในรายการแล้ว') : undefined,
       };
     }),
     { value: 'new', label: tx('+ เพิ่มคนใหม่'), hint: tx('กรอกข้อมูลเอง') },
@@ -2018,20 +2081,29 @@ export function RegistrationLabView({
                     const emergencyEl = (
                   <section key="emergency" className="reg-lab-section" aria-labelledby="lab-emergency">
                     <h3 id="lab-emergency">{tx('ผู้ติดต่อฉุกเฉิน')}</h3>
-                    {forSelf === true && contacts.length > 0 && (
-                      <>
-                        {modeTabs(
-                          'lab-ec-mode',
-                          'วิธีระบุผู้ติดต่อฉุกเฉิน',
-                          ecMode,
-                          ['เลือกจากโปรไฟล์', 'กรอกผู้ติดต่อใหม่'],
-                          (mode) => {
-                            setEcMode(mode);
-                            if (mode === 'manual') setEmergency('', '', '');
-                          }
-                        )}
-                        {forSelf === true && step2NoticeEl}
-                      </>
+                    {ecChoices.length > 0 && (
+                      <div className="form-row reg-lab-ec-pick">
+                        <label htmlFor="lab-ec-pick">{tx('เลือกจากรายชื่อผู้ติดต่อ')}</label>
+                        <SelectMenu
+                          id="lab-ec-pick"
+                          value={ecPicked?.id ?? ''}
+                          placeholder={tx('เลือกผู้ติดต่อ หรือกรอกเองด้านล่าง')}
+                          onChange={(v) => {
+                            if (v === 'manual') return setEmergency('', '', '');
+                            const c = ecChoices.find((x) => x.id === v);
+                            if (c) setEmergency(c.name, c.relation, c.phone);
+                          }}
+                          options={[
+                            ...ecChoices.map((c) => ({
+                              value: c.id,
+                              label: tx(c.name),
+                              hint: [c.hint, displayPhone(c.phone)].filter(Boolean).join(' · '),
+                              group: c.group,
+                            })),
+                            { value: 'manual', label: tx('+ กรอกผู้ติดต่อใหม่'), hint: tx('ล้างช่องแล้วกรอกเอง') },
+                          ]}
+                        />
+                      </div>
                     )}
                     {ecFromProfile ? (
                       <div className="reg-lab-zone" {...zoneMark('ec')}>
@@ -2112,7 +2184,7 @@ export function RegistrationLabView({
                         </label>
                         <PhoneInput id="lab-emerg-phone" value={emergencyPhone} onChange={setEmergencyPhone} required />
                       </div>
-                      {forSelf === true && contacts.length === 0 && <div className="reg-lab-full">{step2NoticeEl}</div>}
+                      {forSelf === true && step2NoticeEl && <div className="reg-lab-full">{step2NoticeEl}</div>}
                       {forSelf === true && live.saveEmergencyContacts && (
                         <div className="ship-addr-save-row reg-lab-full">
                           <button type="button" className="btn-secondary" disabled={savingNew} onClick={() => void saveNewContact()}>

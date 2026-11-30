@@ -344,7 +344,12 @@ export function StorefrontView({
                           +
                         </button>
                       </div>
-                      <button type="button" className="sf-cart-remove" onClick={() => setLineQty(idx, 0)}>
+                      <button
+                        type="button"
+                        className="sf-cart-remove"
+                        onClick={() => setLineQty(idx, 0)}
+                        aria-label={txf('ลบ {0} ออกจากตะกร้า', tx(l.prd.nameTh))}
+                      >
                         {tx('ลบ')}
                       </button>
                     </li>

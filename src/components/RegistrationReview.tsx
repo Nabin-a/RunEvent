@@ -75,7 +75,7 @@ export function RegistrationSummary({
       <div className="reg-review-layout">
         <div className="reg-review-card reg-review-details">
           {sections.map((sec) => (
-            <section key={sec.key} className="reg-review-part" aria-labelledby={`rv-${sec.key}`}>
+            <section key={sec.key} className="reg-review-part" data-review={sec.key} aria-labelledby={`rv-${sec.key}`}>
               <header className="reg-review-part-head">
                 <h3 id={`rv-${sec.key}`}>{sec.title}</h3>
                 {sec.editStep !== undefined && editLink(sec.editStep, sec.title)}
