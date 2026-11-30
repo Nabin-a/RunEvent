@@ -214,6 +214,8 @@ export function ShirtGallery({
      a mouse over the picture still shows the back; touch screens get "ด้านหน้า | ด้านหลัง" under
      the name, and a tap or a sideways swipe on the picture; another style starts on its front */
   const [backSide, setBackSide] = useState(false);
+  /** the side the big picture shows now (a mouse over it shows the back too), for its tag */
+  const [shownBack, setShownBack] = useState(false);
   const curId = current?.id;
   useEffect(() => setBackSide(false), [curId]);
   const backSrc = current?.photo ? backPhotoOf(current.photo) : undefined;
@@ -275,6 +277,7 @@ export function ShirtGallery({
           flip="hover"
           backShown={backSide}
           onTouchSide={(side) => setBackSide((b) => (side === 'toggle' ? !b : side === 'back'))}
+          onSideShown={setShownBack}
         />
       ) : (
         // the floating copy shows the side picked
@@ -341,6 +344,12 @@ export function ShirtGallery({
   return (
     <div className="pg" ref={galleryRef}>
       <figure className="pg-hero" ref={heroRef} style={{ top: barH + 12 }}>
+        {/* which side is on screen (30 Nov 2026, user request): a tag on the picture */}
+        {backSrc && (
+          <span className={`pg-side-tag${shownBack ? ' is-back' : ''}`} aria-live="polite">
+            {tx(shownBack ? 'ด้านหลัง' : 'ด้านหน้า')}
+          </span>
+        )}
         {art('pg-hero', tx(current.name))}
         {/* the shirt's name only; the line under it ("รวมในค่าสมัครแล้ว" / "ได้รับเมื่อวิ่งเข้าเส้นชัย")
             was taken off (28 Nov 2026, user request) */}

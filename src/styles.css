@@ -19603,3 +19603,79 @@ body:has(.app-root.is-public) {
    not pickable (30 Nov 2026) */
 .kr-menu-item.is-checked { position: relative; padding-left: 2rem; }
 .kr-menu-item .kr-menu-check { position: absolute; left: 0.7rem; top: 0.75rem; color: var(--forest, currentColor); }
+
+/* the shirt preview's side tag, top left of the picture box (30 Nov 2026) */
+.pg-hero { position: relative; }
+@media (min-width: 48rem) { .pg-hero { position: sticky; } }
+.pg-side-tag {
+  position: absolute;
+  top: 0.6rem;
+  left: 0.6rem;
+  z-index: 1;
+  padding: 0.2rem 0.6rem;
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface);
+  border: 1px solid var(--line-medium);
+  color: var(--ink-secondary);
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1.4;
+  pointer-events: none;
+}
+.pg-side-tag.is-back { background: var(--ink-primary); border-color: var(--ink-primary); color: var(--bg-surface); }
+
+/* souvenir shirts (cards, the shop's product window): the race shirt preview's tag and switch
+   (30 Nov 2026, user request). Their box is positioned (.sv-card-art, .pg-card-art, .sf-dialog-art). */
+.photo-side-tag {
+  position: absolute;
+  top: 0.45rem;
+  left: 0.45rem;
+  z-index: 1;
+  padding: 0.15rem 0.5rem;
+  border: 1px solid var(--line-medium);
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  line-height: 1.4;
+  pointer-events: none;
+}
+.photo-side-tag.is-back { background: var(--ink-primary); border-color: var(--ink-primary); color: var(--bg-surface); }
+.photo-side {
+  position: absolute;
+  bottom: 0.45rem;
+  left: 50%;
+  z-index: 1;
+  display: inline-flex;
+  padding: 0.15rem;
+  border: 1px solid var(--line-medium);
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface);
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.photo-side button {
+  min-height: 1.9rem;
+  padding: 0 0.55rem;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--ink-secondary);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.photo-side button[aria-pressed='true'] { background: var(--ink-primary); color: var(--bg-surface); }
+.photo-side button:focus-visible { outline: 2px solid var(--focus-ring, var(--ink-primary)); outline-offset: 2px; }
+/* with a mouse on a wide screen the switch shows while the picture's box is pointed at or focused */
+@media (hover: hover) and (min-width: 48rem) {
+  .photo-side { opacity: 0; transition: opacity 0.15s ease; }
+  :is(.sv-card-art, .pg-card-art, .sf-dialog-art):is(:hover, :focus-within) .photo-side { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) { .photo-side { transition: none; } }
+@media (max-width: 40rem) {
+  .photo-side .photo-side-pre { display: none; }
+  .photo-side button { padding: 0 0.65rem; }
+}

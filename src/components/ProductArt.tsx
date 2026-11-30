@@ -52,6 +52,7 @@ export function ProductPhoto({
   onError,
   backShown = false,
   onTouchSide,
+  onSideShown,
 }: {
   src: string;
   className?: string;
@@ -63,6 +64,8 @@ export function ProductPhoto({
   backShown?: boolean;
   /** touch screens (no hover): a tap turns the shirt, a sideways swipe picks a side */
   onTouchSide?: (side: 'front' | 'back' | 'toggle') => void;
+  /** told whenever the side on screen changes (mouse over, button, tap): for a "ด้านหน้า/ด้านหลัง" tag */
+  onSideShown?: (back: boolean) => void;
 }) {
   const back = flip === 'none' ? undefined : backPhotoOf(src);
   const [hover, setHover] = useState(false);
@@ -78,6 +81,13 @@ export function ProductPhoto({
   }, [src, back]);
 
   const showBack = !!back && (hover || pinned || backShown);
+  // 'button' photos (souvenir cards, the shop's product window) turn on a tap / swipe themselves
+  const touchSide =
+    onTouchSide ??
+    (flip === 'button' ? (side: 'front' | 'back' | 'toggle') => setPinned((v) => (side === 'toggle' ? !v : side === 'back')) : undefined);
+  const sideRef = useRef(onSideShown);
+  sideRef.current = onSideShown;
+  useEffect(() => sideRef.current?.(showBack), [showBack]);
   const touch = useRef<{ x: number; y: number } | null>(null);
   const enter = (e: React.PointerEvent) => {
     if (back && e.pointerType === 'mouse') setHover(true);
@@ -102,40 +112,47 @@ export function ProductPhoto({
       onPointerEnter={enter}
       onPointerLeave={leave}
       onPointerDown={(e) => {
-        touch.current = back && onTouchSide && e.pointerType !== 'mouse' ? { x: e.clientX, y: e.clientY } : null;
+        touch.current = back && touchSide && e.pointerType !== 'mouse' ? { x: e.clientX, y: e.clientY } : null;
       }}
       onPointerUp={(e) => {
         const t = touch.current;
         touch.current = null;
-        if (!t || !onTouchSide) return;
+        if (!t || !touchSide) return;
         const dx = e.clientX - t.x;
         const dy = e.clientY - t.y;
-        if (Math.abs(dx) > 30 && Math.abs(dx) > Math.abs(dy)) onTouchSide(dx < 0 ? 'back' : 'front');
-        else if (Math.hypot(dx, dy) < 10) onTouchSide('toggle');
+        if (Math.abs(dx) > 30 && Math.abs(dx) > Math.abs(dy)) touchSide(dx < 0 ? 'back' : 'front');
+        else if (Math.hypot(dx, dy) < 10) touchSide('toggle');
       }}
-      style={back && onTouchSide ? { touchAction: 'pan-y' } : undefined}
+      style={back && touchSide ? { touchAction: 'pan-y' } : undefined}
     />
   );
   if (!back || flip !== 'button') return img;
+  // the same as the race shirt preview (30 Nov 2026, user request): a "ด้านหน้า / ด้านหลัง" tag on
+  // the picture, and the two-part switch (touch screens always; with a mouse when the card is
+  // pointed at or holds the focus)
+  const pick = (toBack: boolean) => (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setPinned(toBack);
+    setHover(false);
+  };
   return (
     <>
       {img}
-      <button
-        ref={btnRef}
-        type="button"
-        className="photo-flip-btn"
-        onPointerEnter={enter}
-        onPointerLeave={leave}
-        onClick={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          setPinned((v) => !v);
-          setHover(false);
-        }}
-      >
-        {/* the button names the side it turns to */}
-        {pinned ? tx('ดูด้านหน้า') : tx('ดูด้านหลัง')}
-      </button>
+      <span className={`photo-side-tag${showBack ? ' is-back' : ''}`} aria-hidden="true">
+        {tx(showBack ? 'ด้านหลัง' : 'ด้านหน้า')}
+      </span>
+      <span className="photo-side" role="group" aria-label={tx('ด้านของสินค้า')}>
+        {/* small cards on phones say just "หน้า | หลัง" (the button keeps its full name) */}
+        <button ref={btnRef} type="button" aria-pressed={!showBack} aria-label={tx('ด้านหน้า')} onPointerEnter={enter} onPointerLeave={leave} onClick={pick(false)}>
+          <span className="photo-side-pre">{tx('ด้าน')}</span>
+          {tx('หน้า')}
+        </button>
+        <button type="button" aria-pressed={showBack} aria-label={tx('ด้านหลัง')} onPointerEnter={enter} onPointerLeave={leave} onClick={pick(true)}>
+          <span className="photo-side-pre">{tx('ด้าน')}</span>
+          {tx('หลัง')}
+        </button>
+      </span>
     </>
   );
 }
