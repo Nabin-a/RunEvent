@@ -85,6 +85,7 @@ import {
   IconAlert,
   IconArrowRight,
   IconCalendar,
+  IconSearch,
   IconBuilding,
   IconCheckCircle,
   IconChevronDown,
@@ -110,6 +111,7 @@ import {
   OrgSection,
 } from './components/OrganizerDashboardView';
 import { EventStudio } from './components/EventStudio';
+import type { EventSetupPayload } from './components/EventSetupForm';
 import { EventMediaManager } from './components/EventMediaManager';
 import {
   PlatformAdminView,
@@ -375,6 +377,17 @@ function publicSiteOrigin(): string {
 
 const DEV_SCREEN_KEY = 'kratai.dev.screen';
 
+/** organizer menus that now open the page and form editor directly (30 Nov 2026) */
+const STUDIO_SECTIONS: OrgSection[] = ['evt_studio', 'evt_page_editor', 'evt_form_editor'];
+
+/** the role shown in the account menu on organizer pages (one-bar header, 30 Nov 2026) */
+const ORG_ROLE_SHORT: Record<OrgRole, string> = {
+  owner: 'เจ้าขององค์กร',
+  event_manager: 'ผู้จัดการงาน',
+  finance: 'ฝ่ายการเงิน',
+  staff: 'เจ้าหน้าที่หน้างาน',
+};
+
 function findEventBySlug(events: RaceEvent[], slug: string | null): RaceEvent | null {
   if (!slug) return null;
   const lower = slug.toLowerCase();
@@ -472,7 +485,10 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
   const [activeOrgId, setActiveOrgId] = useState<string>('org-lanna');
   const [activeEventId, setActiveEventId] = useState<string | null>(initialParsed.editor?.eventId ?? null);
   /** the full-window page and form editor that is open, if any (WordPress-style, 27 Nov 2026) */
-  const [editor, setEditor] = useState<{ eventId: string; part: 'page' | 'form' } | null>(initialParsed.editor ?? null);
+  // the box in the site header the organizer's own bar is drawn into (one bar, 30 Nov 2026)
+  const [orgBarHost, setOrgBarHost] = useState<HTMLElement | null>(null);
+  // focus: the block / step picked in the organizer's event menu (30 Nov 2026)
+  const [editor, setEditor] = useState<{ eventId: string; part: 'page' | 'form'; focus?: string; n?: number } | null>(initialParsed.editor ?? null);
   const [activeOrgSection, setActiveOrgSection] =
     useState<OrgSection>('org_overview');
   const [activePlatformSection, setActivePlatformSection] =
@@ -727,7 +743,7 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
   }, []);
 
   const syncApi = async (
-    method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
+    method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE',
     path: string,
     body?: unknown
   ) => {
@@ -2084,12 +2100,20 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
   };
 
   /** the page and form editor on its own page (WordPress-style, 27 Nov 2026, user request) */
-  const openEditor = (eventId: string, part: 'page' | 'form') => {
+  const openEditor = (eventId: string, part: 'page' | 'form', focus?: string) => {
     setActiveEventId(eventId);
-    setEditor({ eventId, part });
+    // n: a new request each time, so the editor already on the page selects the row again
+    setEditor({ eventId, part, focus, n: Date.now() });
     pushUrl(`/organizer/events/${encodeURIComponent(eventId)}/editor${part === 'form' ? '?part=form' : ''}`);
   };
-  const closeEditor = (section: OrgSection = 'evt_studio') => {
+  /** the editor sits in the organizer page: another organizer menu closes it (its drafts autosave) */
+  const leaveEditor = () => {
+    setEditor(null);
+    pushUrl('/organizer');
+  };
+  // closing the editor goes to the event's home page: the old "หน้างานและฟอร์มสมัคร" card page is gone
+  // (30 Nov 2026, user request "หน้านี้เอาออก")
+  const closeEditor = (section: OrgSection = 'evt_overview') => {
     setEditor(null);
     setActiveOrgSection(section);
     pushUrl('/organizer');
@@ -2398,132 +2422,30 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
 
 
   /* ---- Organizer Operations ---- */
-  const handleCreateDraftEvent = (payload: {
-    orgId: string;
-    titleTh: string;
-    province: string;
-    eventDate: string;
-    requestProductionHelp: boolean;
-  }) => {
-    const num = sys.events.length + 10;
-    const newEv: RaceEvent = {
-      id: `evt-drf-${Date.now()}`,
-      code: `EVT-DRF-27${num}`,
-      organizationId: payload.orgId,
-      titleTh: payload.titleTh,
-      titleEn: payload.titleTh,
-      tagline: 'งานวิ่งแบบร่างที่สร้างใหม่ รอกำหนดรายละเอียดและส่งตรวจเปิดขาย',
-      coverMotif: 'mountain',
-      province: payload.province,
-      region: 'เหนือ',
-      venue: 'สถานที่จัดงาน (รอกำหนดรายละเอียด)',
-      eventDate: payload.eventDate,
-      timezone: 'Asia/Bangkok',
-      raceType: 'Road Race',
-      status: 'draft',
-      statusNote:
-        'งานแบบร่างเพิ่งสร้างใหม่ — ตรวจ Checklist ความพร้อมด้านล่างก่อนส่งอนุมัติเปิดขาย',
-      totalEventQuota: 100,
-      feeBearerPolicy: 'runner_pays',
-      editDeadlineDate: payload.eventDate,
-      rulesVersion: 'v0.1-draft',
-      kitPickupWindow: 'วันก่อนแข่งขัน เวลา 10:00–18:00 น.',
-      highlights: ['งานวิ่งที่สร้างใหม่ผ่านหน้าผู้จัดงาน'],
-      categories: [
-        {
-          id: `cat-drf-${Date.now()}`,
-          code: '10 km',
-          name: 'Mini Marathon 10.0 กม.',
-          distanceKm: 10,
-          startTimeLocal: '05:30',
-          cutoffHours: 2.5,
-          categoryQuota: 100,
-          bibPrefix: 'D',
-          colorTag: 'vermilion',
-          priceTiers: [
-            {
-              id: `tier-drf-${Date.now()}`,
-              label: 'Regular',
-              priceSatang: 70000,
-              startsAt: '2026-12-01',
-              endsAt: payload.eventDate,
-              isCurrent: true,
-            },
-          ],
-        },
-      ],
-      shirtStocks: [
-        { size: 'XS', total: 10, reservedOrConfirmed: 0 },
-        { size: 'S', total: 20, reservedOrConfirmed: 0 },
-        { size: 'M', total: 35, reservedOrConfirmed: 0 },
-        { size: 'L', total: 25, reservedOrConfirmed: 0 },
-        { size: 'XL', total: 10, reservedOrConfirmed: 0 },
-        { size: '2XL', total: 0, reservedOrConfirmed: 0 },
-      ],
-      products: [],
-      readinessChecks: [
-        {
-          id: 'chk-n1',
-          label: 'ระบุชื่อจังหวัดและวันจัดงานเบื้องต้นแล้ว',
-          passed: true,
-          fixTargetHint: 'ข้อมูลพื้นฐานครบแล้ว',
-        },
-        {
-          id: 'chk-n2',
-          label: 'ยืนยันโควตาเสื้อ 2XL และนโยบายการคืนเงินก่อนส่งตรวจ',
-          passed: false,
-          fixTargetHint: 'กดปุ่มเติมข้อมูลด้านล่างเพื่อส่งตรวจเปิดขาย',
-        },
-      ],
-    };
-
-    const optRfq: ProductionInquiry | null = payload.requestProductionHelp
-      ? {
-        id: `rfq-ev-${Date.now()}`,
-        inquiryCode: `RFQ-2611-0${sys.productionInquiries.length + 2}`,
-        organizationId: payload.orgId,
-        requesterName: currentUser?.fullNameTh ?? 'ผู้จัดงาน',
-        requesterContact: 'ผ่านระบบผู้จัดงาน',
-        eventId: newEv.id,
-        contextType: 'event_organizer',
-        itemType: 'ชุดเสื้อพร้อมเหรียญครบวงจร',
-        serviceModel: 'produce_bulk',
-        packageEntitlementQty: 100,
-        addonStoreQty: 0,
-        organizerBufferQty: 10,
-        existingStockDeductedQty: 0,
-        netQtyToProduce: 110,
-        artworkVersion: 'ขอคำปรึกษาออกแบบจากทีม กระต่าย',
-        targetDeliveryDate: payload.eventDate,
-        quoteStatus: 'submitted',
-        productionStatus: 'awaiting_approval',
-        createdAt: '2026-11-17 09:48',
-      }
-      : null;
-
-    setSys((prev) => ({
-      ...prev,
-      events: [newEv, ...prev.events],
-      productionInquiries: optRfq
-        ? [optRfq, ...prev.productionInquiries]
-        : prev.productionInquiries,
-    }));
-
-    appendAudit(
-      payload.orgId,
-      `สร้างงานแบบร่างใหม่ (${newEv.code})`,
-      payload.requestProductionHelp
-        ? `${payload.titleTh} + ส่งคำขอช่วยผลิตเสื้อ/เหรียญ`
-        : payload.titleTh,
-      newEv.id
-    );
-    setActiveEventId(newEv.id);
+  /**
+   * New event from the create form (28 Nov 2026, approved mockup): the server checks the form and
+   * builds the event from what the organizer typed, so the screen waits for its answer instead of
+   * drawing a guessed event first.
+   */
+  const handleCreateDraftEvent = async (
+    payload: EventSetupPayload & { orgId: string }
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const id = `evt-drf-${Date.now()}`;
+    const res = await syncApi('POST', '/api/events', { ...payload, id });
+    if (!res.ok) return { ok: false, error: res.error ?? tx('สร้างงานไม่สำเร็จ ลองอีกครั้ง') };
+    setActiveEventId(id);
     setActiveOrgSection('evt_overview');
-    void syncApi('POST', '/api/events', {
-      ...payload,
-      id: newEv.id,
-      code: newEv.code,
-    });
+    window.scrollTo({ top: 0 });
+    return { ok: true };
+  };
+
+  /** "ข้อมูลงาน": the server applies the sign-up locks and answers with the new state */
+  const handleSaveEventSetup = async (
+    eventId: string,
+    payload: EventSetupPayload
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const res = await syncApi('PUT', `/api/events/${encodeURIComponent(eventId)}/setup`, payload);
+    return res.ok ? { ok: true } : { ok: false, error: res.error ?? tx('บันทึกไม่สำเร็จ ลองอีกครั้ง') };
   };
 
   const handleDuplicateEventWithoutPii = (sourceEventId: string) => {
@@ -2746,6 +2668,10 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
   ): { ok: boolean; error?: string } => {
     const trimmed = bibNumber.trim().toUpperCase();
     if (!trimmed) return { ok: false, error: tx("กรุณาระบุเลข BIB") };
+    // same rule as the server: the distance prefix on its own ("R") is not a BIB
+    if (!/^[A-Z0-9-]{1,12}$/.test(trimmed) || !/\d/.test(trimmed)) {
+      return { ok: false, error: tx("เลข BIB ต้องมีตัวเลข ใช้ได้เฉพาะ A–Z 0–9 และ - ไม่เกิน 12 ตัว") };
+    }
     const target = sys.registrations.find((r) => r.id === regId);
     if (!target) return { ok: false, error: tx("ไม่พบใบสมัคร") };
 
@@ -2867,6 +2793,8 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
   ) => {
     const target = sys.registrations.find((r) => r.id === regId);
     if (!target) return;
+    // same rule as the server: only an open request on a paid entry is decided
+    if (!['requested', 'approved', 'processing'].includes(target.refundStatus) || target.paymentStatus !== 'succeeded') return;
     setSys((prev) => ({
       ...prev,
       registrations: prev.registrations.map((r) =>
@@ -3286,6 +3214,8 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
   // Platform Owner tools live only in the separate console; on the public site the same account
   // is an ordinary runner / organizer member (the server enforces the same split)
   const isPlatformOwner = isAdminApp && Boolean(currentUser?.isPlatformAdmin);
+  const orgRoleMembership = currentUser?.memberships.find((m) => m.organizationId === activeOrgId);
+  const orgRoleLabel = isPlatformOwner ? 'Platform Owner' : orgRoleMembership ? ORG_ROLE_SHORT[orgRoleMembership.role] : '';
   const hasOrganizerAccess = Boolean(
     currentUser && (currentUser.memberships.length > 0 || isPlatformOwner)
   );
@@ -3294,10 +3224,6 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
   const editorEvent = editor ? sys.events.find((e) => e.id === editor.eventId) : undefined;
   const editorMembership = editorEvent ? currentUser?.memberships.find((m) => m.organizationId === editorEvent.organizationId) : undefined;
   const editorOpen = surface === 'organizer' && !!editor && !!editorEvent && hasOrganizerAccess && (!!editorMembership || isPlatformOwner);
-  const editorCanEdit =
-    !!editorMembership &&
-    (editorMembership.role === 'owner' || editorMembership.role === 'event_manager') &&
-    (!editorMembership.assignedEventIds?.length || editorMembership.assignedEventIds.includes(editorEvent!.id));
   const editorPartToUrl = useCallback(
     (part: 'page' | 'form') => {
       if (!editor) return;
@@ -3439,9 +3365,9 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
       )}
 
       {/* PRODUCTION ROLE-BASED TOP HEADER */}
-      {!isAdminApp && !editorOpen && (
+      {!isAdminApp && (
         <header
-          className="global-topbar"
+          className={`global-topbar${surface === 'organizer' ? ' is-organizer' : ''}`}
           onKeyDown={(e) => {
             if (e.key === 'Escape') {
               setShowMobileMenu(false);
@@ -3460,59 +3386,69 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
             </button>
           </div>
 
-          <nav className="global-surface-nav" aria-label={tx("เมนูหลักของแพลตฟอร์ม")}>
-            <button
-              type="button"
-              className={`surface-switch-btn ${surface === 'customer' &&
-                (customerSubView === 'directory' ||
-                  customerSubView === 'event_detail')
-                ? 'active'
-                : ''
-                }`}
-              onClick={() => navigateCustomer('directory', null)}
-            >
-              <IconFlag size={15} />
-              <span>{tx("ค้นหางานวิ่ง")}</span>
-            </button>
-
-            <button
-              type="button"
-              className={`surface-switch-btn ${surface === 'customer' && customerSubView === 'calendar'
-                ? 'active'
-                : ''
-                }`}
-              onClick={() => navigateCustomer('calendar')}
-            >
-              <IconCalendar size={15} />
-              <span>{tx("ปฏิทินงานวิ่ง")}</span>
-            </button>
-
-            {/* VISIBLE ONLY WHEN LOGGED IN AS PLATFORM OWNER */}
-            {isPlatformOwner && (
+          {/* organizer pages: organization / event / tabs / search sit here instead of the runner
+              links (one bar, option A approved 30 Nov 2026); the runner links are in the account menu */}
+          {surface === 'organizer' && currentUser ? (
+            <div className="orgbar-slot" ref={setOrgBarHost} />
+          ) : (
+            <nav className="global-surface-nav" aria-label={tx("เมนูหลักของแพลตฟอร์ม")}>
               <button
                 type="button"
-                className={`surface-switch-btn ${surface === 'platform_admin' ? 'active' : ''
+                className={`surface-switch-btn ${surface === 'customer' &&
+                  (customerSubView === 'directory' ||
+                    customerSubView === 'event_detail')
+                  ? 'active'
+                  : ''
                   }`}
-                onClick={() => navigatePlatformAdmin()}
+                onClick={() => navigateCustomer('directory', null)}
               >
-                <IconShield size={15} />
-                <span>{tx("จัดการแพลตฟอร์ม")}</span>
+                <IconFlag size={15} />
+                <span>{tx("ค้นหางานวิ่ง")}</span>
               </button>
-            )}
-          </nav>
+
+              <button
+                type="button"
+                className={`surface-switch-btn ${surface === 'customer' && customerSubView === 'calendar'
+                  ? 'active'
+                  : ''
+                  }`}
+                onClick={() => navigateCustomer('calendar')}
+              >
+                <IconCalendar size={15} />
+                <span>{tx("ปฏิทินงานวิ่ง")}</span>
+              </button>
+
+              {/* VISIBLE ONLY WHEN LOGGED IN AS PLATFORM OWNER */}
+              {isPlatformOwner && (
+                <button
+                  type="button"
+                  className={`surface-switch-btn ${surface === 'platform_admin' ? 'active' : ''
+                    }`}
+                  onClick={() => navigatePlatformAdmin()}
+                >
+                  <IconShield size={15} />
+                  <span>{tx("จัดการแพลตฟอร์ม")}</span>
+                </button>
+              )}
+            </nav>
+          )}
 
           <div className="topbar-user-actions">
-            <LangSwitch lang={lang} setLang={setLang} />
-            <button
-              type="button"
-              className="theme-switch"
-              aria-pressed={theme === 'line'}
-              onClick={toggleTheme}
-              title={tx('ธีม LINE (โหมดมืด สีเขียว)')}
-              aria-label={tx('ธีม LINE')}
-            >
-              <IconSunMoon size={15} />
-            </button>
+            {surface !== 'organizer' && (
+              <>
+                <LangSwitch lang={lang} setLang={setLang} />
+                <button
+                  type="button"
+                  className="theme-switch"
+                  aria-pressed={theme === 'line'}
+                  onClick={toggleTheme}
+                  title={tx('ธีม LINE (โหมดมืด สีเขียว)')}
+                  aria-label={tx('ธีม LINE')}
+                >
+                  <IconSunMoon size={15} />
+                </button>
+              </>
+            )}
             {!currentUser ? (
               <button
                 type="button"
@@ -3595,6 +3531,47 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
 
                     {/* two groups: the runner's own account, then the organizer system
                         (26 Nov 2026, user request: keep them apart) */}
+                    {surface === 'organizer' && (
+                      <>
+                        {orgRoleLabel && (
+                          <div className="profile-menu-role">
+                            <IconShield size={14} />
+                            <span>{tx(orgRoleLabel)}</span>
+                          </div>
+                        )}
+                        <div className="profile-menu-group" role="group" aria-labelledby="pm-view-h">
+                          <span id="pm-view-h" className="profile-menu-group-label">{tx("การแสดงผล")}</span>
+                          {/* language and theme on one row, the same pair as the runner site's top
+                              bar (30 Nov 2026, user request "ย้าย layout ให้อยู่ใน row เดียวกัน") */}
+                          {/* no words: the language on the left, the theme on the right (30 Nov 2026,
+                              user request "เอา text ออก และย้ายภาษาไปอยู่ใน column ซ้าย") */}
+                          <div className="profile-menu-item profile-menu-setting">
+                            <LangSwitch lang={lang} setLang={setLang} />
+                            <button
+                              type="button"
+                              className="theme-switch"
+                              aria-pressed={theme === 'line'}
+                              onClick={toggleTheme}
+                              title={tx('ธีม LINE (โหมดมืด สีเขียว)')}
+                              aria-label={tx('ธีม LINE')}
+                            >
+                              <IconSunMoon size={15} />
+                            </button>
+                          </div>
+                        </div>
+                        <div className="profile-menu-group" role="group" aria-labelledby="pm-site-h">
+                          <span id="pm-site-h" className="profile-menu-group-label">{tx("หน้าเว็บนักวิ่ง")}</span>
+                          <button type="button" role="menuitem" className="profile-menu-item" onClick={() => navigateCustomer('directory', null)}>
+                            <IconSearch size={16} />
+                            <span>{tx("ค้นหางานวิ่ง")}</span>
+                          </button>
+                          <button type="button" role="menuitem" className="profile-menu-item" onClick={() => navigateCustomer('calendar')}>
+                            <IconCalendar size={16} />
+                            <span>{tx("ปฏิทินงานวิ่ง")}</span>
+                          </button>
+                        </div>
+                      </>
+                    )}
                     <div className="profile-menu-group" role="group" aria-labelledby="pm-runner-h">
                       <span id="pm-runner-h" className="profile-menu-group-label">{tx("บัญชีนักวิ่ง")}</span>
                       {currentUserCompletion && (
@@ -3637,14 +3614,14 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
                       </button>
                     </div>
 
-                    {/* organizer members (and the platform owner) reach the organizer system from here */}
-                    {hasOrganizerAccess && (
+                    {/* organizer members (and the platform owner) reach the organizer system from here;
+                        hidden while already in it (30 Nov 2026, user request) */}
+                    {hasOrganizerAccess && surface !== 'organizer' && (
                       <div className="profile-menu-group" role="group" aria-labelledby="pm-org-h">
                         <span id="pm-org-h" className="profile-menu-group-label">{tx("ระบบผู้จัดงาน")}</span>
                         <button
                           type="button"
-                          className={`profile-menu-item ${surface === 'organizer' ? 'is-current' : ''}`}
-                          aria-current={surface === 'organizer' ? 'page' : undefined}
+                          className="profile-menu-item"
                           onClick={() => navigateOrganizer()}
                         >
                           <IconSwitch size={15} />
@@ -3828,22 +3805,19 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
                     </>
                   )}
 
-                  {hasOrganizerAccess && (
+                  {/* hidden while already in the organizer system (30 Nov 2026, user request) */}
+                  {hasOrganizerAccess && surface !== 'organizer' && (
                     <>
                     <span className="mobile-drawer-group-label">{tx("ระบบผู้จัดงาน")}</span>
                     <button
                       type="button"
-                      className={`mobile-drawer-link ${surface === 'organizer' ? 'active' : ''
-                        }`}
+                      className="mobile-drawer-link"
                       onClick={() => navigateOrganizer()}
                     >
                       <span className="mobile-drawer-link-label">
                         <IconSwitch size={16} />
                         <span>{tx("เข้าสู่ระบบผู้จัดงาน")}</span>
                       </span>
-                      {surface === 'organizer' && (
-                        <span className="mobile-drawer-dot" aria-hidden="true" />
-                      )}
                     </button>
                     </>
                   )}
@@ -4029,41 +4003,67 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
             />
           )}
 
-          {editorOpen && editorEvent && currentUser && (
-            <EventStudio
-              key={editorEvent.id}
-              event={editorEvent}
-              canEdit={editorCanEdit}
-              startPart={editor!.part}
-              answerCounts={(() => {
-                const counts: Record<string, number> = {};
-                for (const r of sys.registrations) {
-                  if (r.eventId !== editorEvent.id) continue;
-                  for (const [id, v] of Object.entries(r.customAnswers ?? {})) {
-                    if (v !== '' && v !== false && v !== undefined && v !== null) counts[id] = (counts[id] ?? 0) + 1;
-                  }
-                }
-                return counts;
-              })()}
-              call={(part, action, body) => handleStudioCall(editorEvent.id, part, action, body)}
-              onOpenSection={(section) => closeEditor(section as OrgSection)}
-              onExit={() => closeEditor()}
-              onPart={editorPartToUrl}
-              media={
-                <EventMediaManager
-                  event={editorEvent}
-                  canEdit={editorCanEdit}
-                  onSave={(patch) => handleUpdateEventMedia(editorEvent.id, patch)}
-                />
-              }
-            />
-          )}
-
           {surface === 'organizer' &&
-            !editorOpen &&
             currentUser &&
             (hasOrganizerAccess ? (
               <OrganizerDashboardView
+                topBarHost={orgBarHost}
+                // one editor per selected event: its layer menu is the left bar on every page of the
+                // event, and it fills the main area while open (30 Nov 2026, user request "รวมเป็นตัวเดียว")
+                editorOpen={editorOpen}
+                studioView={(eventId, treeHost) => {
+                  const ev = sys.events.find((e) => e.id === eventId);
+                  if (!ev) return null;
+                  const m = currentUser.memberships.find((x) => x.organizationId === ev.organizationId);
+                  const assigned = !m?.assignedEventIds?.length || m.assignedEventIds.includes(ev.id);
+                  if (!isPlatformOwner && (!m || m.role === 'staff' || !assigned)) return null;
+                  const canEditEv = !!m && (m.role === 'owner' || m.role === 'event_manager') && assigned;
+                  const open = editorOpen && editor?.eventId === ev.id;
+                  return (
+                    <EventStudio
+                      key={ev.id}
+                      event={ev}
+                      canEdit={canEditEv}
+                      view={open ? 'full' : 'tree'}
+                      startPart={editor?.eventId === ev.id ? editor.part : 'page'}
+                      startSel={editor?.eventId === ev.id ? editor.focus : undefined}
+                      focus={editor?.eventId === ev.id && editor.n ? { part: editor.part, key: editor.focus, n: editor.n } : null}
+                      onRequestOpen={(part) => openEditor(ev.id, part)}
+                      dataActions={{
+                        saveSetup: (payload) => handleSaveEventSetup(ev.id, payload),
+                        saveShirts: (stocks) => handleUpdateEventShirtConfig(ev.id, { shirtStocks: stocks }),
+                        saveShippingFee: async (satang) => {
+                          const res = await syncApi('PATCH', `/api/events/${ev.id}`, { kitShippingFeeSatang: satang });
+                          return res.ok ? { ok: true } : { ok: false, error: res.error ?? tx('บันทึกไม่สำเร็จ') };
+                        },
+                        saveFeeBearer: (policy) => handleUpdateFeeBearerPolicy(ev.id, policy),
+                      }}
+                      embedded
+                      treeHost={treeHost}
+                      answerCounts={(() => {
+                        const counts: Record<string, number> = {};
+                        for (const r of sys.registrations) {
+                          if (r.eventId !== ev.id) continue;
+                          for (const [id, v] of Object.entries(r.customAnswers ?? {})) {
+                            if (v !== '' && v !== false && v !== undefined && v !== null) counts[id] = (counts[id] ?? 0) + 1;
+                          }
+                        }
+                        return counts;
+                      })()}
+                      call={(part, action, body) => handleStudioCall(ev.id, part, action, body)}
+                      onOpenSection={(section) => closeEditor(section as OrgSection)}
+                      onExit={() => closeEditor()}
+                      onPart={editorPartToUrl}
+                      media={
+                        <EventMediaManager
+                          event={ev}
+                          canEdit={canEditEv}
+                          onSave={(patch) => handleUpdateEventMedia(ev.id, patch)}
+                        />
+                      }
+                    />
+                  );
+                }}
                 currentUser={currentUser}
                 organizations={sys.organizations}
                 invitations={sys.invitations}
@@ -4085,11 +4085,19 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
                 simulatedState={simulatedState}
                 onClearSimulatedState={() => setSimulatedState('normal')}
                 onSelectOrg={(orgId) => {
+                  if (editor) leaveEditor();
                   setActiveOrgId(orgId);
                   setActiveEventId(null);
                   setActiveOrgSection('org_overview');
                 }}
                 onSelectEvent={(evId, targetSec) => {
+                  // the page / form menus open the editor itself (the card page in between is gone)
+                  if (evId && targetSec && STUDIO_SECTIONS.includes(targetSec)) {
+                    openEditor(evId, targetSec === 'evt_form_editor' ? 'form' : 'page');
+                    return;
+                  }
+                  // going anywhere else in the organizer page closes the editor that opened there
+                  if (editor) leaveEditor();
                   setActiveEventId(evId);
                   if (targetSec) {
                     setActiveOrgSection(targetSec);
@@ -4097,14 +4105,26 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
                     setActiveOrgSection('org_overview');
                   }
                 }}
-                onSelectSection={setActiveOrgSection}
+                onSelectSection={(sec) => {
+                  if (STUDIO_SECTIONS.includes(sec) && activeEventId) {
+                    openEditor(activeEventId, sec === 'evt_form_editor' ? 'form' : 'page');
+                    return;
+                  }
+                  if (editor) leaveEditor();
+                  setActiveOrgSection(sec);
+                }}
                 onCreateDraftEvent={handleCreateDraftEvent}
+                onSaveEventSetup={handleSaveEventSetup}
                 onDuplicateEventWithoutPii={handleDuplicateEventWithoutPii}
                 onCompleteDraftReadinessAndSubmit={
                   handleCompleteDraftReadinessAndSubmit
                 }
                 onUpdateFeeBearerPolicy={handleUpdateFeeBearerPolicy}
                 onAddEventProduct={handleAddEventProduct}
+                onSetShowStock={async (eventId, on) => {
+                  const res = await syncApi('PATCH', `/api/events/${eventId}`, { showProductStock: on });
+                  return res.ok ? { ok: true } : { ok: false, error: res.error ?? tx('บันทึกไม่สำเร็จ') };
+                }}
                 onCreateEventProductionQuote={handleCreateEventProductionQuote}
                 onAssignBibNumber={handleAssignBibNumber}
                 onConfirmKitPickup={handleConfirmKitPickup}
@@ -4247,22 +4267,25 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
       )}
 
       {/* Production Minimal Footer with Organizer Onboarding Link + Honest Prototype Notice */}
-      <footer className="minimal-footer">
-        <div className="footer-links-group">
-          <span>
-            <strong>{tx('กระต่าย')}</strong> {tx(" · แพลตฟอร์มงานวิ่งและร้านค้าที่ระลึกประจำงาน")}
-          </span>
-          {hasOrganizerAccess && !isAdminApp && (
-            <button
-              type="button"
-              className="footer-text-link"
-              onClick={() => navigateOrganizer()}
-            >
-              {tx("เข้าสู่ระบบบริหารผู้จัดงาน")}
-            </button>
-          )}
-        </div>
-      </footer>
+      {/* not on organizer pages: the work area takes the whole height (30 Nov 2026, user request) */}
+      {surface !== 'organizer' && (
+        <footer className="minimal-footer">
+          <div className="footer-links-group">
+            <span>
+              <strong>{tx('กระต่าย')}</strong> {tx(" · แพลตฟอร์มงานวิ่งและร้านค้าที่ระลึกประจำงาน")}
+            </span>
+            {hasOrganizerAccess && !isAdminApp && (
+              <button
+                type="button"
+                className="footer-text-link"
+                onClick={() => navigateOrganizer()}
+              >
+                {tx("เข้าสู่ระบบบริหารผู้จัดงาน")}
+              </button>
+            )}
+          </div>
+        </footer>
+      )}
 
       {!apiBootstrapped && bootIsSlow && (
         <MascotLoader fullscreen message={tx('กำลังเตรียมข้อมูลงานวิ่ง…')} />

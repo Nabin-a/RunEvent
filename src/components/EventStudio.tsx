@@ -1,18 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import Swal from 'sweetalert2';
 import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import type { EventDetailPage, RaceEvent } from '../types';
-import { FLOW_LIMITS, coreBlockOf, flowProblem, flowStepOf, flowWarnings, formFlowOf, withoutRetiredBlocks } from '../data/formFlow';
+import { FLOW_LIMITS, coreBlockOf, flowProblem, flowStepOf, flowWarnings, formFlowOf, isSystemStep, skeletonFlow, withoutRetiredBlocks, pagesToSections } from '../data/formFlow';
 import { formStateOf, pageStateOf } from '../data/publishState';
 import { isContentField, kindOf } from '../data/registrationForm';
 import { tx, txf } from '../i18n';
 import { FaIcon } from './FaIcon';
 import { swalLook } from './RegistrationFormEditor';
 import { PublishBar, fmtEventTime, type PublishVersion } from './studio/PublishBar';
-import { StudioFormEditor, newOwnStep, type FlowForm } from './studio/StudioFormEditor';
+import { StudioFormEditor, type FlowForm } from './studio/StudioFormEditor';
 import { StudioPageEditor, blockKeyOf, livePage, pageRows, pageStart, type PageSel } from './studio/StudioPageEditor';
+import type { StudioLayer } from './OrganizerNav';
+import type { FormDataActions } from './studio/FormDataPanel';
 import '../studio.css';
 
 /**
@@ -43,12 +46,39 @@ const formStart = (ev: RaceEvent): FlowForm =>
   ev.formDraft
     ? {
         fields: ev.formDraft.fields,
-        flow: withoutRetiredBlocks(ev.formDraft.flow, ev.formDraft.fields),
+        // a draft from before 30 Nov 2026 may have moved the system steps: back in their place
+        flow: skeletonFlow(withoutRetiredBlocks(ev.formDraft.flow, ev.formDraft.fields)),
         maxEntries: ev.formDraft.maxEntries ?? liveMaxEntries(ev),
+        standard: ev.formDraft.standard ?? ev.formStandardFields ?? {},
       }
     : formLive(ev);
 const liveMaxEntries = (ev: RaceEvent) => ev.maxEntriesPerOrder ?? FLOW_LIMITS.entriesDefault;
-const formLive = (ev: RaceEvent): FlowForm => ({ fields: ev.customFields ?? [], flow: formFlowOf(ev), maxEntries: liveMaxEntries(ev) });
+const formLive = (ev: RaceEvent): FlowForm => ({
+  fields: ev.customFields ?? [],
+  flow: formFlowOf(ev),
+  maxEntries: liveMaxEntries(ev),
+  standard: ev.formStandardFields ?? {},
+});
+
+/**
+ * The editor's left panel as plain lists (the draft when there is one, like the editor shows),
+ * for the organizer's event menu: page blocks, then cover images and the sign-up card; form steps
+ * numbered (30 Nov 2026, user request).
+ */
+export function studioLayers(ev: RaceEvent): { page: StudioLayer[]; form: StudioLayer[] } {
+  const page: StudioLayer[] = pageRows(pageStart(ev)).map((r) => ({ key: r.key, label: r.label, icon: r.icon, hidden: !r.visible }));
+  page.push({ key: 'media', label: 'ภาพปกและภาพประกอบ', icon: 'image' }, { key: 'card', label: 'การ์ดสมัคร (ติดขวา)', icon: 'id-card' });
+  const form: StudioLayer[] = pagesToSections(formStart(ev)).flow.map((s, i) => ({
+    key: s.id,
+    label: s.title || 'ขั้นใหม่',
+    icon: 'list-check',
+    num: i + 1,
+    hidden: s.hidden,
+  }));
+  // the payment step closes every form (a system step in the editor too)
+  form.push({ key: 'pay', label: 'ชำระเงิน', icon: 'credit-card', num: form.length + 1 });
+  return { page, form };
+}
 
 /**
  * One part's draft: what is on screen (with undo), what the server holds, and saving a moment after
@@ -57,6 +87,8 @@ const formLive = (ev: RaceEvent): FlowForm => ({ fields: ev.customFields ?? [], 
 function useDraftPart<T>(opts: {
   part: Part;
   start: T;
+  /** what the editor opens instead of `start` (a newer shape); differing, it is saved as the draft */
+  upgrade?: (v: T) => T;
   live: T;
   hasServerDraft: boolean;
   canEdit: boolean;
@@ -68,7 +100,7 @@ function useDraftPart<T>(opts: {
   onSaved: () => void;
 }) {
   const { part, live, hasServerDraft, canEdit, call, check, toBody, onStatus, onSaved } = opts;
-  const [hist, setHist] = useState<{ now: T; past: T[]; future: T[] }>(() => ({ now: opts.start, past: [], future: [] }));
+  const [hist, setHist] = useState<{ now: T; past: T[]; future: T[] }>(() => ({ now: opts.upgrade ? opts.upgrade(opts.start) : opts.start, past: [], future: [] }));
   const [server, setServer] = useState<T>(opts.start);
   const [saving, setSaving] = useState(false);
   const value = hist.now;
@@ -116,8 +148,14 @@ export function EventStudio({
   onOpenSection,
   startPart = 'page',
   media,
-  onExit,
   onPart,
+  startSel,
+  embedded = false,
+  treeHost = null,
+  view: shown = 'full',
+  onRequestOpen,
+  dataActions,
+  focus = null,
 }: {
   event: RaceEvent;
   canEdit: boolean;
@@ -129,9 +167,32 @@ export function EventStudio({
   /** the cover images manager, shown when "ภาพปกงาน" is picked in the page menu */
   media?: React.ReactNode;
   /** back to the organizer dashboard */
-  onExit: () => void;
+  /** no longer called: the back / close button was removed (30 Nov 2026, user request); kept for the host */
+  onExit?: () => void;
   /** the part on screen changed (kept in the address) */
   onPart?: (part: Part) => void;
+  /** the block (page) or step (form) to select on opening, from the organizer's event menu */
+  startSel?: string;
+  /**
+   * Inside the organizer page (30 Nov 2026, user request "ย้าย preview edit มาไว้หน้า /organizer
+   * โดยที่ให้ layer อยู่ใน side bar"): the editor fills the main area under the organizer bars, and
+   * its layer menu (drag to reorder, add block / step) is drawn into the organizer's left bar.
+   */
+  embedded?: boolean;
+  /** where the layer menu goes on wide screens (the organizer's left bar); phones keep it in place */
+  treeHost?: HTMLElement | null;
+  /**
+   * 'tree': the editor is not open in the main area, only its layer menu shows in the left bar —
+   * still editable (drag, add step), saved as a draft like in the editor; picking a row or adding
+   * a block asks to open the editor (30 Nov 2026, user request "รวมเป็นตัวเดียว"). The same instance
+   * then shows in full, so the drafts and undo history carry over.
+   */
+  view?: 'full' | 'tree';
+  onRequestOpen?: (part: Part) => void;
+  /** saves the event data the form's system parts show (distances, prices, shirts, fees) */
+  dataActions?: FormDataActions;
+  /** a row picked elsewhere (the phone menu): select it; `n` changes for every request */
+  focus?: { part: Part; key?: string; n: number } | null;
 }) {
   const [part, setPart] = useState<Part>(startPart);
   const [status, setStatus] = useState<Status>({ tone: 'idle', text: '' });
@@ -145,20 +206,32 @@ export function EventStudio({
   const [treeShown, setTreeShown] = useState(true);
   const [panelShown, setPanelShown] = useState(true);
   useEffect(() => onPart?.(part), [part, onPart]);
+  // the left bar is shown from 48rem up (organizer-nav.css); below that the menu stays in the editor
+  const [wide, setWide] = useState(() => typeof window === 'undefined' || window.matchMedia('(min-width: 48rem)').matches);
+  useEffect(() => {
+    const mq = window.matchMedia('(min-width: 48rem)');
+    const on = () => setWide(mq.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  const hosted = !!treeHost && wide;
   // the editor is its own page: the window does not scroll behind it
   useEffect(() => {
+    if (embedded) return;
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => {
       document.body.style.overflow = prev;
     };
-  }, []);
-  const [pageSel, setPageSel] = useState<PageSel>(null);
+  }, [embedded]);
+  const [pageSel, setPageSel] = useState<PageSel>(() => (startPart === 'page' && startSel ? (startSel as PageSel) : null));
   const [pagePanel, setPagePanel] = useState<'set' | 'add'>('set');
 
   const form = useDraftPart<FlowForm>({
     part: 'form',
     start: formStart(event),
+    // pages of a form saved before 30 Nov 2026 become headed sections of the details step
+    upgrade: pagesToSections,
     live: formLive(event),
     hasServerDraft: !!event.formDraft,
     canEdit,
@@ -179,7 +252,10 @@ export function EventStudio({
     onStatus: setStatus,
     onSaved: clearError,
   });
-  const [view, setView] = useState<string>(() => formStart(event).flow[0]?.id ?? 'pay');
+  const [view, setView] = useState<string>(() => {
+    const flow0 = formStart(event).flow;
+    return startPart === 'form' && startSel && (startSel === 'pay' || flow0.some((s) => s.id === startSel)) ? startSel : flow0[0]?.id ?? 'pay';
+  });
   const active = part === 'page' ? page : form;
 
   // leaving with unsaved changes
@@ -193,8 +269,11 @@ export function EventStudio({
   // undo / redo from the keyboard, outside text boxes, for the part on screen
   const activeRef = useRef(active);
   activeRef.current = active;
+  const shownRef = useRef(shown);
+  shownRef.current = shown;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (shownRef.current !== 'full') return;
       const t = e.target as HTMLElement | null;
       if (t?.closest('input, textarea, select, [contenteditable="true"]')) return;
       if (!(e.ctrlKey || e.metaKey)) return;
@@ -262,6 +341,7 @@ export function EventStudio({
     setPageSel(key);
     setPagePanel('set');
     setMobileTree(false);
+    if (shown === 'tree') onRequestOpen?.('page');
   };
 
   /* ---------------- menu: form steps ---------------- */
@@ -270,6 +350,8 @@ export function EventStudio({
     const s = flow[from];
     if (!canEdit || !s || to < 0 || to >= flow.length || from === to) return;
     if (s.lock || flow[to].lock) return setStatus({ tone: 'err', text: tx('ขั้นที่ล็อกไว้ย้ายไม่ได้ ปลดล็อกก่อน') });
+    // only the organizer's pages move, between the details step and the system steps (30 Nov 2026)
+    if (to < 1 || to > flow.length - 4) return setStatus({ tone: 'err', text: tx('หน้าของผู้จัดอยู่ระหว่างขั้นข้อมูลผู้สมัครกับขั้นของที่ระลึก') });
     const next = { ...form.value, flow: arrayMove(flow, from, to) };
     const problem = flowProblem(next.flow);
     if (problem) return setStatus({ tone: 'err', text: problem });
@@ -282,21 +364,24 @@ export function EventStudio({
     const ids = flow.map((s) => `t:${s.id}`);
     moveStepTo(ids.indexOf(String(e.active.id)), ids.indexOf(String(e.over.id)));
   };
-  const addStep = () => {
-    if (!canEdit) return;
-    if (flow.length >= FLOW_LIMITS.steps) return setStatus({ tone: 'err', text: txf('ฟอร์มมีได้ไม่เกิน {0} ขั้น (ไม่นับขั้นชำระเงิน)', FLOW_LIMITS.steps) });
-    const st = newOwnStep(flow.filter((s) => !s.blocks?.length).length + 1);
-    const at = Math.max(0, flow.findIndex((s) => s.id === view)) + 1;
-    form.set({ ...form.value, flow: [...flow.slice(0, at), st, ...flow.slice(at)] });
-    setPart('form');
-    setView(st.id);
-    setStatus({ tone: 'idle', text: tx('เพิ่มขั้นแล้ว ใส่คำถามจากแผงด้านขวา') });
-  };
   const pickStep = (id: string) => {
     setPart('form');
     setView(id);
     setMobileTree(false);
+    if (shown === 'tree') onRequestOpen?.('form');
   };
+  // a row picked from the phone menu (the layer menu itself calls pickPage / pickStep)
+  useEffect(() => {
+    if (!focus) return;
+    setPart(focus.part);
+    if (focus.part === 'page') {
+      if (focus.key) setPageSel(focus.key as PageSel);
+      setPagePanel('set');
+    } else if (focus.key) {
+      setView(focus.key);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus?.n]);
 
   const groupHead = (p: Part, icon: string, title: string, sub: string) => (
     <button type="button" className={`st-group-head${part === p ? ' is-current' : ''}`} aria-expanded={groupOpen[p]} onClick={() => setGroupOpen((g) => ({ ...g, [p]: !g[p] }))}>
@@ -379,6 +464,8 @@ export function EventStudio({
               onClick={() => {
                 setPart('page');
                 setPagePanel('add');
+                // the block list to pick from is in the editor's panel
+                if (shown === 'tree') onRequestOpen?.('page');
               }}
             >
               <FaIcon name="plus" />
@@ -405,11 +492,12 @@ export function EventStudio({
                         label={s.title || tx('ขั้นใหม่')}
                         num={i + 1}
                         lock={s.lock}
+                        system={isSystemStep(s)}
                         hidden={s.hidden}
                         selected={part === 'form' && view === s.id}
-                        movable={canEdit && !s.lock}
-                        first={i === 0}
-                        last={i === flow.length - 1}
+                        movable={canEdit && !s.lock && !s.blocks?.length}
+                        first={i <= 1}
+                        last={i >= flow.length - 4}
                         open={!!rowOpen[s.id]}
                         onToggle={() => setRowOpen((o) => ({ ...o, [s.id]: !o[s.id] }))}
                         onPick={() => pickStep(s.id)}
@@ -454,19 +542,20 @@ export function EventStudio({
                     <span className="st-grip is-off" aria-hidden="true" />
                     <button type="button" className="st-row-main" onClick={() => pickStep('pay')}>
                       <span className="st-num">{flow.length + 1}</span>
-                      <span className="st-name">{tx('ชำระเงิน')}</span>
+                      <span className="st-name">
+                        {tx('ชำระเงิน')}
+                        <span className="st-lock" title={tx('ขั้นของระบบ อยู่ท้ายเสมอ กดเพื่อดูช่องทางชำระเงิน')}>
+                          <FaIcon name="lock" />
+                          <span className="sr-only">{tx('ขั้นของระบบ')}</span>
+                        </span>
+                      </span>
                     </button>
-                    <span className="st-flag" title={tx('ขั้นของระบบ อยู่ท้ายเสมอ')}>
-                      <FaIcon name="lock" />
-                    </span>
                   </li>
                 </ol>
               </SortableContext>
             </DndContext>
-            <button type="button" className="st-add" disabled={!canEdit || flow.length >= FLOW_LIMITS.steps} onClick={addStep}>
-              <FaIcon name="plus" />
-              <span>{tx('เพิ่มขั้นตอน')}</span>
-            </button>
+            {/* no "เพิ่มหน้า" since 30 Nov 2026 (user decision "ก"): questions go in the details
+                step, grouped by headings */}
           </div>
         )}
       </section>
@@ -541,22 +630,25 @@ export function EventStudio({
       onRestore={(id) => void run('restore', { version: part === 'page' ? Number(id) : id }, tx('นำฉบับที่เลือกกลับมาเป็นร่างแล้ว'))}
     />
   );
-  /** leave the editor: what is on screen goes to the server first (a draft never blocks leaving) */
-  const exit = async () => {
-    if (anyDirty) {
-      await form.save();
-      await page.save();
-    }
-    onExit();
-  };
+
+  const statusEl = (
+    <span className={`st-status is-${status.tone}`} role="status" aria-live="polite">
+      {status.text
+        ? tx(status.text)
+        : !canEdit
+          ? tx('ดูอย่างเดียว — บทบาทนี้แก้หน้างานและฟอร์มสมัครไม่ได้')
+          : active.saving
+            ? tx('กำลังบันทึกร่าง…')
+            : ''}
+    </span>
+  );
+
+  // only the layer menu, in the left bar (wide screens); phones use the organizer's own menu
+  if (shown === 'tree') return hosted ? createPortal(tree, treeHost!) : null;
 
   return (
-    <div className="st-editor">
+    <div className={`st-editor${embedded ? ' is-embedded' : ''}${hosted ? ' is-tree-hosted' : ''}`}>
       <header className="st-topbar">
-        <button type="button" className="st-back" onClick={() => void exit()} title={tx('กลับไปหน้าจัดการงาน')}>
-          <FaIcon name="arrow-left" />
-          <span className="st-back-text">{tx('กลับ')}</span>
-        </button>
         <div className="st-titles">
           <small>{tx('หน้างานและฟอร์มสมัคร')}</small>
           <strong title={event.titleTh}>{tx(event.titleTh)}</strong>
@@ -583,6 +675,7 @@ export function EventStudio({
           ))}
         </span>
         <span className="st-tools">
+          {!hosted && (
           <button
             type="button"
             className="pe-icon-btn"
@@ -593,6 +686,7 @@ export function EventStudio({
           >
             <FaIcon name="list" />
           </button>
+          )}
           <button type="button" className="pe-icon-btn" aria-label={tx('ย้อนกลับ')} title={tx('ย้อนกลับ (Ctrl+Z)')} disabled={!active.canUndo} onClick={active.undo}>
             <FaIcon name="rotate-left" />
           </button>
@@ -623,6 +717,7 @@ export function EventStudio({
             <FaIcon name="sliders" />
           </button>
         </span>
+        {embedded && statusEl}
         <div className="st-topbar-pub">{publishBar}</div>
       </header>
 
@@ -635,19 +730,11 @@ export function EventStudio({
           </span>
           <FaIcon name="chevron-down" />
         </button>
-        <span className={`st-status is-${status.tone}`} role="status" aria-live="polite">
-          {status.text
-            ? tx(status.text)
-            : !canEdit
-              ? tx('ดูอย่างเดียว — บทบาทนี้แก้หน้างานและฟอร์มสมัครไม่ได้')
-              : active.saving
-                ? tx('กำลังบันทึกร่าง…')
-                : ''}
-        </span>
+        {!embedded && statusEl}
       </div>
 
-      <div className={`st-layout${mobileTree ? ' is-tree-open' : ''}${treeShown ? '' : ' is-tree-off'}${panelShown ? '' : ' is-panel-off'}`}>
-        {tree}
+      <div className={`st-layout${mobileTree ? ' is-tree-open' : ''}${treeShown && !hosted ? '' : ' is-tree-off'}${panelShown ? '' : ' is-panel-off'}`}>
+        {hosted ? createPortal(tree, treeHost!) : tree}
         {part === 'page' && pageSel === 'media' ? (
           <div className="st-media">{media}</div>
         ) : part === 'page' ? (
@@ -674,6 +761,8 @@ export function EventStudio({
             view={view}
             onView={setView}
             onStatus={setStatus}
+            dataActions={dataActions}
+            onOpenSection={onOpenSection}
           />
         )}
       </div>
@@ -689,6 +778,7 @@ function TreeRow({
   num,
   flag,
   lock,
+  system,
   hidden,
   selected,
   movable,
@@ -706,6 +796,8 @@ function TreeRow({
   num?: number;
   flag?: string;
   lock?: 'position' | 'all';
+  /** a step of the system: keeps its place (30 Nov 2026) */
+  system?: boolean;
   hidden?: boolean;
   selected: boolean;
   movable: boolean;
@@ -738,9 +830,28 @@ function TreeRow({
         <button type="button" className={`st-grip${movable ? '' : ' is-off'}`} aria-label={txf('ลากเพื่อย้าย {0} (หรือ Alt+ลูกศรขึ้น/ลง)', tx(label))} {...attributes} {...listeners} tabIndex={movable ? 0 : -1}>
           <FaIcon name="grip-vertical" />
         </button>
-        <button type="button" className="st-row-main" onClick={onPick} aria-current={selected ? 'true' : undefined}>
+        {/* the whole row can be dragged with the mouse or a finger (a 4px move starts it, so a
+            click still picks the row); the keyboard drag stays on the grip (30 Nov 2026) */}
+        <button
+          type="button"
+          className={`st-row-main${movable ? ' is-movable' : ''}`}
+          onClick={onPick}
+          aria-current={selected ? 'true' : undefined}
+          onPointerDown={movable ? (listeners?.onPointerDown as React.PointerEventHandler<HTMLButtonElement> | undefined) : undefined}
+        >
           {num !== undefined ? <span className="st-num">{num}</span> : icon ? <FaIcon name={icon} className="st-ico" /> : null}
-          <span className="st-name">{tx(label)}</span>
+          <span className="st-name">
+            {tx(label)}
+            {/* a step of the system keeps its place: a small lock after its name, no grip
+                (30 Nov 2026, user request); it can still be opened to preview it and edit the
+                event data it uses */}
+            {system && !lock && (
+              <span className="st-lock" title={tx('ขั้นของระบบ ย้าย ซ่อน หรือลบไม่ได้ กดเพื่อดูและแก้ข้อมูลที่ขั้นนี้ใช้')}>
+                <FaIcon name="lock" />
+                <span className="sr-only">{tx('ขั้นของระบบ')}</span>
+              </span>
+            )}
+          </span>
         </button>
         {flag && (
           <span className="st-flag" title={tx('บล็อกอิสระ')}>
@@ -757,7 +868,7 @@ function TreeRow({
             <FaIcon name={lock === 'all' ? 'lock' : 'thumbtack'} />
           </span>
         )}
-        <span className="st-move">
+        <span className="st-move" hidden={!movable}>
           <button type="button" className="pe-icon-btn" aria-label={txf('ย้าย {0} ขึ้น', tx(label))} disabled={!movable || first} onClick={() => onMove(-1)}>
             <FaIcon name="arrow-up" />
           </button>

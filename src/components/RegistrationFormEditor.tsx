@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { scaleOf, type PreviewZoom } from './studio/previewZoom';
 import Swal from 'sweetalert2';
 import {
   DndContext,
@@ -664,11 +665,30 @@ export function RunnerFormPreview({
   device,
   busy,
   onStep,
+  zoom = 'fit',
+  onFit,
+  edit = false,
+  selected = null,
+  onPick,
+  onText,
+  onMove,
 }: {
   event: RaceEvent;
   form: PreviewForm;
   step: string;
   device: Exclude<PreviewDevice, 'off'>;
+  /** the editor's zoom (30 Nov 2026); 'fit' = the page width fits the box */
+  zoom?: PreviewZoom;
+  /** reports the fitted scale, for the zoom control's "พอดี N%" */
+  onFit?: (fit: number) => void;
+  /** the page is the editor's canvas (30 Nov 2026): clicks pick parts, double-clicks edit text */
+  edit?: boolean;
+  /** the picked part (`field:<id>`, `step:<id>`, `block:<part>`), outlined in the page */
+  selected?: string | null;
+  onPick?: (key: string) => void;
+  onText?: (target: string, value: string) => void;
+  /** a question or a choice dragged in the page: `key` goes in front of `before` (null = the end) */
+  onMove?: (key: string, before: string | null) => void;
   /** a drag is going on: the frame must not swallow the pointer */
   busy: boolean;
   onStep: (key: string) => void;
@@ -678,7 +698,11 @@ export function RunnerFormPreview({
   const [boxWidth, setBoxWidth] = useState(0);
   const [ready, setReady] = useState(false);
   const width = PREVIEW_WIDTH[device];
-  const scale = boxWidth > 0 ? Math.min(1, boxWidth / width) : 1;
+  const fit = boxWidth > 0 ? Math.min(1, boxWidth / width) : 1;
+  const scale = scaleOf(zoom, fit);
+  useEffect(() => {
+    onFit?.(fit);
+  }, [fit, onFit]);
 
   useEffect(() => {
     const el = boxRef.current;
@@ -690,8 +714,32 @@ export function RunnerFormPreview({
   }, []);
 
   const send = useCallback(() => {
-    frameRef.current?.contentWindow?.postMessage({ type: 'kr-form-preview', form, step }, window.location.origin);
-  }, [form, step]);
+    frameRef.current?.contentWindow?.postMessage({ type: 'kr-form-preview', form, step, edit, selected }, window.location.origin);
+  }, [form, step, edit, selected]);
+  // the page reads the event from the server: when the event data changes (a price, seats, shirt
+  // sizes, fees saved from the editor), it is opened again so it shows the new data (30 Nov 2026)
+  const dataKey = useMemo(() => {
+    const raw = JSON.stringify([
+      event.categories,
+      event.shirtStocks,
+      event.products,
+      event.kitShippingFeeSatang,
+      event.feeBearerPolicy,
+      event.titleTh,
+      event.eventDate,
+      event.venue,
+      event.province,
+    ]);
+    let h = 0;
+    for (let i = 0; i < raw.length; i++) h = (h * 31 + raw.charCodeAt(i)) | 0;
+    return h.toString(36);
+  }, [event]);
+  const pickRef = useRef(onPick);
+  pickRef.current = onPick;
+  const textRef = useRef(onText);
+  textRef.current = onText;
+  const moveRef = useRef(onMove);
+  moveRef.current = onMove;
 
   const sendRef = useRef(send);
   sendRef.current = send;
@@ -702,28 +750,38 @@ export function RunnerFormPreview({
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
       if (e.origin !== window.location.origin || e.source !== frameRef.current?.contentWindow) return;
-      const data = e.data as { type?: string; step?: string };
+      const data = e.data as { type?: string; step?: string; key?: string; target?: string; value?: string; before?: string | null };
       if (data?.type === 'kr-form-ready') {
         setReady(true);
         sendRef.current();
       }
       if (data?.type === 'kr-form-step' && typeof data.step === 'string') onStep(data.step);
+      if (data?.type === 'kr-form-pick' && typeof data.key === 'string') pickRef.current?.(data.key);
+      if (data?.type === 'kr-form-text' && typeof data.target === 'string' && typeof data.value === 'string') textRef.current?.(data.target, data.value);
+      if (data?.type === 'kr-form-move' && typeof data.key === 'string' && (typeof data.before === 'string' || data.before === null))
+        moveRef.current?.(data.key, data.before);
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
   }, [onStep]);
 
   return (
-    <div ref={boxRef} className={`fe-preview-frame is-${device}`}>
+    <div
+      ref={boxRef}
+      className={`fe-preview-frame is-${device}${scale > fit + 0.001 ? ' is-zoomed' : ''}`}
+      style={device === 'phone' && scale > fit ? { maxWidth: Math.round(width * scale) + 2 } : undefined}
+    >
       {!ready && <p className="fe-preview-loading">{tx('กำลังโหลดตัวอย่าง…')}</p>}
-      <iframe
-        ref={frameRef}
-        key={device}
-        title={tx('ตัวอย่างหน้าสมัครของนักวิ่ง (ไม่ส่งใบสมัครจริง)')}
-        src={`/events/${encodeURIComponent(event.id)}/register?preview=${FORM_PREVIEW_PARAM}`}
-        style={{ width, height: `${100 / scale}%`, transform: `scale(${scale})`, pointerEvents: busy ? 'none' : undefined }}
-        onLoad={() => send()}
-      />
+      <div className="fe-zoom-sizer" style={{ width: Math.round(width * scale) }}>
+        <iframe
+          ref={frameRef}
+          key={`${device}-${dataKey}`}
+          title={tx('ตัวอย่างหน้าสมัครของนักวิ่ง (ไม่ส่งใบสมัครจริง)')}
+          src={`/events/${encodeURIComponent(event.id)}/register?preview=${FORM_PREVIEW_PARAM}`}
+          style={{ width, height: `${100 / scale}%`, transform: `scale(${scale})`, pointerEvents: busy ? 'none' : undefined }}
+          onLoad={() => send()}
+        />
+      </div>
     </div>
   );
 }
@@ -1012,11 +1070,15 @@ export function QuestionCard({
   onMove,
   onDuplicate,
   onRemove,
+  compact = false,
 }: {
   field: CustomRegistrationField;
   index: number;
   count: number;
   selected: boolean;
+  /** the side panel's list (30 Nov 2026, Google Forms style): a closed card is one line with the
+   *  question's name; the open one edits in place */
+  compact?: boolean;
   canEdit: boolean;
   answers: number;
   cats: { code: string; name: string }[];
@@ -1040,22 +1102,38 @@ export function QuestionCard({
     <article
       ref={setNodeRef}
       style={style}
-      className={`fe-card${selected ? ' is-selected' : ''}${isDragging ? ' is-dragging' : ''}${f.hidden ? ' is-hidden' : ''}${content ? ' is-content' : ''}`}
+      className={`fe-card${selected ? ' is-selected' : ''}${isDragging ? ' is-dragging' : ''}${f.hidden ? ' is-hidden' : ''}${content ? ' is-content' : ''}${compact ? ' is-compact' : ''}`}
       aria-labelledby={labelId}
+      data-q={f.id}
     >
       <div className="fe-card-top">
         <button type="button" className="fe-grip" aria-label={txf('ลากเพื่อย้าย {0}', f.label || tx(kind?.label ?? ''))} {...attributes} {...listeners}>
           <FaIcon name="grip-vertical" />
         </button>
         <button type="button" className="fe-card-face" onClick={onSelect} aria-expanded={selected}>
-          <span id={labelId} className="sr-only">
-            {f.label || tx('(ยังไม่ได้ตั้งชื่อคำถาม)')}
+          <span id={labelId} className={compact ? 'fe-card-label' : 'sr-only'}>
+            {compact && <FaIcon name={kind?.icon ?? 'circle-question'} />}
+            {compact && ' '}
+            {f.label ? tx(f.label) : compact ? <em>{tx('(ยังไม่ได้ตั้งชื่อคำถาม)')}</em> : tx('(ยังไม่ได้ตั้งชื่อคำถาม)')}
+            {compact && f.required && !content && (
+              <span className="required-field-marker" aria-label={tx('บังคับตอบ')}>
+                {' *'}
+              </span>
+            )}
           </span>
           <span className="fe-badges">
-            <span className="fe-badge">
-              <FaIcon name={kind?.icon ?? 'circle-question'} /> {tx(kind?.label ?? f.type)}
-            </span>
-            {selected ? <span className="fe-badge is-own">{tx('กำลังแก้')}</span> : <span className="fe-badge">{tx('คลิกเพื่อแก้')}</span>}
+            {!compact && (
+              <span className="fe-badge">
+                <FaIcon name={kind?.icon ?? 'circle-question'} /> {tx(kind?.label ?? f.type)}
+              </span>
+            )}
+            {!compact && (selected ? <span className="fe-badge is-own">{tx('กำลังแก้')}</span> : <span className="fe-badge">{tx('คลิกเพื่อแก้')}</span>)}
+            {/* a profile block fills itself in from the runner's profile (30 Nov 2026) */}
+            {f.profileKey && (
+              <span className="fe-badge is-profile">
+                <FaIcon name="user-check" /> {tx('จากโปรไฟล์')}
+              </span>
+            )}
             {locked && (
               <span className="fe-badge">
                 <FaIcon name="lock" /> {tx('ล็อก')}
@@ -1074,7 +1152,7 @@ export function QuestionCard({
         </button>
       </div>
 
-      {!selected && (
+      {!selected && !compact && (
         <div className="fe-runner-look" onClick={onSelect}>
           <div inert>
             {f.label ? (
@@ -1111,7 +1189,8 @@ export function QuestionCard({
                 <SelectMenu
                   ariaLabel={tx('ประเภท')}
                   value={f.type}
-                  disabled={!editable || types.length < 2}
+                  // the nationality block is the profile's country list: its type stays (30 Nov 2026)
+                  disabled={!editable || types.length < 2 || f.profileKey === 'nationality'}
                   onChange={(v) => onChange({ type: v as CustomFieldType })}
                   options={types.map((t) => ({ value: t, label: tx(kindOf(t)?.label ?? t) }))}
                 />
@@ -1182,6 +1261,21 @@ export function QuestionCard({
             </details>
           )}
 
+          {/* a heading opens a section of "ข้อมูลเพิ่มเติม" (30 Nov 2026, user decision "ก"): its
+              distances apply to the questions under it, up to the next heading */}
+          {f.type === 'heading' && (
+            <>
+              <CategoryPicker
+                label={tx('หัวข้อนี้และคำถามใต้หัวข้อ ถามเฉพาะผู้สมัครระยะ')}
+                cats={cats}
+                codes={f.categoryCodes ?? []}
+                disabled={!editable}
+                onChange={(c) => onChange({ categoryCodes: c.length ? c : undefined })}
+              />
+              <p className="fe-hint">{tx('ใช้กับคำถามทุกข้อใต้หัวข้อนี้จนถึงหัวข้อถัดไป ไม่เลือก = ถามทุกระยะ')}</p>
+            </>
+          )}
+
           <div className="fe-card-foot">
             {!content && (
               <label className="fe-switch">
@@ -1216,6 +1310,7 @@ export function QuestionCard({
               )}
             </span>
           </div>
+          {f.profileKey && <p className="fe-hint">{tx('นักวิ่งที่สมัครให้ตัวเองได้ค่าจากโปรไฟล์มาเติมให้ แก้ในฟอร์มได้ สมัครให้คนอื่นเริ่มจากช่องว่าง')}</p>}
           {answers > 0 && <p className="fe-hint">{tx('มีคนตอบข้อนี้แล้ว: เปลี่ยนประเภทหรือลบไม่ได้ ตัวเลือกที่มีคนเลือกแล้วลบไม่ได้ (เพิ่มได้)')}</p>}
         </div>
       )}

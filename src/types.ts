@@ -540,7 +540,26 @@ export interface CustomRegistrationField {
   hidden?: boolean;
   /** organizer's question that asks for sensitive data: waits for the Platform Owner, not asked until approved */
   approval?: 'pending' | 'approved';
+  /** a "profile block" (30 Nov 2026): filled in from the runner's profile when they register themself */
+  profileKey?: ProfileBlockKey;
 }
+
+/**
+ * The standard set's fields the organizer may switch (30 Nov 2026): hidden, asked, or required.
+ * Unset = asked, not required (as before). See STANDARD_FIELDS in registrationForm.ts.
+ */
+export type StandardFieldKey = 'nameTh' | 'nickname' | 'dob' | 'gender' | 'phone' | 'idDoc';
+export type StandardFieldMode = 'off' | 'optional' | 'required';
+/** a place in the person card the organizer may move (30 Nov 2026): the switchable fields plus the
+ *  always-asked English name and emergency contact. The distance stays first, the shirt has its own step. */
+export type StandardOrderKey = StandardFieldKey | 'nameEn' | 'emergency';
+export type StandardFields = Partial<Record<StandardFieldKey, StandardFieldMode>> & {
+  /** the card's order; unset = the default order (STANDARD_ORDER) */
+  order?: StandardOrderKey[];
+};
+
+/** runner-profile data an organizer may ask for as a block that fills itself in (registrationForm.ts) */
+export type ProfileBlockKey = 'nationality' | 'province' | 'homeAddress' | 'runningExperience' | 'runningGoal';
 
 /** a registration step the organizer adds (24 Nov 2026); placed after "runner details", before the shop */
 export interface OrganizerFormStep {
@@ -614,6 +633,8 @@ export interface EventFormVersionRecord {
   flow?: FormStepDef[];
   /** the most people per order at that version (28 Nov 2026) */
   maxEntries?: number;
+  /** the standard set's switches at that version (30 Nov 2026) */
+  standard?: StandardFields;
   publishedBy?: string;
 }
 
@@ -919,6 +940,8 @@ export interface FormDraftRecord {
   flow: FormStepDef[];
   /** "สมัครได้สูงสุดต่อครั้ง" waiting to be published with the form (28 Nov 2026) */
   maxEntries?: number;
+  /** the standard set's switches waiting to be published (30 Nov 2026) */
+  standard?: StandardFields;
   updatedAt: string;
   updatedBy: string;
 }
@@ -958,6 +981,8 @@ export interface RaceEvent {
   /** the most people one registration order may hold (group registration, 28 Nov 2026);
    *  unset = 10, the server never allows more than 20 */
   maxEntriesPerOrder?: number;
+  /** the standard set: which runner fields are hidden / asked / required (30 Nov 2026) */
+  formStandardFields?: StandardFields;
   /** Organizer switch for the whole-event cap. false = no total cap (per-distance quotas only)
    *  and the total is hidden on public pages. Unset = on (events created before the switch). */
   totalEventQuotaEnabled?: boolean;
@@ -981,6 +1006,10 @@ export interface RaceEvent {
   resultsAnnouncedAt?: string;
   /** Race kit postal shipping fee set by the organizer (satang). Unset = sandbox sample fee. */
   kitShippingFeeSatang?: number;
+  /** runners see how many are left (30 Nov 2026, one organizer switch for every place: the
+   *  souvenirs in the sign-up form and the shop, and the race-shirt size table on the event page;
+   *  unset = shown) */
+  showProductStock?: boolean;
   registrationPeriodLabel?: string;
   /** Published order and visibility of the sections on the public event page. Unset = default order. */
   detailLayout?: EventDetailLayoutItem[];
@@ -1004,7 +1033,7 @@ export interface RaceEvent {
   formDraft?: FormDraftRecord;
   /** registering on the web is paused for now; event status and seats are not touched (27 Nov 2026) */
   formHidden?: PublishHold;
-  formSchedule?: PublishSchedule<{ fields: CustomRegistrationField[]; flow: FormStepDef[]; maxEntries?: number }>;
+  formSchedule?: PublishSchedule<{ fields: CustomRegistrationField[]; flow: FormStepDef[]; maxEntries?: number; standard?: StandardFields }>;
   formScheduleFailed?: PublishFailure;
   overviewParagraphs?: string[];
   racePackItems?: RacePackItem[];

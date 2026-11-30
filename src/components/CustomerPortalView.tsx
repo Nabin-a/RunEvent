@@ -1,5 +1,6 @@
 import { LIST_PAGE_SIZE, Pager } from './ListPager';
 import { SelectMenu } from './SelectMenu';
+import { nationalityLabel } from './NationalitySelect';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   MerchOrderRecord,
@@ -63,7 +64,7 @@ import { EventDataPieceView, type DataPieceCtx } from './EventDataPieceView';
 import { dataPieceHasContent, mergedCoreText } from '../data/eventDataPieces';
 import { usePagePreview } from './pagePreview';
 import { useFormPreview } from './formPreview';
-import type { EventDetailBlockId, EventDetailPage, EventPageItem, FormStepDef } from '../types';
+import type { EventDetailBlockId, EventDetailPage, EventPageItem, FormStepDef, StandardFieldKey } from '../types';
 import { FaIcon } from './FaIcon';
 import { RaceCalendarView } from './RaceCalendarView';
 import { MobileRegisterBar } from './MobileRegisterBar';
@@ -74,7 +75,7 @@ import { MascotAnim } from './MascotAnim';
 import { isTotalQuotaEnabled } from '../utils/eventConfig';
 import { DirectoryEmptyState, HeroRegionSelect, HeroSearchField, matchesSearchText, similarSearchTerms } from './DirectorySearch';
 import { DONE_STEP, PAY_STEP, RegistrationLabView, type LabLive, type LabShared } from './RegistrationLabView';
-import { flowStepOf, formFlowOf, runnerFlow } from '../data/formFlow';
+import { blockShown, flowStepOf, formFlowOf, runnerFlow, askedFields, isOwnPage, personPages } from '../data/formFlow';
 
 /** one person already filled in on a group order (28 Nov 2026) */
 interface PersonSnap {
@@ -128,7 +129,7 @@ import { EventStatusBadge, PaymentStatusBadge } from './StatusBadges';
 import { EventPhaseBanner, EventPhasePill, phaseDetail } from './EventPhaseParts';
 import { EventCountdown } from './EventCountdown';
 import { runnerEventPhase, type PhaseSeats } from '../utils/eventPhase';
-import { answerText, fieldShown, isContentField, validateAnswers } from '../data/registrationForm';
+import { answerText, fieldShown, isContentField, validateAnswers, standardModeOf, standardProblem } from '../data/registrationForm';
 
 import { getLang, tx, txf } from '../i18n';
 import { FEATURES } from '../config/features';
@@ -455,6 +456,9 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
   // holds the runner set aside with "สมัครให้คนอื่น" in this visit are not reopened
   const skipResume = useRef<Set<string>>(new Set());
   const heldReg = heldRegId ? registrations.find((r) => r.id === heldRegId) ?? null : null;
+  /** the organizer's preview of the payment step: when its 15-minute hold would end */
+  const previewHoldUntil = useRef('');
+  const [previewPayNote, setPreviewPayNote] = useState<string | null>(null);
   const checkoutRequestId = useRef<string | null>(null);
   const [createdResult, setCreatedResult] = useState<{
     reg: RegistrationRecord;
@@ -665,7 +669,8 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
   const selectedEvent = useMemo(() => {
     const ev =
       publicVisibleEvents.find((e) => e.id === selectedEventId) ??
-      (formPreview.active ? events.find((e) => e.id === selectedEventId) : undefined) ??
+      // the organizer's editors preview an event that is not live yet (a new draft too)
+      (formPreview.active || pagePreview.active ? events.find((e) => e.id === selectedEventId) : undefined) ??
       null;
     if (!ev || !formPreview.active || !formPreview.form) return ev;
     // the editor's unsaved questions and steps: the combined editor sends the whole step order,
@@ -675,8 +680,10 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
       customFields: formPreview.form.fields,
       formCustomSteps: formPreview.form.steps,
       formFlow: formPreview.form.flow,
+      ...(formPreview.form.standard ? { formStandardFields: formPreview.form.standard } : {}),
+      ...(formPreview.form.showStock !== undefined ? { showProductStock: formPreview.form.showStock } : {}),
     };
-  }, [publicVisibleEvents, events, selectedEventId, formPreview.active, formPreview.form]);
+  }, [publicVisibleEvents, events, selectedEventId, formPreview.active, formPreview.form, pagePreview.active]);
 
   // Opening the sign-up page with an unpaid, still-held registration for this event goes
   // straight to its payment step (checked once per visit to the page).
@@ -735,18 +742,30 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
   }, [regStep, selectedEvent?.id, selectedEvent?.publishedFormVersion]);
   // signed in, every person picks a distance in their own window (28 Nov 2026): the step that
   // only picked one distance for the whole form is not shown
+  // the organizer may take the runner details out of the form (30 Nov 2026): then the distance is
+  // picked on a step of its own (or comes from the event page), and the runner is the signed-in
+  // account, filled from its profile
+  // the organizer's preview shows the same page a signed-in runner gets (30 Nov 2026, user report:
+  // the preview still showed the old one-person form)
+  const hasDetailsStep = blockShown(regFlow, 'participant');
+  const distanceInWindow = Boolean(currentUser && hasDetailsStep);
   const listFlow = useMemo(
     () =>
-      currentUser && !formPreview.active
+      distanceInWindow
         ? regFlow.map((st) => (st.blocks?.includes('category') ? { ...st, blocks: st.blocks.filter((b) => b !== 'category') } : st))
         : regFlow,
-    [regFlow, currentUser, formPreview.active]
+    [regFlow, distanceInWindow]
   );
   const regPages = () =>
-    selectedEvent
+    // the organizer's form editor shows every step, also an empty or hidden one, so it can be
+    // edited (30 Nov 2026); runners only get the steps that apply to them
+    selectedEvent && formPreview.active && formPreview.edit
+      ? listFlow
+      : selectedEvent
       ? runnerFlow(listFlow, regFields, customAnswers, { raceDistance: activeCategory?.code, shirtSize }, {
           hasSouvenirs: selectedEvent.products.some((p) => p.stockOrCeiling - p.soldCount > 0),
-        })
+          // each person's card asks the organizer's pages (30 Nov 2026, "ถามรายคน")
+        }).filter((st) => !(distanceInWindow && isOwnPage(st)))
       : [];
   /** the step holding the summary (going back to edit after a payment problem lands there) */
   const reviewStepNo = () => {
@@ -766,9 +785,10 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
       next = i + 1;
     }
     setRegStep(next);
-    // only when the editor names a step, not on every answer typed here
+    // when the editor names a step, and when its form changes (a step just added shows up then);
+    // not on every answer typed here
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [formPreview.active, formPreview.step]);
+  }, [formPreview.active, formPreview.step, formPreview.form, formPreview.edit]);
   useEffect(() => {
     if (formPreview.active) formPreview.report(previewKeyOf(regStep));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -939,6 +959,38 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
       shirtStyle,
     };
   };
+  // no runner details step: the order holds one person, the signed-in runner, from the profile
+  // (names, contact, emergency contact, preferred shirt size); questions are answered on their steps
+  useEffect(() => {
+    if (!selectedEvent || !currentUser || hasDetailsStep) return;
+    if (!registerForSelf) setRegisterForSelf(true);
+    if (!shirtSize && currentUser.runnerProfile?.preferredShirtSize) setShirtSize(currentUser.runnerProfile.preferredShirtSize);
+    setGroupPeople([{ ...snapPerson(), forSelf: true }]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    hasDetailsStep,
+    selectedEvent?.id,
+    currentUser?.id,
+    formPreview.active,
+    registerForSelf,
+    selectedCatId,
+    regFirstNameTh,
+    regLastNameTh,
+    regFirstNameEn,
+    regLastNameEn,
+    regDob,
+    regGender,
+    regPhone,
+    regEmail,
+    regIdType,
+    regIdNumber,
+    emergencyName,
+    emergencyRelation,
+    emergencyPhone,
+    customAnswers,
+    shirtSize,
+    shirtStyle,
+  ]);
   /** puts a filed person back into the form (its card opens for editing) */
   const loadPerson = (pp: PersonSnap) => {
     activePersonId.current = pp.id;
@@ -1001,14 +1053,22 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
   /** what a person still lacks, by group of the window (empty = complete) */
   const missingOf = (pp: PersonSnap): string[] => {
     if (!selectedEvent) return [];
+    const stdMissing = !!standardProblem(
+      selectedEvent.formStandardFields,
+      { nameTh: `${pp.fTh} ${pp.lTh}`, nickname: pp.nTh, dob: pp.dob, gender: pp.gender, phone: pp.forSelf ? pp.phone || currentUser?.runnerProfile?.phone : pp.phone, idNumber: pp.idNumber },
+      { ageRule: stdAgeRule(pp.catId) }
+    );
     const cat = selectedEvent.categories.find((c) => c.id === pp.catId);
     const out: string[] = [];
     // this account already holds a place in the event: the card cannot go through as "yourself"
     if (pp.forSelf && selfRegCode) out.push('สมัครงานนี้แล้ว');
-    if (!cat) out.push('ระยะ');
+    // the distance sits in the "ข้อมูลทั่วไป" group of the person window (30 Nov 2026)
+    const noDistance = !cat;
     const age = cat ? evaluateCategoryAge(selectedEvent, cat, pp.dob, pp.gender) : null;
     const dobNeeded = Boolean(age && age.status !== 'not_required');
     if (
+      noDistance ||
+      stdMissing ||
       !pp.fEn.trim() ||
       !pp.lEn.trim() ||
       !pp.eName.trim() ||
@@ -1026,6 +1086,13 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
       Object.keys(validateAnswers(regFields, pp.answers, { raceDistance: cat.code, shirtSize: pp.shirtSize }, { steps: regFlow, stepId: detailsStep })).length > 0
     )
       out.push('ข้อมูลเพิ่มเติม');
+    // the organizer's pages in this person's card (30 Nov 2026, "ถามรายคน")
+    if (cat) {
+      for (const pg of personPages(regFlow, cat.code)) {
+        if (Object.keys(validateAnswers(regFields, pp.answers, { raceDistance: cat.code, shirtSize: pp.shirtSize }, { steps: regFlow, stepId: pg.id })).length > 0)
+          out.push(pg.title);
+      }
+    }
     if (!pp.shirtSize) out.push('ไซส์เสื้อ');
     return out;
   };
@@ -1092,8 +1159,21 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
   }, [groupDraftKey, heldRegId]);
 
   /** one person in the shape the server takes (the order's own fields are added by the caller) */
+  /** a distance with an age rule needs the date of birth, whatever the organizer switched */
+  const stdAgeRule = (catId: string) => {
+    const cat = selectedEvent?.categories.find((c) => c.id === catId);
+    return !!(selectedEvent && cat && evaluateCategoryAge(selectedEvent, cat, '', null).status !== 'not_required');
+  };
+  const stdMode = (k: StandardFieldKey, catId: string) => standardModeOf(selectedEvent?.formStandardFields, k, { ageRule: stdAgeRule(catId) });
   const entryOf = (pp: PersonSnap): GroupEntryPayload => {
     const prof = currentUser?.runnerProfile;
+    // the standard set's fields the organizer switched off are not sent (30 Nov 2026)
+    const off = (k: StandardFieldKey) => stdMode(k, pp.catId) === 'off';
+    if (off('nameTh')) pp = { ...pp, fTh: '', lTh: '' };
+    if (off('nickname')) pp = { ...pp, nTh: '', nEn: '' };
+    if (off('dob')) pp = { ...pp, dob: '' };
+    if (off('gender')) pp = { ...pp, gender: 'ไม่ระบุ' };
+    if (off('idDoc')) pp = { ...pp, idNumber: '' };
     const thName = `${pp.fTh.trim()} ${pp.lTh.trim()}`.trim();
     const enName = `${pp.fEn.trim()} ${pp.lEn.trim()}`.trim();
     const primary = prof?.emergencyContacts?.find((c) => c.isPrimary);
@@ -1203,7 +1283,8 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
       return;
     }
 
-    const customProblems = validateAnswers(selectedEvent.customFields ?? [], customAnswers, {
+    // only what this runner is asked: not on a hidden page or a page for another distance
+    const customProblems = validateAnswers(askedFields(selectedEvent.customFields ?? [], regFlow, activeCategory.code), customAnswers, {
       raceDistance: activeCategory.code,
       shirtSize,
     });
@@ -2188,7 +2269,13 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
       if (!activeCategory) return null;
       // the organizer's questions in this step are checked together with the runner fields, so
       // every missing answer is marked at once
-      const problems = validateAnswers(regFields, customAnswers, formCtx, { steps: regFlow, stepId: page.id });
+      // in a person's card the organizer's pages are checked with the details (30 Nov 2026, "ถามรายคน")
+      const problems = Object.assign(
+        {},
+        ...[page, ...(blocks.includes('participant') && distanceInWindow ? personPages(regFlow, activeCategory.code) : [])].map((st) =>
+          validateAnswers(regFields, customAnswers, formCtx, { steps: regFlow, stepId: st.id })
+        )
+      ) as Record<string, string>;
       setFormErrors(problems);
       if (blocks.includes('participant')) {
         if (!regModeChosen) return 'กรุณาเลือกว่าจะสมัครให้ตนเองหรือสมัครให้ผู้อื่นก่อน';
@@ -2200,14 +2287,82 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
           return 'เลขบัตรประจำตัวประชาชนต้องครบ 13 หลัก';
         }
         if (regAgeCheck && !regAgeCheck.eligible) return ageCheckMessage(regAgeCheck, activeCategory);
+        // the standard set's fields the organizer made required (30 Nov 2026)
+        const std = standardProblem(
+          selectedEvent.formStandardFields,
+          {
+            nameTh: `${regFirstNameTh} ${regLastNameTh}`,
+            nickname: regNicknameTh,
+            dob: regDob,
+            gender: regGender,
+            phone: registerForSelf ? regPhone || currentUser?.runnerProfile?.phone : regPhone,
+            idNumber: regIdNumber,
+          },
+          { ageRule: stdAgeRule(activeCategory.id) }
+        );
+        if (std) return std;
       }
       if (blocks.includes('delivery') && kitDeliveryOption === 'postal' && !reportInvalidFieldsWithin(scope)) {
         return 'กรุณากรอกชื่อผู้รับ หมายเลขโทรศัพท์ และที่อยู่จัดส่งให้ครบถ้วน ช่องที่ยังไม่ครบถูกไฮไลต์ไว้';
       }
       return Object.values(problems)[0] ?? null;
     };
+    /**
+     * The organizer's preview of the payment step (30 Nov 2026, user request "preview step ชำระเงิน
+     * ก็ให้แสดงเหมือนกับใน form"): nothing is booked in a preview, so the step shows the people of
+     * the form as the order waiting for payment, priced as the summary prices them. Paying does
+     * nothing; going back returns to the summary.
+     */
+    const previewHeld = (): LabLive['held'] => {
+      if (!formPreview.active || heldReg) return null;
+      if (regStep !== PAY_STEP) {
+        previewHoldUntil.current = '';
+        if (previewPayNote) window.setTimeout(() => setPreviewPayNote(null), 0);
+        return null;
+      }
+      if (!previewHoldUntil.current) previewHoldUntil.current = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+      const people = groupPeople.length
+        ? groupPeople.map((pp) => ({ catId: pp.catId, name: `${pp.fEn} ${pp.lEn}`.trim() || `${pp.fTh} ${pp.lTh}`.trim() }))
+        : [{ catId: activeCategory?.id ?? selectedEvent.categories[0]?.id ?? '', name: `${regFirstNameEn} ${regLastNameEn}`.trim() }];
+      const ship = kitDeliveryOption === 'postal' ? selectedEvent.kitShippingFeeSatang ?? 0 : 0;
+      const regs = people.map((pp, i) => {
+        const cat = selectedEvent.categories.find((c) => c.id === pp.catId) ?? selectedEvent.categories[0];
+        const tierNow = cat ? getCurrentTier(cat) : null;
+        const q = tierNow ? calculateFeeQuote(tierNow.priceSatang, selectedEvent.feeBearerPolicy) : null;
+        const kit = i === 0 ? ship : 0;
+        return {
+          id: `preview-${i}`,
+          eventId: selectedEvent.id,
+          categoryId: cat?.id ?? '',
+          regCode: '—',
+          orderCode: '—',
+          orderEntryNo: i + 1,
+          participantNameEn: pp.name || txf('ผู้สมัครคนที่ {0}', i + 1),
+          participantNameTh: '',
+          snapshotTotalChargedSatang: (q?.runnerNetPaySatang ?? 0) + kit,
+          snapshotKitShippingSatang: kit,
+          reservationExpiresAt: previewHoldUntil.current,
+        } as unknown as RegistrationRecord;
+      });
+      return {
+        reg: regs[0],
+        regs,
+        addonOrders: [],
+        fromForm: true,
+        busy: false,
+        error: previewPayNote,
+        pay: () => setPreviewPayNote('นี่คือตัวอย่างฟอร์มในหน้าผู้จัด ไม่มีการส่งใบสมัครหรือชำระเงินจริง'),
+        cancel: () => setRegStep(reviewStepNo()),
+        another: () => setRegStep(1),
+      };
+    };
     const labLive: LabLive = {
       pages: regPages(),
+      // the form editor: the step the distance left (it is picked in each person's window)
+      distanceMovedFrom:
+        formPreview.active && formPreview.edit && distanceInWindow
+          ? regFlow.find((st) => st.blocks?.includes('category') && !st.blocks.includes('participant'))?.id
+          : undefined,
       flow: regFlow,
       check: checkStep,
       errors: formErrors,
@@ -2221,7 +2376,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
       submit: () => void submitRegistrationOrder(true),
       book: () => void submitRegistrationOrder(false),
       group:
-        currentUser && !formPreview.active
+        currentUser
           ? (() => {
               snapNow.current = snapPerson;
               const summary = (pp: PersonSnap) => {
@@ -2232,6 +2387,10 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                   key: pp.id,
                   name: `${pp.fEn} ${pp.lEn}`.trim() || `${pp.fTh} ${pp.lTh}`.trim() || tx(pp.forSelf ? 'ตัวฉัน' : 'ผู้สมัครใหม่'),
                   isSelf: pp.forSelf,
+                  personKey: (() => {
+                    const name = `${pp.fEn} ${pp.lEn}`.trim().toLowerCase().replace(/\s+/g, ' ');
+                    return name && pp.dob ? `${name}|${pp.dob.slice(0, 10)}` : null;
+                  })(),
                   savedId: pp.savedId,
                   catName: cat ? tx(cat.name) : '',
                   shirtSize: pp.shirtSize,
@@ -2244,24 +2403,40 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                   details: (() => {
                     const idDigits = pp.idNumber.replace(/\s/g, '');
                     const nameTh = `${pp.fTh} ${pp.lTh}`.trim();
-                    const answers = regFields
+                    const answers = askedFields(regFields, regFlow, cat?.code)
                       .filter((f) => !isContentField(f) && fieldShown(f, pp.answers, { raceDistance: cat?.code, shirtSize: pp.shirtSize }))
                       .map((f) => {
                         const val = pp.answers[f.id] ?? f.defaultValue;
                         return {
                           label: tx(f.label),
-                          value: typeof val === 'boolean' ? (val ? tx('ใช่') : tx('ไม่ใช่')) : tx(answerText(f, val).trim()),
+                          value:
+                            typeof val === 'boolean'
+                              ? val
+                                ? tx('ใช่')
+                                : tx('ไม่ใช่')
+                              : f.profileKey === 'nationality'
+                                ? nationalityLabel(String(val ?? ''))
+                                : tx(answerText(f, val).trim()),
                         };
                       });
+                    // the standard set's fields the organizer switched off are left out (30 Nov 2026)
+                    const on = (k: StandardFieldKey) => stdMode(k, pp.catId) !== 'off';
+                    const nick = on('nickname') ? pp.nTh.trim() : '';
+                    const thShown = on('nameTh') ? nameTh : '';
+                    const dobGender = [on('dob') ? pp.dob : '', on('gender') ? tx(pp.gender) : ''].filter(Boolean).join(' · ');
                     return [
-                      ...(nameTh ? [{ label: tx('ชื่อ-นามสกุล'), value: pp.nTh.trim() ? `${nameTh} (${pp.nTh.trim()})` : nameTh }] : []),
-                      { label: tx('วันเกิด · เพศ'), value: [pp.dob, tx(pp.gender)].filter(Boolean).join(' · ') },
+                      ...(thShown ? [{ label: tx('ชื่อ-นามสกุล'), value: nick ? `${thShown} (${nick})` : thShown }] : []),
+                      ...(on('dob') || on('gender') ? [{ label: tx(on('dob') && on('gender') ? 'วันเกิด · เพศ' : on('dob') ? 'วันเกิด' : 'เพศ'), value: dobGender }] : []),
                       { label: tx('เบอร์โทร'), value: displayPhone(pp.phone) },
                       ...(pp.forSelf ? [] : [{ label: tx('อีเมล'), value: pp.email }]),
-                      {
-                        label: pp.idType === 'passport' ? tx('หนังสือเดินทาง') : tx('เลขบัตรประชาชน'),
-                        value: idDigits ? `•••• ${idDigits.slice(-4)}` : '',
-                      },
+                      ...(on('idDoc')
+                        ? [
+                            {
+                              label: pp.idType === 'passport' ? tx('หนังสือเดินทาง') : tx('เลขบัตรประชาชน'),
+                              value: idDigits ? `•••• ${idDigits.slice(-4)}` : '',
+                            },
+                          ]
+                        : []),
                       {
                         label: tx('ผู้ติดต่อฉุกเฉิน'),
                         value: [pp.eName.trim(), pp.eRel.trim() ? `(${pp.eRel.trim()})` : '', displayPhone(pp.ePhone)].filter(Boolean).join(' '),
@@ -2283,6 +2458,20 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                 people: groupPeople.map(summary),
                 max: Math.min(20, Math.max(1, selectedEvent.maxEntriesPerOrder ?? 10)),
                 selfRegCode,
+                // this account's places in the event, for spotting someone already registered (30 Nov 2026)
+                heldKeys: Object.fromEntries(
+                  myRegistrations
+                    .filter((r) => r.eventId === selectedEvent.id && (r.registrationStatus === 'confirmed' || r.registrationStatus === 'pending_payment'))
+                    .map((r) => {
+                      const name = (`${r.participantSnapshot?.firstNameEn ?? ''} ${r.participantSnapshot?.lastNameEn ?? ''}`.trim() || r.participantNameEn || '')
+                        .trim()
+                        .toLowerCase()
+                        .replace(/\s+/g, ' ');
+                      const dob = (r.participantSnapshot?.dateOfBirth ?? '').slice(0, 10);
+                      return [name && dob ? `${name}|${dob}` : '', r.regCode] as const;
+                    })
+                    .filter(([k]) => k)
+                ),
                 editing: editingPerson,
                 errorsAt: personErrorsAt,
                 open: (target: number | 'self' | 'friend', withErrors?: boolean) => {
@@ -2335,7 +2524,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
             cancel: () => void cancelHeld(),
             another: registerAnother,
           }
-        : null,
+        : previewHeld(),
       resumeNotice,
       submitting,
       payError: (
@@ -2475,6 +2664,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
         </p>
       ) : null,
       freeJump: formPreview.active,
+      editCanvas: formPreview.active && formPreview.edit,
       fillSelf: () => {
         setRegisterForSelf(true);
         setRegModeChosen(true);
@@ -2654,12 +2844,14 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                           {tx(cat.startTimeLocal)} {tx(" น.")}
                         </strong>
                       </span>
-                      <span>
-                        {tx("เวลา Cut-off")}{' '}
-                        <strong className="mono-num">
-                          {tx(cat.cutoffHours)} {tx(" ชม.")}
-                        </strong>
-                      </span>
+                      {cat.cutoffHours > 0 && (
+                        <span>
+                          {tx("เวลา Cut-off")}{' '}
+                          <strong className="mono-num">
+                            {tx(cat.cutoffHours)} {tx(" ชม.")}
+                          </strong>
+                        </span>
+                      )}
                       <span>
                         {tx("ที่นั่งว่าง")}{' '}
                         <strong className="mono-num">
@@ -2784,7 +2976,8 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                   <th>{tx("ไซส์")}</th>
                   <th>{tx("รอบอก (นิ้ว)")}</th>
                   <th>{tx("ความยาว (นิ้ว)")}</th>
-                  <th className="num-col">{tx("คงเหลือ")}</th>
+                  {/* the organizer's "แสดงจำนวนคงเหลือ" switch (30 Nov 2026) */}
+                  {selectedEvent.showProductStock !== false && <th className="num-col">{tx("คงเหลือ")}</th>}
                 </tr>
               </thead>
               <tbody>
@@ -2798,15 +2991,17 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                       </td>
                       <td className="mono-num">{tx(spec.chestInch)}</td>
                       <td className="mono-num">{tx(spec.lengthInch)}</td>
-                      <td className="num-col mono-num">
-                        {left > 0 ? (
-                          <strong className="text-forest">
-                            {txf("ว่าง {0} ตัว", left)}
-                          </strong>
-                        ) : (
-                          <span className="text-danger">{tx("หมดแล้ว")}</span>
-                        )}
-                      </td>
+                      {selectedEvent.showProductStock !== false && (
+                        <td className="num-col mono-num">
+                          {left > 0 ? (
+                            <strong className="text-forest">
+                              {txf("ว่าง {0} ตัว", left)}
+                            </strong>
+                          ) : (
+                            <span className="text-danger">{tx("หมดแล้ว")}</span>
+                          )}
+                        </td>
+                      )}
                     </tr>
                   );
                 })}
@@ -2837,9 +3032,9 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                 {tx("สถานที่จัดงาน")}
               </dt>
               <dd>
-                {tx(selectedEvent.venue)}
+                {selectedEvent.venue && tx(selectedEvent.venue)}
                 <span className="muted-inline">
-                  {' · '}
+                  {selectedEvent.venue ? ' · ' : ''}
                   {tx("จ.")}{tx(selectedEvent.province)} ({tx("ภาค")}{tx(selectedEvent.region)})
                 </span>
               </dd>
@@ -2992,8 +3187,12 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                   <span>
                     <IconMapPin size={20} />
                     <span>
-                      {tx(selectedEvent.venue)}
-                      <span className="kr-detail-province"> · {tx("จ.")}{tx(selectedEvent.province)}</span>
+                      {selectedEvent.venue && tx(selectedEvent.venue)}
+                      <span className="kr-detail-province">
+                        {selectedEvent.venue ? ' · ' : ''}
+                        {tx("จ.")}
+                        {tx(selectedEvent.province)}
+                      </span>
                     </span>
                   </span>
                 </p>
@@ -3019,7 +3218,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                     // the page editor's preview always shows it so the organizer can see what it is
                     <EventCountdown event={selectedEvent} anyTime={pagePreview.active} />
                   )}
-                <p className="muted-block">{tx(selectedEvent.tagline)}</p>
+                {selectedEvent.tagline && <p className="muted-block">{tx(selectedEvent.tagline)}</p>}
 
               </div>
             </section>

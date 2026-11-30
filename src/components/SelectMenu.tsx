@@ -24,6 +24,9 @@ export type SelectMenuOption = {
   hint?: string;
   /** a heading drawn above the first option of each group (options of one group sit together) */
   group?: string;
+  /** already taken elsewhere (e.g. a friend already on this order): a check before the label;
+   *  usually with `disabled` (30 Nov 2026) */
+  checked?: boolean;
 };
 
 export function SelectMenu({
@@ -268,10 +271,15 @@ export function SelectMenu({
               role="option"
               aria-selected={i === picked}
               aria-disabled={o.disabled || undefined}
-              className={`kr-menu-item ${i === active ? 'is-active' : ''} ${i === picked ? 'is-picked' : ''}${o.hint ? ' has-hint' : ''}`}
+              className={`kr-menu-item ${i === active ? 'is-active' : ''} ${i === picked ? 'is-picked' : ''}${o.hint ? ' has-hint' : ''}${o.checked ? ' is-checked' : ''}`}
               onPointerEnter={() => enabled(i) && setActive(i)}
               onClick={() => choose(i)}
             >
+              {o.checked && (
+                <svg className="kr-menu-check" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+                  <path d="M3 8.5l3.2 3L13 4.5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              )}
               {o.hint ? (
                 <>
                   <span className="kr-menu-label">{o.label}</span>

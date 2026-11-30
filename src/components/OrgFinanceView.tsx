@@ -292,7 +292,6 @@ export const OrgFinanceView: React.FC<Props> = ({
           </table>
         )}
       </section>
-      <p className="fin-sub">{tx('ระบบนี้ยังไม่มีการโอนเงินจริง')}</p>
     </div>
   );
 };

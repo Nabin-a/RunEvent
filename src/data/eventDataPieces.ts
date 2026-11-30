@@ -190,7 +190,9 @@ export function coreTextOf(ev: CoreTextEvent): Required<EventCoreText> {
               ...ev.categories.map((c) => ({
                 timeLabel: `${ev.eventDate} · ${c.startTimeLocal} น.`,
                 title: `ปล่อยตัวระยะ ${c.name} (${c.code})`,
-                detail: `รหัสหน้า BIB ${c.bibPrefix}-xxxx · เวลา Cut-off ${c.cutoffHours} ชั่วโมง`,
+                detail: c.cutoffHours > 0
+                  ? `รหัสหน้า BIB ${c.bibPrefix}-xxxx · เวลา Cut-off ${c.cutoffHours} ชั่วโมง`
+                  : `รหัสหน้า BIB ${c.bibPrefix}-xxxx`,
               })),
               {
                 timeLabel: `${ev.eventDate} · หลังเข้าเส้นชัย`,

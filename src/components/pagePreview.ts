@@ -20,6 +20,8 @@ import type { EventDetailPage } from '../types';
  *                  { type: 'kr-page-text', target, value }    (the edited text, to save)
  *                  { type: 'kr-page-edit-none' }              (nothing editable at that spot)
  *                  { type: 'kr-page-context', key, x, y }     (right-click: the editor opens its menu)
+ *                  { type: 'kr-page-move', key, before }      (a block, or a piece `item:<block>:<piece>`,
+ *                                                              was dragged in front of `before`; null = the end)
  */
 export const PREVIEW_PARAM = 'page';
 
@@ -113,9 +115,14 @@ let editingNow: (() => void) | null = null;
  * over it, and on Enter / leaving the box its text goes to the editor, which saves it and sends
  * the page back. Esc cancels. Multi-line text keeps Enter for new lines; Ctrl/⌘+Enter finishes.
  */
-function startInlineEdit(el: HTMLElement, at?: { x: number; y: number }) {
+export function startInlineEdit(
+  el: HTMLElement,
+  at?: { x: number; y: number },
+  /** where the new text goes; the registration-form preview sends its own message (30 Nov 2026) */
+  send: (target: string, value: string) => void = (target, value) => post({ type: 'kr-page-text', target, value })
+) {
   editingNow?.();
-  const target = el.dataset.pageEdit;
+  const target = el.dataset.pageEdit ?? el.dataset.formEdit;
   if (!target) return;
   const multi = el.dataset.editMode === 'multi';
   const original = el.dataset.editValue ?? '';
@@ -187,7 +194,7 @@ function startInlineEdit(el: HTMLElement, at?: { x: number; y: number }) {
     value = multi ? value.replace(/\n+$/, '') : value.replace(/\s*\n\s*/g, ' ').trim();
     box.remove();
     el.style.visibility = prevVisibility;
-    if (save && value !== original) post({ type: 'kr-page-text', target, value });
+    if (save && value !== original) send(target, value);
     post({ type: 'kr-page-editing', on: false });
   };
   editingNow = () => finish(true);
@@ -360,12 +367,92 @@ export function usePagePreview(): PagePreviewState {
       e.preventDefault();
       startInlineEdit(el, { x: e.clientX, y: e.clientY });
     };
+    // hold any part of a block (or of a piece in a free block) and drag it to another place of its
+    // list (30 Nov 2026, user report "เลื่อนไม่ได้" in the page preview, same as the form's
+    // canvas). A 6px move starts it; a plain click still picks; the part follows the pointer and the
+    // part it would land before / after shows a bar; the editor moves it when the pointer is let go.
+    let drag: { el: HTMLElement; key: string; x: number; y: number; on: boolean; list: HTMLElement[]; target: { el: HTMLElement; after: boolean } | null } | null = null;
+    let swallowClick = false;
+    const keyOf = (el: HTMLElement) => (el.dataset.pageItem ? `item:${el.dataset.pageItem}` : el.dataset.pageKey ?? '');
+    const clearMarks = () => document.querySelectorAll('.page-drop-before, .page-drop-after').forEach((x) => x.classList.remove('page-drop-before', 'page-drop-after'));
+    const onDown = (e: PointerEvent) => {
+      if (lookOnly || e.button !== 0) return;
+      const t = e.target as HTMLElement | null;
+      if (!t || t.closest('.page-inline-edit')) return;
+      const el = t.closest<HTMLElement>('[data-page-item], [data-page-key]');
+      if (!el || !el.parentElement) return;
+      const sel = el.dataset.pageItem ? ':scope > [data-page-item]' : ':scope > [data-page-key]';
+      const list = [...el.parentElement.querySelectorAll<HTMLElement>(sel)];
+      if (list.length < 2) return;
+      drag = { el, key: keyOf(el), x: e.clientX, y: e.clientY, on: false, list, target: null };
+    };
+    const onMove = (e: PointerEvent) => {
+      if (!drag) return;
+      const dx = e.clientX - drag.x;
+      const dy = e.clientY - drag.y;
+      if (!drag.on) {
+        if (Math.hypot(dx, dy) < 6) return;
+        drag.on = true;
+        drag.el.classList.add('is-page-dragging');
+        document.documentElement.classList.add('is-page-drag-on');
+        window.getSelection()?.removeAllRanges();
+      }
+      e.preventDefault();
+      drag.el.style.transform = `translate(${dx}px, ${dy}px)`;
+      let best: { el: HTMLElement; d: number; after: boolean } | null = null;
+      for (const other of drag.list) {
+        if (other === drag.el) continue;
+        const r = other.getBoundingClientRect();
+        const cx = r.left + r.width / 2;
+        const cy = r.top + r.height / 2;
+        const d = Math.hypot(e.clientX - cx, e.clientY - cy);
+        if (!best || d < best.d) best = { el: other, d, after: Math.abs(e.clientY - cy) > r.height / 4 ? e.clientY > cy : e.clientX > cx };
+      }
+      clearMarks();
+      drag.target = best ? { el: best.el, after: best.after } : null;
+      if (best) best.el.classList.add(best.after ? 'page-drop-after' : 'page-drop-before');
+      // near the top or bottom edge the page scrolls, so a block can go far
+      const edge = 60;
+      if (e.clientY < edge) window.scrollBy(0, -18);
+      else if (e.clientY > window.innerHeight - edge) window.scrollBy(0, 18);
+    };
+    const onUp = () => {
+      const d = drag;
+      drag = null;
+      if (!d || !d.on) return;
+      d.el.classList.remove('is-page-dragging');
+      d.el.style.transform = '';
+      document.documentElement.classList.remove('is-page-drag-on');
+      clearMarks();
+      swallowClick = true;
+      window.setTimeout(() => (swallowClick = false), 0);
+      if (!d.target) return;
+      const i = d.list.indexOf(d.target.el);
+      const next = d.target.after ? d.list[i + 1] : d.target.el;
+      if (next === d.el) return;
+      window.parent?.postMessage({ type: 'kr-page-move', key: d.key, before: next ? keyOf(next) : null }, window.location.origin);
+    };
+    const onClickAfterDrag = (e: MouseEvent) => {
+      if (!swallowClick) return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
     window.addEventListener('message', onMessage);
     document.addEventListener('dblclick', onDbl);
+    document.addEventListener('pointerdown', onDown, true);
+    document.addEventListener('pointermove', onMove, true);
+    document.addEventListener('pointerup', onUp, true);
+    document.addEventListener('pointercancel', onUp, true);
+    document.addEventListener('click', onClickAfterDrag, true);
     window.parent?.postMessage({ type: 'kr-page-ready' }, window.location.origin);
     return () => {
       window.removeEventListener('message', onMessage);
       document.removeEventListener('dblclick', onDbl);
+      document.removeEventListener('pointerdown', onDown, true);
+      document.removeEventListener('pointermove', onMove, true);
+      document.removeEventListener('pointerup', onUp, true);
+      document.removeEventListener('pointercancel', onUp, true);
+      document.removeEventListener('click', onClickAfterDrag, true);
     };
   }, [active]);
 

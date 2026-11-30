@@ -771,3 +771,9 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* a profile block's badge (30 Nov 2026) */
+.fe-badge.is-profile {
+  background: var(--forest-soft);
+  color: var(--forest-ink);
+}

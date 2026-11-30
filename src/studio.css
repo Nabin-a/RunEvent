@@ -486,21 +486,6 @@
   background: var(--bg-surface);
   border-bottom: 1px solid var(--line-light);
 }
-.st-back {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  min-height: 42px;
-  padding: 0 0.8rem;
-  border: 0;
-  border-radius: 10px;
-  background: var(--brand);
-  color: #fff;
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-.st-back:hover { background: var(--brand-hover); }
 .st-titles { display: grid; min-width: 0; max-width: 22rem; line-height: 1.25; }
 .st-titles small { font-size: 0.75rem; color: var(--ink-secondary); }
 .st-titles strong { font-size: 0.95rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -576,7 +561,6 @@
   .st-editor .st-form { overflow: visible; height: auto; }
   .st-editor .st-tree { height: auto; }
   .st-titles { max-width: 100%; flex: 1 1 10rem; }
-  .st-back-text { display: none; }
   .st-topbar-pub { margin-left: 0; width: 100%; }
   .st-pubbar.is-compact { flex-wrap: wrap; }
   .st-subbar { padding-top: 0.4rem; }
@@ -626,3 +610,383 @@
   text-align: center;
   font-weight: 700;
 }
+
+/* The editor inside the organizer page (30 Nov 2026, user request): it fills the main area under
+   the site and organizer bars; its layer menu lives in the organizer's left bar */
+.dashboard-canvas.is-editor {
+  max-width: none;
+  padding: 0;
+  animation: none;
+}
+.st-editor.is-embedded {
+  position: relative;
+  inset: auto;
+  z-index: auto;
+  height: calc(100dvh - var(--topbar-height) - var(--orgnav-top-h, 0px));
+}
+.st-editor.is-embedded .st-preview .fe-preview-frame {
+  height: calc(100dvh - var(--topbar-height) - var(--orgnav-top-h, 0px) - 9rem);
+}
+@media (max-width: 48rem) {
+  /* phones: no left bar; the editor keeps its own menu and scrolls with the page above the bottom bar */
+  .st-editor.is-embedded {
+    height: auto;
+    min-height: 70vh;
+    padding-bottom: calc(4.5rem + env(safe-area-inset-bottom));
+  }
+}
+/* in the organizer page the main area is narrower by the left bar: the settings panel stays on the
+   right while there is room for it */
+@container studio (min-width: 900px) {
+  .st-editor.is-embedded .st-form {
+    grid-template-columns: minmax(0, 1fr) 300px;
+    height: 100%;
+    overflow: hidden;
+  }
+  .st-editor.is-embedded .st-panel {
+    position: static;
+    height: 100%;
+    max-height: none;
+    overflow: auto;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .st-editor.is-embedded .st-layout.is-panel-off .st-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* one toolbar row in the organizer page (option A, 30 Nov 2026): the event name is already in the
+   header's event picker, the draft status sits in the row, the second row only stays on phones
+   (it holds the layer menu button there) */
+.st-editor.is-embedded .st-titles { display: none; }
+.st-editor.is-embedded .st-topbar { min-height: 52px; }
+.st-editor.is-embedded .st-topbar .st-status { flex: 1 1 8rem; min-width: 0; font-size: 0.8125rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@container studio (min-width: 761px) {
+  /* kept in the grid as an empty row so the editor area still takes the last (1fr) row */
+  .st-editor.is-embedded .st-subbar { height: 0; min-height: 0; padding: 0; margin: 0; border: 0; overflow: hidden; }
+}
+
+/* Bigger preview + zoom (30 Nov 2026, user request): in the organizer page the preview takes all the
+   height left under the toolbar, with less padding around it; − / % / + zooms it (the box scrolls
+   sideways past its width) */
+.st-editor.is-embedded .st-layout { padding: 0.45rem 0.6rem 0.6rem; gap: 0.6rem; }
+@container studio (min-width: 900px) {
+  .st-editor.is-embedded .st-form { gap: 0.6rem; grid-template-columns: minmax(0, 1fr) 280px; }
+  .st-editor.is-embedded .st-center { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden; }
+  .st-editor.is-embedded .st-center > .st-page-frame,
+  .st-editor.is-embedded .st-center > .st-preview { flex: 1 1 auto; min-height: 0; }
+  .st-editor.is-embedded .st-page-frame { height: auto; }
+  .st-editor.is-embedded .st-center > .st-preview { display: flex; flex-direction: column; }
+  .st-editor.is-embedded .st-center > .st-preview .fe-preview-frame { flex: 1 1 auto; height: auto; min-height: 0; }
+}
+
+.fe-zoom {
+  display: inline-flex;
+  align-items: center;
+  margin-left: auto;
+  border: 1px solid var(--line-medium);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  overflow: hidden;
+}
+.fe-zoom button {
+  min-width: 2.25rem;
+  height: 2.25rem;
+  border: 0;
+  background: none;
+  color: var(--ink-secondary);
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+.fe-zoom button:hover:not(:disabled) { background: var(--bg-subtle); color: var(--ink-primary); }
+.fe-zoom button:disabled { opacity: 0.4; cursor: not-allowed; }
+.fe-zoom button:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+.fe-zoom .fe-zoom-now {
+  min-width: 4.75rem;
+  border-inline: 1px solid var(--line-light);
+  color: var(--ink-primary);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.fe-zoom .fe-zoom-now[aria-pressed='true'] { background: var(--bg-selected); }
+
+.fe-zoom-sizer { height: 100%; margin: 0 auto; }
+.fe-preview-frame.is-zoomed { overflow-x: auto; overflow-y: hidden; }
+.fe-preview-frame.is-zoomed .fe-zoom-sizer { margin: 0; }
+.st-center-bar .fe-count + .fe-zoom { margin-left: 0.5rem; }
+.st-center-bar .fe-zoom ~ .fe-count { margin-left: 0.5rem; }
+
+/* The form editor's panel for the part picked on the real page (30 Nov 2026): the picked question,
+   and the event data behind a system part (distances, prices, seats, shirt sizes, fees, shop) */
+.st-panel-h {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0 0 0.5rem;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  color: var(--ink-secondary);
+}
+/* the step's questions in the panel, Google Forms style (30 Nov 2026) */
+.st-qcards { display: grid; gap: 0.4rem; }
+.st-qcards .fe-card.is-compact:not(.is-selected) .fe-card-face { padding: 0.45rem 0.6rem; }
+.st-qcards .fe-card.is-compact .fe-card-label { font-size: 0.875rem; }
+.st-qcards .fe-card.is-compact:not(.is-selected) .fe-card-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.st-qcards .fe-card.is-compact:not(.is-selected):hover { border-color: var(--line-medium); background: var(--bg-subtle); }
+.st-qcards .fe-card.is-compact .fe-badges:empty { display: none; }
+.st-qcards .fe-card-edit { padding: 0.6rem; }
+.fdp-block { display: grid; gap: 0.5rem; }
+.fdp-block + .fdp-block { margin-top: 0.75rem; }
+.fdp-label { margin: 0; font-size: 0.8125rem; font-weight: 600; color: var(--ink-primary); }
+.fdp-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.5rem; }
+.fdp-dist {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) 2rem;
+  gap: 0.35rem;
+  padding: 0.5rem;
+  border: 1px solid var(--line-light);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+}
+.fdp-dist .fdp-wide { grid-column: 1 / -1; }
+.fdp-del { align-self: end; }
+.fdp-mini { display: grid; gap: 0.15rem; font-size: 0.75rem; color: var(--ink-secondary); min-width: 0; }
+.fdp-mini small { font-weight: 400; }
+.fdp-in {
+  width: 100%;
+  min-width: 0;
+  height: 2.25rem;
+  padding: 0 0.5rem;
+  border: 1px solid var(--line-medium);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  font: inherit;
+  font-size: 0.875rem;
+}
+.fdp-in[readonly] { background: var(--bg-subtle); color: var(--ink-secondary); }
+.fdp-in:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+.fdp-sizes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.fdp-add-sizes { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.fdp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: 2rem;
+  padding: 0 0.6rem;
+  border: 1px dashed var(--line-medium);
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
+  font: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+.fdp-products li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 0.5rem; font-size: 0.8125rem; }
+.fdp-products small { grid-column: 1 / -1; color: var(--ink-secondary); }
+.fdp-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.4rem; }
+.fdp-msg { margin: 0; font-size: 0.8125rem; font-weight: 600; }
+.fdp-msg.is-ok { color: var(--forest-ink); }
+.fdp-msg.is-err { color: var(--danger-ink); }
+.fdp-note { margin: 0; font-size: 0.75rem; color: var(--ink-secondary); }
+.st-qlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.2rem; }
+.st-qlist button {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: 2.25rem;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--ink-primary);
+  font: inherit;
+  font-size: 0.8125rem;
+  text-align: left;
+  cursor: pointer;
+}
+.st-qlist button:hover { background: var(--bg-subtle); }
+.st-qlist button.is-on { background: var(--bg-selected); border-color: var(--mint-strong); font-weight: 600; }
+.st-qlist button span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Roomier right panel (30 Nov 2026, user report "แน่นเกินไป"): wider column, more air inside and
+   between its boxes, the step's parts and the question cards spaced out */
+@container studio (min-width: 900px) {
+  .st-editor.is-embedded .st-form { grid-template-columns: minmax(0, 1fr) 340px; }
+}
+@container studio (min-width: 1280px) {
+  .st-editor.is-embedded .st-form { grid-template-columns: minmax(0, 1fr) 360px; }
+}
+.st-editor .st-panel { gap: 1rem; padding-right: 0.15rem; }
+.st-editor .st-panel-sec { gap: 1rem; padding: 1.1rem 1.15rem; }
+.st-editor .st-panel-sec h3 { font-size: 0.975rem; }
+.st-editor .st-panel .st-panel-h { margin-bottom: 0.15rem; }
+.st-editor .st-panel .st-field { gap: 0.45rem; }
+.st-editor .st-panel .fe-hint { line-height: 1.55; }
+.st-editor .st-panel .st-parts { gap: 0.75rem; }
+.st-editor .st-panel .st-parts li { gap: 0.45rem 0.55rem; }
+.st-editor .st-panel .st-panel-actions { padding-top: 0.25rem; }
+.st-editor .st-panel .st-qcards { gap: 0.55rem; }
+.st-editor .st-panel .st-qcards .fe-card-edit { gap: 0.85rem; padding: 0.85rem 0.9rem 0.9rem; }
+.st-editor .st-panel .fe-pal-group + .fe-pal-group { margin-top: 0.35rem; }
+/* a part's "move to step" menu and its remove button share one row */
+.st-editor .st-panel .st-parts li { grid-template-columns: 18px minmax(0, 1fr) auto; }
+.st-editor .st-panel .st-parts li > span:not(.kr-select) { grid-column: 2 / -1; }
+.st-editor .st-panel .st-parts li > .kr-select { grid-column: 1 / 3; }
+.st-editor .st-panel .st-parts li > .pe-icon-btn,
+.st-editor .st-panel .st-parts li > .btn-secondary { grid-column: 3; }
+/* "other system parts": name and where it is now, then the button on the same row */
+.st-editor .st-panel .st-parts li.is-pull { grid-template-columns: 18px minmax(0, 1fr) auto; }
+.st-editor .st-panel .st-parts li.is-pull > .st-part-name { grid-column: 2; display: grid; gap: 0.1rem; }
+.st-editor .st-panel .st-parts li.is-pull > .st-part-name small { font-size: 0.75rem; color: var(--ink-muted); }
+.st-editor .st-panel .st-parts li.is-pull > .btn-secondary { grid-column: 3; display: inline-flex; align-items: center; gap: 0.35rem; white-space: nowrap; }
+/* "คืนค่าตั้งต้นทั้งหมด": under the system parts, only while they differ from a new form */
+.st-editor .st-panel .st-reset { display: grid; gap: 0.35rem; justify-items: start; }
+.st-editor .st-panel .st-reset .btn-secondary { display: inline-flex; align-items: center; gap: 0.4rem; }
+
+/* ---------- the form editor's right panel as a block editor (30 Nov 2026, "ทำแบบ B") ----------
+   three tabs on top (เพิ่มบล็อก / บล็อกที่เลือก / ฟอร์ม), each tab one scrolling body */
+.st-editor .st-panel.is-tabbed {
+  gap: 0;
+  padding: 0;
+  border: 1px solid var(--line-light);
+  border-radius: 10px;
+  background: var(--bg-surface);
+  align-content: start;
+}
+.st-ptabs {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--line-light);
+  border-radius: 10px 10px 0 0;
+}
+.st-ptabs button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-height: 44px;
+  padding: 0.45rem 0.3rem;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--ink-secondary);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.st-ptabs button:hover { color: var(--ink-primary); background: var(--bg-subtle); }
+.st-ptabs button.is-on { color: var(--ink-primary); border-bottom-color: var(--brand); }
+.st-pbody { display: grid; gap: 1.1rem; padding: 1rem 1.05rem 1.3rem; align-content: start; }
+.st-pbody > .st-panel-sec { padding: 0; border: 0; border-radius: 0; }
+.st-pgroup { display: grid; gap: 0.6rem; }
+.st-pgroup > h4 {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--ink-secondary);
+}
+.st-pnote {
+  display: flex;
+  gap: 0.45rem;
+  align-items: flex-start;
+  margin: 0;
+  padding: 0.55rem 0.65rem;
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+/* a tip for the organizer's page (few questions: use a heading instead), 30 Nov 2026 */
+.st-pnote.is-tip { background: var(--amber-soft); color: var(--ink-primary); }
+.st-padd { justify-self: start; display: inline-flex; align-items: center; gap: 0.4rem; }
+
+/* inserter: search, the standard set, tiles */
+.st-find {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0 0.65rem;
+  border: 1px solid var(--line-medium);
+  border-radius: 8px;
+  color: var(--ink-muted);
+}
+.st-find input { flex: 1; min-width: 0; min-height: 2.4rem; border: 0; background: none; font: inherit; font-size: 0.875rem; color: var(--ink-primary); outline: none; }
+.st-find:focus-within { border-color: var(--brand); box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand) 18%, transparent); }
+.st-tpl { display: grid; gap: 0.45rem; padding: 0.75rem 0.8rem; border: 1px solid var(--line-light); border-radius: 10px; }
+.st-tpl.is-on { border-color: var(--mint-strong); background: var(--mint-soft); }
+.st-tpl-h { display: flex; align-items: center; gap: 0.45rem; margin: 0; font-size: 0.875rem; font-weight: 700; color: var(--ink-primary); }
+.st-tpl-tag { margin-left: auto; padding: 0.05rem 0.5rem; border-radius: 999px; background: var(--bg-surface); color: var(--forest-ink); font-size: 0.6875rem; font-weight: 700; }
+.st-chips { display: flex; flex-wrap: wrap; gap: 0.3rem; margin: 0; padding: 0; list-style: none; }
+.st-chips li { display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.15rem 0.5rem; border: 1px solid var(--line-medium); border-radius: 999px; background: var(--bg-surface); font-size: 0.75rem; color: var(--ink-secondary); }
+.st-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.45rem; }
+.st-tiles .fe-pal-item,
+.st-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  min-height: 4.4rem;
+  padding: 0.55rem 0.35rem;
+  border: 1px solid var(--line-light);
+  border-radius: 8px;
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  font: inherit;
+  font-size: 0.75rem;
+  line-height: 1.25;
+  text-align: center;
+  cursor: pointer;
+}
+.st-tiles .fe-pal-item .fa-fw:first-child,
+.st-tile > .fa-fw { font-size: 1.05rem; color: var(--ink-secondary); }
+.st-tile.is-profile > .fa-fw { color: var(--forest); }
+.st-tiles .fe-pal-item .fe-pal-grip { position: absolute; top: 0.3rem; right: 0.3rem; font-size: 0.6rem; opacity: 0.45; }
+.st-tiles .fe-pal-item:hover:not(:disabled),
+.st-tile:hover:not(:disabled) { border-color: var(--brand); background: var(--bg-subtle); }
+.st-tiles .fe-pal-item:disabled,
+.st-tile:disabled { cursor: not-allowed; opacity: 0.5; }
+.st-tile small { font-size: 0.6875rem; color: var(--ink-muted); }
+.st-tile.is-used:disabled { opacity: 0.65; }
+
+/* the standard set's switches (30 Nov 2026): name on the left, ไม่ถาม / ถาม / บังคับ on the right */
+/* the standard set as question cards (30 Nov 2026): the same compact cards as the organizer's questions */
+.st-std-cards .fe-card.is-compact .fe-card-label .fa-fw { color: var(--ink-secondary); }
+.st-std-cards .fe-grip.is-off { cursor: default; color: var(--ink-muted); }
+.st-std-cards .fe-card.is-flash { box-shadow: 0 0 0 2px var(--mint-strong); transition: box-shadow 0.3s ease; }
+@media (prefers-reduced-motion: reduce) { .st-std-cards .fe-card.is-flash { transition: none; } }
+.st-std-reset { margin-top: 0.4rem; display: inline-flex; align-items: center; gap: 0.35rem; font-size: 0.78rem; }
+
+/* the standard set as blocks already in the form (30 Nov 2026, user request): a check on the
+   picked ones, a plus on the ones switched off; the row a block opens flashes in the settings */
+.st-tile.is-std.is-picked { border-color: var(--mint-strong); background: var(--bg-surface); }
+.st-tile.is-std.is-picked > .fa-fw:not(.st-tile-check) { color: var(--forest); }
+.st-tile.is-std:not(.is-picked) { border-style: dashed; background: none; color: var(--ink-secondary); }
+.st-tile-check { position: absolute; top: 0.3rem; right: 0.3rem; font-size: 0.75rem; }
+.st-tile.is-picked .st-tile-check { color: var(--forest); }
+.st-tile:not(.is-picked) .st-tile-check { color: var(--ink-muted); }
+.st-tpl .st-tiles { margin-top: 0.15rem; }
+
+/* one line on top of the "บล็อกที่เลือก" and "ตั้งค่าขั้น" tabs saying what each holds (30 Nov 2026) */
+.st-tabintro { margin: 0; font-size: 0.75rem; line-height: 1.5; color: var(--ink-muted); }
+
+/* a system step's lock, right after its name (30 Nov 2026): it keeps its place, no grip */
+.st-lock { display: inline-flex; align-items: center; margin-left: 0.4rem; font-size: 0.7em; vertical-align: 0.05em; color: inherit; opacity: 0.55; }
+.st-move[hidden] { display: none !important; }

@@ -10,6 +10,7 @@
  * checked by the server; hiding a menu is not access control.
  */
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { EventStatus } from '../types';
 import type { OrgSection } from './OrganizerDashboardView';
 import { EventStatusBadge } from './StatusBadges';
@@ -44,6 +45,32 @@ export interface OrgNavProps {
   refundRequestCount: number;
   /** jump to the registrant list with this search text */
   onSearchRegistrants: (query: string) => void;
+  /**
+   * The event's left bar shows only the page and form editor's layers (30 Nov 2026, user request
+   * "ซ่อนเมนู sidebar ทั้งหมดยกเว้นเมนูจัดการ form สมัคร & จัดการหน้ารายละเอียดงาน", as two layer
+   * groups like the editor's own left panel). The other event pages still open from their links.
+   */
+  layers?: { page: StudioLayer[]; form: StudioLayer[] };
+  /** open the editor at this part, on this block / step */
+  onOpenLayer?: (part: 'page' | 'form', key?: string) => void;
+  /** the editor is open: the left bar holds its live layer menu (drag, add block / step) here */
+  layerSlot?: (el: HTMLElement | null) => void;
+  /**
+   * One bar (option A approved 30 Nov 2026, "navbar เยอะเกินไป"): the organization / event pickers,
+   * organization tabs and search are drawn into this box in the site header instead of their own rows
+   */
+  barHost?: HTMLElement | null;
+  /** phones: the event name in the bar opens the full menu (pickers, layers, organization pages) */
+  onOpenMenu?: () => void;
+}
+
+export interface StudioLayer {
+  key: string;
+  label: string;
+  icon: string;
+  /** form steps are numbered like in the editor */
+  num?: number;
+  hidden?: boolean;
 }
 
 interface NavItem {
@@ -52,6 +79,11 @@ interface NavItem {
   desc: string;
   icon: string;
   badge?: string;
+  /** a layer of the editor: its own key and what a click does (instead of going to `section`) */
+  key?: string;
+  pick?: () => void;
+  num?: number;
+  hidden?: boolean;
 }
 
 interface NavGroup {
@@ -79,6 +111,7 @@ export const ORG_SECTION_LABEL: Record<OrgSection, string> = {
   org_finance: 'การเงินและรอบโอน',
   org_team_settings: 'ทีมและข้อมูลองค์กร',
   evt_overview: 'หน้าหลักของงาน',
+  evt_info: 'ข้อมูลงาน',
   evt_page_editor: 'เนื้อหาหน้างาน',
   evt_form_editor: 'ฟอร์มสมัคร',
   evt_studio: 'หน้างานและฟอร์มสมัคร',
@@ -115,12 +148,49 @@ function useEventGroups(p: OrgNavProps): { home: NavItem | null; groups: NavGrou
         groups: [{ id: 'raceday', label: 'วันงาน', icon: 'flag-checkered', items: [checkin] }],
       };
     }
+    if (p.layers) {
+      const open = p.onOpenLayer ?? (() => undefined);
+      const layerItem = (part: 'page' | 'form', l: StudioLayer): NavItem => ({
+        section: 'evt_studio',
+        key: `${part}:${l.key}`,
+        label: l.label,
+        desc: '',
+        icon: l.icon,
+        num: l.num,
+        hidden: l.hidden,
+        pick: () => open(part, l.key),
+      });
+      return {
+        home: null,
+        groups: [
+          {
+            id: 'layer-page',
+            label: 'หน้ารายละเอียดงาน',
+            icon: 'file-lines',
+            items: p.layers.page.map((l) => layerItem('page', l)),
+          },
+          {
+            id: 'layer-form',
+            label: 'ขั้นตอนสมัคร',
+            icon: 'list-check',
+            items: p.layers.form.map((l) => layerItem('form', l)),
+          },
+        ],
+      };
+    }
     const groups: NavGroup[] = [
       {
         id: 'setup',
         label: 'เตรียมงาน',
         icon: 'screwdriver-wrench',
         items: [
+          // the event's own facts come first (28 Nov 2026): name, race day, place, distances
+          {
+            section: 'evt_info',
+            label: 'ข้อมูลงาน',
+            desc: 'ชื่อ วัน สถานที่ ระยะ',
+            icon: 'circle-info',
+          },
           // one menu for the event page and the registration form (27 Nov 2026, user request);
           // it replaces "เนื้อหาหน้างาน" and "ฟอร์มสมัคร"
           {
@@ -178,7 +248,7 @@ function useEventGroups(p: OrgNavProps): { home: NavItem | null; groups: NavGrou
       },
       groups,
     };
-  }, [p.isStaff, p.canCheckIn, p.canViewFinance, p.refundRequestCount]);
+  }, [p.isStaff, p.canCheckIn, p.canViewFinance, p.refundRequestCount, p.layers, p.onOpenLayer]);
 }
 
 function useOrgTabs(p: OrgNavProps) {
@@ -259,11 +329,11 @@ export const OrganizerTopBar: React.FC<OrgNavProps> = (p) => {
         .filter((it) => `${tx(it.label)} ${tx(it.desc)} ${it.label} ${it.desc}`.toLowerCase().includes(q))
         .forEach((it) =>
           out.push({
-            key: `m-${it.section}`,
+            key: `m-${it.key ?? it.section}`,
             label: tx(it.label),
-            hint: tx('เมนูของงานนี้'),
+            hint: tx(it.pick ? 'เปิดในตัวแก้ไข' : 'เมนูของงานนี้'),
             icon: it.icon,
-            run: () => p.onNavigate(it.section),
+            run: () => (it.pick ? it.pick() : p.onNavigate(it.section)),
           })
         );
     }
@@ -304,10 +374,14 @@ export const OrganizerTopBar: React.FC<OrgNavProps> = (p) => {
 
   // the bar sticks under the site header; publish its height so the event rail sticks below it
   const topRef = useRef<HTMLDivElement>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
   useEffect(() => {
     const el = topRef.current;
-    if (!el) return;
     const root = document.documentElement;
+    if (!el || p.barHost) {
+      root.style.removeProperty('--orgnav-top-h');
+      return;
+    }
     // on phones the bar scrolls away (not sticky), so sticky parts below it start at the header
     const publish = () =>
       root.style.setProperty(
@@ -321,118 +395,183 @@ export const OrganizerTopBar: React.FC<OrgNavProps> = (p) => {
       ro.disconnect();
       root.style.removeProperty('--orgnav-top-h');
     };
-  }, []);
+  }, [p.barHost]);
+
+  const orgPick = (
+    <div className="orgnav-org">
+      <FaIcon name="building" />
+      <label htmlFor={orgSelId} className="orgnav-org-label">
+        {tx('องค์กร')}
+      </label>
+      {p.orgOptions.length > 1 ? (
+        <SelectMenu
+          id={orgSelId}
+          value={p.orgId}
+          onChange={(v) => p.onSelectOrg(v)}
+          options={p.orgOptions.map((o) => ({ value: o.id, label: tx(o.name) }))}
+        />
+      ) : (
+        <strong id={orgSelId}>{tx(p.orgName)}</strong>
+      )}
+    </div>
+  );
+  const eventPick = p.events.length > 0 ? (
+    <div className="orgnav-org orgnav-event-pick">
+      <FaIcon name="flag" />
+      <label htmlFor={eventSelId} className="orgnav-org-label">
+        {tx('งาน')}
+      </label>
+      <SelectMenu
+        id={eventSelId}
+        value={p.selectedEvent?.id ?? ''}
+        placeholder={tx('เลือกงานที่จะจัดการ')}
+        onChange={(v) => {
+          if (v) {
+            p.onNavigate(p.selectedEvent ? p.activeSection : p.isStaff ? 'evt_checkin_bib' : 'evt_overview', v);
+          }
+        }}
+        options={p.events.map((ev) => ({ value: ev.id, label: tx(ev.title) }))}
+      />
+    </div>
+  ) : null;
+  const searchBox = (
+    <div className="orgnav-search" role="search">
+      <FaIcon name="magnifying-glass" />
+      <input
+        ref={inputRef}
+        type="search"
+        role="combobox"
+        aria-expanded={showList}
+        aria-controls={listId}
+        aria-autocomplete="list"
+        aria-activedescendant={showList && hits[activeIdx] ? `${listId}-${activeIdx}` : undefined}
+        aria-label={tx(
+          p.selectedEvent && !p.isStaff ? 'ค้นหาผู้สมัคร งาน หรือเมนู' : 'ค้นหางานหรือเมนู'
+        )}
+        placeholder={tx(
+          p.selectedEvent && !p.isStaff ? 'ค้นหาผู้สมัคร งาน หรือเมนู' : 'ค้นหางานหรือเมนู'
+        )}
+        value={query}
+        onChange={(e) => {
+          setQuery(e.target.value);
+          setActiveIdx(0);
+          setOpen(true);
+        }}
+        onFocus={() => setOpen(true)}
+        onBlur={() => window.setTimeout(() => setOpen(false), 120)}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            setActiveIdx((i) => Math.min(i + 1, Math.max(hits.length - 1, 0)));
+          } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            setActiveIdx((i) => Math.max(i - 1, 0));
+          } else if (e.key === 'Enter') {
+            e.preventDefault();
+            choose(hits[activeIdx]);
+          } else if (e.key === 'Escape') {
+            setQuery('');
+            setOpen(false);
+          }
+        }}
+      />
+      <kbd aria-hidden="true">/</kbd>
+      {showList && (
+        <ul id={listId} role="listbox" className="orgnav-search-list">
+          {hits.length === 0 ? (
+            <li className="orgnav-search-empty" role="option" aria-selected="false" aria-disabled="true">
+              {tx('ไม่พบเมนูหรืองานที่ตรงกับคำค้น')}
+            </li>
+          ) : (
+            hits.map((h, i) => (
+              <li
+                key={h.key}
+                id={`${listId}-${i}`}
+                role="option"
+                aria-selected={i === activeIdx}
+                className={i === activeIdx ? 'is-active' : ''}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  choose(h);
+                }}
+                onMouseEnter={() => setActiveIdx(i)}
+              >
+                <FaIcon name={h.icon} />
+                <span className="orgnav-hit-label">{h.label}</span>
+                <span className="orgnav-hit-hint">{h.hint}</span>
+              </li>
+            ))
+          )}
+        </ul>
+      )}
+    </div>
+  );
+  const tabsNav = (
+    <nav className="orgnav-tabs" aria-label={tx('เรื่องขององค์กร')}>
+      <span className="orgnav-tabs-caption" aria-hidden="true">
+        {tx('เรื่องขององค์กร')}
+      </span>
+      {tabs.map((t) => {
+        const active = !p.selectedEvent && t.match.includes(p.activeSection);
+        return (
+          <button
+            key={t.section}
+            type="button"
+            className={`orgnav-tab${active ? ' is-active' : ''}`}
+            aria-current={active ? 'page' : undefined}
+            onClick={() => p.onNavigate(t.section, null)}
+          >
+            {tx(t.label)}
+            {t.section === 'org_events' && (
+              <span className="orgnav-tab-count">{p.events.length}</span>
+            )}
+          </button>
+        );
+      })}
+    </nav>
+  );
+
+  // one bar in the site header (desktop: pickers, tabs on organization pages, search;
+  // phones: the event / organization name opening the full menu, and a search button)
+  if (p.barHost) {
+    return createPortal(
+      <div className={`orgbar${searchOpen ? ' is-search-open' : ''}`} ref={topRef}>
+        <div className="orgbar-picks">
+          {orgPick}
+          {eventPick && <span className="orgbar-sep" aria-hidden="true">/</span>}
+          {eventPick}
+        </div>
+        <button type="button" className="orgbar-phone-pick" onClick={p.onOpenMenu} aria-haspopup="dialog">
+          <span>{tx(p.selectedEvent ? p.selectedEvent.title : p.orgName)}</span>
+          <FaIcon name="chevron-down" />
+        </button>
+        {!p.selectedEvent && tabsNav}
+        {searchBox}
+        <button
+          type="button"
+          className="orgbar-search-btn"
+          aria-label={tx(searchOpen ? 'ปิดช่องค้นหา' : 'ค้นหา')}
+          aria-expanded={searchOpen}
+          onClick={() => {
+            setSearchOpen(!searchOpen);
+            if (!searchOpen) window.setTimeout(() => inputRef.current?.focus(), 0);
+          }}
+        >
+          <FaIcon name={searchOpen ? 'xmark' : 'magnifying-glass'} />
+        </button>
+      </div>,
+      p.barHost
+    );
+  }
 
   return (
     <div className="orgnav-top" ref={topRef}>
       <div className="orgnav-top-row">
-        <div className="orgnav-org">
-          <FaIcon name="building" />
-          <label htmlFor={orgSelId} className="orgnav-org-label">
-            {tx('องค์กร')}
-          </label>
-          {p.orgOptions.length > 1 ? (
-            <SelectMenu
-              id={orgSelId}
-              value={p.orgId}
-              onChange={(v) => p.onSelectOrg(v)}
-              options={p.orgOptions.map((o) => ({ value: o.id, label: tx(o.name) }))}
-            />
-          ) : (
-            <strong id={orgSelId}>{tx(p.orgName)}</strong>
-          )}
-        </div>
+        {orgPick}
 
-        {p.events.length > 0 && (
-          <div className="orgnav-org orgnav-event-pick">
-            <FaIcon name="flag" />
-            <label htmlFor={eventSelId} className="orgnav-org-label">
-              {tx('งาน')}
-            </label>
-            <SelectMenu
-              id={eventSelId}
-              value={p.selectedEvent?.id ?? ''}
-              placeholder={tx('เลือกงานที่จะจัดการ')}
-              onChange={(v) => {
-                if (v) {
-                  p.onNavigate(p.selectedEvent ? p.activeSection : p.isStaff ? 'evt_checkin_bib' : 'evt_overview', v);
-                }
-              }}
-              options={p.events.map((ev) => ({ value: ev.id, label: tx(ev.title) }))}
-            />
-          </div>
-        )}
+        {eventPick}
 
-        <div className="orgnav-search" role="search">
-          <FaIcon name="magnifying-glass" />
-          <input
-            ref={inputRef}
-            type="search"
-            role="combobox"
-            aria-expanded={showList}
-            aria-controls={listId}
-            aria-autocomplete="list"
-            aria-activedescendant={showList && hits[activeIdx] ? `${listId}-${activeIdx}` : undefined}
-            aria-label={tx(
-              p.selectedEvent && !p.isStaff ? 'ค้นหาผู้สมัคร งาน หรือเมนู' : 'ค้นหางานหรือเมนู'
-            )}
-            placeholder={tx(
-              p.selectedEvent && !p.isStaff ? 'ค้นหาผู้สมัคร งาน หรือเมนู' : 'ค้นหางานหรือเมนู'
-            )}
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setActiveIdx(0);
-              setOpen(true);
-            }}
-            onFocus={() => setOpen(true)}
-            onBlur={() => window.setTimeout(() => setOpen(false), 120)}
-            onKeyDown={(e) => {
-              if (e.key === 'ArrowDown') {
-                e.preventDefault();
-                setActiveIdx((i) => Math.min(i + 1, Math.max(hits.length - 1, 0)));
-              } else if (e.key === 'ArrowUp') {
-                e.preventDefault();
-                setActiveIdx((i) => Math.max(i - 1, 0));
-              } else if (e.key === 'Enter') {
-                e.preventDefault();
-                choose(hits[activeIdx]);
-              } else if (e.key === 'Escape') {
-                setQuery('');
-                setOpen(false);
-              }
-            }}
-          />
-          <kbd aria-hidden="true">/</kbd>
-          {showList && (
-            <ul id={listId} role="listbox" className="orgnav-search-list">
-              {hits.length === 0 ? (
-                <li className="orgnav-search-empty" role="option" aria-selected="false" aria-disabled="true">
-                  {tx('ไม่พบเมนูหรืองานที่ตรงกับคำค้น')}
-                </li>
-              ) : (
-                hits.map((h, i) => (
-                  <li
-                    key={h.key}
-                    id={`${listId}-${i}`}
-                    role="option"
-                    aria-selected={i === activeIdx}
-                    className={i === activeIdx ? 'is-active' : ''}
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      choose(h);
-                    }}
-                    onMouseEnter={() => setActiveIdx(i)}
-                  >
-                    <FaIcon name={h.icon} />
-                    <span className="orgnav-hit-label">{h.label}</span>
-                    <span className="orgnav-hit-hint">{h.hint}</span>
-                  </li>
-                ))
-              )}
-            </ul>
-          )}
-        </div>
+        {searchBox}
 
         <span className="orgnav-role">
           <FaIcon name="shield-halved" />
@@ -440,28 +579,7 @@ export const OrganizerTopBar: React.FC<OrgNavProps> = (p) => {
         </span>
       </div>
 
-      <nav className="orgnav-tabs" aria-label={tx('เรื่องขององค์กร')}>
-        <span className="orgnav-tabs-caption" aria-hidden="true">
-          {tx('เรื่องขององค์กร')}
-        </span>
-        {tabs.map((t) => {
-          const active = !p.selectedEvent && t.match.includes(p.activeSection);
-          return (
-            <button
-              key={t.section}
-              type="button"
-              className={`orgnav-tab${active ? ' is-active' : ''}`}
-              aria-current={active ? 'page' : undefined}
-              onClick={() => p.onNavigate(t.section, null)}
-            >
-              {tx(t.label)}
-              {t.section === 'org_events' && (
-                <span className="orgnav-tab-count">{p.events.length}</span>
-              )}
-            </button>
-          );
-        })}
-      </nav>
+      {tabsNav}
     </div>
   );
 };
@@ -480,16 +598,26 @@ const NavButton: React.FC<{
 }> = ({ item, active, onClick, compact, mini }) => (
   <button
     type="button"
-    className={`orgnav-item${active ? ' is-active' : ''}`}
+    className={`orgnav-item${active ? ' is-active' : ''}${item.pick ? ' is-layer' : ''}${item.hidden ? ' is-hidden-layer' : ''}`}
     aria-current={active ? 'page' : undefined}
     onClick={onClick}
     title={mini ? tx(item.label) : undefined}
   >
-    <FaIcon name={item.icon} />
+    {item.num !== undefined ? (
+      <span className="orgnav-layer-num" aria-hidden="true">
+        {item.num}
+      </span>
+    ) : (
+      <FaIcon name={item.icon} />
+    )}
     <span className="orgnav-item-text">
-      <span className="orgnav-item-label">{tx(item.label)}</span>
-      {!compact && <span className="orgnav-item-desc">{tx(item.desc)}</span>}
+      <span className="orgnav-item-label">
+        {tx(item.label)}
+        {item.hidden && <span className="orgnav-sr">{tx(' (ซ่อนอยู่)')}</span>}
+      </span>
+      {!compact && !item.pick && <span className="orgnav-item-desc">{tx(item.desc)}</span>}
     </span>
+    {item.hidden && <FaIcon name="eye-slash" className="orgnav-layer-hidden" />}
     {item.badge && (
       <span className="orgnav-badge">
         <FaIcon name="triangle-exclamation" />
@@ -562,6 +690,36 @@ export const OrganizerRail: React.FC<OrgNavProps> = (p) => {
   // events are picked from the top bar or the all-events page
   if (!p.selectedEvent) return null;
 
+  // the editor's live layer menu, drawn like the bar's own menu (with the same fold button)
+  if (p.layerSlot) {
+    return (
+      <aside className={`orgnav-rail is-layers${mini ? ' is-mini' : ''}`} aria-label={tx('เมนูของงานที่เลือก')}>
+        <button
+          type="button"
+          className="orgnav-rail-fold"
+          aria-pressed={mini}
+          aria-label={tx(mini ? 'ขยายเมนูด้านซ้าย' : 'ย่อเมนูด้านซ้าย')}
+          title={tx(mini ? 'ขยายเมนูด้านซ้าย' : 'ย่อเมนูด้านซ้าย')}
+          onClick={() => setMini(!mini)}
+        >
+          <FaIcon name={mini ? 'angles-right' : 'angles-left'} />
+          {!mini && <span>{tx('ย่อเมนู')}</span>}
+        </button>
+        <div className="orgnav-event-card">
+          <span className="orgnav-event-caption">{tx('งานที่กำลังจัดการ')}</span>
+          <strong className="orgnav-event-title">{tx(p.selectedEvent.title)}</strong>
+          <span className="orgnav-event-meta">
+            {tx(p.selectedEvent.province)} · {p.selectedEvent.code}
+          </span>
+          <div className="orgnav-event-status">
+            <EventStatusBadge status={p.selectedEvent.status} />
+          </div>
+        </div>
+        <div className="orgnav-layer-slot" ref={p.layerSlot} />
+      </aside>
+    );
+  }
+
   return (
     <aside className={`orgnav-rail${mini ? ' is-mini' : ''}`} aria-label={tx('เมนูของงานที่เลือก')}>
       <button
@@ -614,15 +772,12 @@ export const OrganizerRail: React.FC<OrgNavProps> = (p) => {
                   >
                     <FaIcon name={g.icon} />
                     <span className="orgnav-group-label">{tx(g.label)}</span>
-                    {!open && (
+                    {!open && badges > 0 && (
                       <span className="orgnav-group-count">
-                        {txf('{0} เมนู', g.items.length)}
-                        {badges > 0 && (
-                          <span className="orgnav-group-alert">
-                            <FaIcon name="triangle-exclamation" />
-                            {txf('{0} เรื่อง', badges)}
-                          </span>
-                        )}
+                        <span className="orgnav-group-alert">
+                          <FaIcon name="triangle-exclamation" />
+                          {txf('{0} เรื่อง', badges)}
+                        </span>
                       </span>
                     )}
                     <FaIcon name="chevron-down" className="orgnav-group-chevron" />
@@ -630,10 +785,10 @@ export const OrganizerRail: React.FC<OrgNavProps> = (p) => {
                   <div id={listId} role="group" aria-labelledby={`${pickId}-${g.id}`} hidden={!open} className="orgnav-group-items">
                     {g.items.map((it) => (
                       <NavButton
-                        key={it.section}
+                        key={it.key ?? it.section}
                         item={it}
-                        active={p.activeSection === it.section}
-                        onClick={() => p.onNavigate(it.section)}
+                        active={!it.pick && p.activeSection === it.section}
+                        onClick={() => (it.pick ? it.pick() : p.onNavigate(it.section))}
                         mini={mini}
                       />
                     ))}
@@ -717,11 +872,28 @@ export const OrganizerMobileNav: React.FC<
     onMenuOpenChange(false);
   };
 
-  const bar: { key: string; label: string; icon: string; section?: OrgSection; active: boolean }[] =
+  const bar: { key: string; label: string; icon: string; section?: OrgSection; pick?: () => void; active: boolean }[] =
     p.selectedEvent
       ? [
           ...(p.isStaff
             ? []
+            : p.layers
+            ? [
+                {
+                  key: 'page',
+                  label: 'หน้างาน',
+                  icon: 'file-lines',
+                  pick: () => p.onOpenLayer?.('page'),
+                  active: false,
+                },
+                {
+                  key: 'form',
+                  label: 'ฟอร์มสมัคร',
+                  icon: 'list-check',
+                  pick: () => p.onOpenLayer?.('form'),
+                  active: false,
+                },
+              ]
             : [
                 {
                   key: 'home',
@@ -738,7 +910,7 @@ export const OrganizerMobileNav: React.FC<
                   active: p.activeSection === 'evt_participants',
                 },
               ]),
-          ...(p.canCheckIn
+          ...(p.canCheckIn && (p.isStaff || !p.layers)
             ? [
                 {
                   key: 'checkin',
@@ -769,7 +941,10 @@ export const OrganizerMobileNav: React.FC<
             type="button"
             className={b.active ? 'is-active' : ''}
             aria-current={b.active ? 'page' : undefined}
-            onClick={() => b.section && go(b.section)}
+            onClick={() => {
+              if (b.pick) b.pick();
+              else if (b.section) go(b.section);
+            }}
           >
             <span className="orgnav-bottom-icon">
               <FaIcon name={b.icon} />
@@ -844,11 +1019,16 @@ export const OrganizerMobileNav: React.FC<
                     <div className="orgnav-sheet-heading">{tx(g.label)}</div>
                     {g.items.map((it) => (
                       <NavButton
-                        key={it.section}
+                        key={it.key ?? it.section}
                         item={it}
                         compact
-                        active={p.activeSection === it.section}
-                        onClick={() => go(it.section)}
+                        active={!it.pick && p.activeSection === it.section}
+                        onClick={() => {
+                          if (it.pick) {
+                            onMenuOpenChange(false);
+                            it.pick();
+                          } else go(it.section);
+                        }}
                       />
                     ))}
                   </div>

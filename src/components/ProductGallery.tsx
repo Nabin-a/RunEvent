@@ -3,6 +3,7 @@ import { tx, txf } from '../i18n';
 import { formatThb } from '../utils/pricing';
 import type { EventProduct } from '../types';
 import { ProductArt, ProductPhoto, souvenirArt, type ProductArtKind } from './ProductArt';
+import { backPhotoOf } from '../data/productPhotos';
 import { IconArrowLeft, IconArrowRight } from './Icons';
 
 /**
@@ -119,9 +120,9 @@ function StyleRail({
   const overflow = edge.prev || edge.next;
   return (
     <fieldset className="pg-rail">
-      <legend className="pg-rail-label">
-        {tx('ทรงเสื้อ')} <small>{txf('{0} ทรง', styles.length)}</small>
-      </legend>
+      {/* the tiles start level with the big picture (30 Nov 2026, user request): the heading is
+          read out here and shown under the row, beside the dots */}
+      <legend className="sr-only">{txf('ทรงเสื้อ ({0} ทรง)', styles.length)}</legend>
       <div
         ref={dragRef}
         className={`pg-rail-drag${overflow ? ' can-drag' : ''}${dragging ? ' is-dragging' : ''}`}
@@ -163,13 +164,19 @@ function StyleRail({
           </button>
         )}
       </div>
-      {edge.pages > 1 && (
-        <div className="pg-rail-dots" aria-hidden="true">
-          {Array.from({ length: edge.pages }, (_, i) => (
-            <i key={i} className={i === edge.page ? 'is-on' : ''} />
-          ))}
-        </div>
-      )}
+      <div className="pg-rail-foot" aria-hidden="true">
+        {/* the count only (30 Nov 2026, user request "เอาคำว่าทรงเสื้อออก") */}
+        <span className="pg-rail-label">
+          <small>{txf('{0} ทรง', styles.length)}</small>
+        </span>
+        {edge.pages > 1 && (
+          <span className="pg-rail-dots">
+            {Array.from({ length: edge.pages }, (_, i) => (
+              <i key={i} className={i === edge.page ? 'is-on' : ''} />
+            ))}
+          </span>
+        )}
+      </div>
       </div>
     </fieldset>
   );
@@ -203,6 +210,13 @@ export function ShirtGallery({
 }) {
   const current = styles.find((s) => s.id === styleId) ?? styles[0];
   const tabbed = styles.length > 1;
+  /* front or back of the big preview (30 Nov 2026, user request "จอ mobile ไม่สามารถเปลี่ยนรูปได้"):
+     a mouse over the picture still shows the back; touch screens get "ด้านหน้า | ด้านหลัง" under
+     the name, and a tap or a sideways swipe on the picture; another style starts on its front */
+  const [backSide, setBackSide] = useState(false);
+  const curId = current?.id;
+  useEffect(() => setBackSide(false), [curId]);
+  const backSrc = current?.photo ? backPhotoOf(current.photo) : undefined;
   const [follow, setFollow] = useState(false);
   const [barH, setBarH] = useState(0);
   const galleryRef = useRef<HTMLDivElement | null>(null);
@@ -253,7 +267,19 @@ export function ShirtGallery({
     current.photo ? (
       // the big preview turns to the back on hover, with no "ดูด้านหลัง" button in the form
       // (28 Nov 2026, user request); the floating copy stays front
-      <ProductPhoto src={current.photo} alt={alt} className={`${cls}-photo`} flip={cls === 'pg-hero' ? 'hover' : 'none'} />
+      cls === 'pg-hero' ? (
+        <ProductPhoto
+          src={current.photo}
+          alt={alt}
+          className={`${cls}-photo`}
+          flip="hover"
+          backShown={backSide}
+          onTouchSide={(side) => setBackSide((b) => (side === 'toggle' ? !b : side === 'back'))}
+        />
+      ) : (
+        // the floating copy shows the side picked
+        <ProductPhoto src={backSide && backSrc ? backSrc : current.photo} alt={alt} className={`${cls}-photo`} flip="none" />
+      )
     ) : (
       <ProductArt kind={current.art} className={`${cls}-art`} />
     );
@@ -320,6 +346,16 @@ export function ShirtGallery({
             was taken off (28 Nov 2026, user request) */}
         <figcaption>
           <strong>{tx(current.name)}</strong>
+          {backSrc && (
+            <span className="pg-side" role="group" aria-label={tx('ด้านของเสื้อ')}>
+              <button type="button" aria-pressed={!backSide} onClick={() => setBackSide(false)}>
+                {tx('ด้านหน้า')}
+              </button>
+              <button type="button" aria-pressed={backSide} onClick={() => setBackSide(true)}>
+                {tx('ด้านหลัง')}
+              </button>
+            </span>
+          )}
         </figcaption>
       </figure>
 

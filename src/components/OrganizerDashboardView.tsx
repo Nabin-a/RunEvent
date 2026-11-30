@@ -1,4 +1,4 @@
-import { EventStudioCard, type PublishCall } from './EventStudio';
+import { studioLayers, type PublishCall } from './EventStudio';
 import React, { useMemo, useState } from 'react';
 import {
   AuditLogEntry,
@@ -44,6 +44,7 @@ import { OrgFinanceView } from './OrgFinanceView';
 import { OrgTeamView, type OrgTeamMember } from './OrgTeamView';
 import { FeeBearerPicker } from './FeeBearerPicker';
 import { EventPricingView } from './EventPricingView';
+import { EventSetupForm, type EventSetupPayload } from './EventSetupForm';
 import { EventKitView } from './EventKitView';
 import {
   OrganizerMobileContext,
@@ -61,6 +62,8 @@ export type OrgSection =
   | 'org_finance'
   | 'org_team_settings'
   | 'evt_overview'
+  /** the event's name, race day, place and distances (28 Nov 2026) */
+  | 'evt_info'
   | 'evt_pricing_quota'
   | 'evt_participants'
   | 'evt_storefront'
@@ -94,16 +97,14 @@ interface OrganizerDashboardViewProps {
   onSelectOrg: (orgId: string) => void;
   onSelectEvent: (eventId: string | null, targetSection?: OrgSection) => void;
   onSelectSection: (section: OrgSection) => void;
-  onCreateDraftEvent: (payload: {
-    orgId: string;
-    titleTh: string;
-    province: string;
-    eventDate: string;
-    requestProductionHelp: boolean;
-  }) => void;
+  onCreateDraftEvent: (payload: EventSetupPayload & { orgId: string }) => Promise<{ ok: boolean; error?: string }>;
+  /** "ข้อมูลงาน": name, race day, place and distances (28 Nov 2026) */
+  onSaveEventSetup: (eventId: string, payload: EventSetupPayload) => Promise<{ ok: boolean; error?: string }>;
   onDuplicateEventWithoutPii: (eventId: string) => void;
   onCompleteDraftReadinessAndSubmit: (eventId: string) => void;
   onUpdateFeeBearerPolicy: (eventId: string, policy: FeeBearerPolicy) => void;
+  /** runners see how many are left, or not (30 Nov 2026: one switch, on the shop page) */
+  onSetShowStock?: (eventId: string, on: boolean) => Promise<{ ok: boolean; error?: string }>;
   onAddEventProduct: (payload: {
     eventId: string;
     nameTh: string;
@@ -158,7 +159,16 @@ interface OrganizerDashboardViewProps {
    *  content and form editor saves) */
   onStudioCall?: (eventId: string, ...args: Parameters<PublishCall>) => ReturnType<PublishCall>;
   /** opens the full-window editor page of the event page / registration form (27 Nov 2026) */
-  onOpenEditor?: (eventId: string, part: 'page' | 'form') => void;
+  onOpenEditor?: (eventId: string, part: 'page' | 'form', focus?: string) => void;
+  /**
+   * The page and form editor of an event (30 Nov 2026, user requests): its layer menu is drawn into
+   * `treeHost` in the left bar on every page of the event, and it takes the main area while
+   * `editorOpen`. Returns null when this account does not get it (kit staff).
+   */
+  studioView?: (eventId: string, treeHost: HTMLElement | null) => React.ReactNode;
+  /** the site header's box for the organizer bar (one bar, option A approved 30 Nov 2026) */
+  topBarHost?: HTMLElement | null;
+  editorOpen?: boolean;
   onUpdateEventMedia?: (eventId: string, patch: EventMediaPatch) => void;
   platformProfileConfig?: PlatformProfileConfig;
   onUpdateEventShirtConfig?: (
@@ -410,10 +420,12 @@ export const OrganizerDashboardView: React.FC<OrganizerDashboardViewProps> = ({
   onSelectEvent,
   onSelectSection,
   onCreateDraftEvent,
+  onSaveEventSetup,
   onDuplicateEventWithoutPii,
   onCompleteDraftReadinessAndSubmit,
   onUpdateFeeBearerPolicy,
   onAddEventProduct,
+  onSetShowStock,
   onCreateEventProductionQuote,
   onAssignBibNumber,
   onConfirmKitPickup,
@@ -427,6 +439,9 @@ export const OrganizerDashboardView: React.FC<OrganizerDashboardViewProps> = ({
   onUpdateCategoryQuota,
   onUpdateCategoryAgeRules,
   onOpenEditor,
+  studioView,
+  topBarHost = null,
+  editorOpen = false,
   platformProfileConfig = DEFAULT_PLATFORM_PROFILE_CONFIG,
   onUpdateEventShirtConfig,
 }) => {
@@ -441,6 +456,8 @@ export const OrganizerDashboardView: React.FC<OrganizerDashboardViewProps> = ({
 
   // Create new draft event form
   const [showNewDraftForm, setShowNewDraftForm] = useState(false);
+  // the left bar's box the editor draws its layer menu into
+  const [layerHost, setLayerHost] = useState<HTMLElement | null>(null);
 
   // Production Quote calculator (non-duplicated sizing formula per section 15.5)
 
@@ -582,6 +599,35 @@ export const OrganizerDashboardView: React.FC<OrganizerDashboardViewProps> = ({
     province: ev.province,
     status: ev.status,
   });
+  // the all-events page's tools (money period, runner site): beside its title in the one-bar layout
+  const orgPageTools = (
+    <>
+            <label htmlFor="tw-sel" className="sr-only">
+              {tx("ช่วงเวลาคำนวณยอดเงิน")}
+            </label>
+            <SelectMenu
+              id="tw-sel"
+              value={timeWindow}
+              onChange={(v) => setTimeWindow(v as TimeWindowFilter)}
+              ariaLabel={tx("ช่วงเวลาคำนวณยอดเงิน")}
+              options={[
+                { value: "all_time", label: tx("ยอดเงิน: ตลอดอายุงาน") },
+                { value: "last_30d", label: tx("ยอดเงิน: 30 วันล่าสุด") },
+                { value: "last_7d", label: tx("ยอดเงิน: 7 วันล่าสุด") },
+              ]}
+            />
+
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => onOpenPublicPreview(selectedEvent?.id)}
+            >
+              {tx("ดูหน้าเว็บฝั่งลูกค้า")}
+            </button>
+    </>
+  );
+  // the selected event's editor (not for kit staff): left-bar layers always, main area when open
+  const studio = selectedEvent && role !== 'staff' && studioView ? studioView(selectedEvent.id, layerHost) : null;
   const navProps: OrgNavProps = {
     orgName: activeOrg.nameTh,
     orgId: activeOrg.id,
@@ -622,45 +668,65 @@ export const OrganizerDashboardView: React.FC<OrganizerDashboardViewProps> = ({
       onSelectSection('evt_participants');
       window.scrollTo({ top: 0 });
     },
+    // the event's left bar: only the editor's layers (30 Nov 2026, user request); kit staff keep check-in
+    layers: selectedEvent && role !== 'staff' ? studioLayers(selectedEvent) : undefined,
+    onOpenLayer: (part, key) => {
+      if (selectedEvent) onOpenEditor?.(selectedEvent.id, part, key);
+    },
+    layerSlot: studio ? setLayerHost : undefined,
+    barHost: topBarHost,
+    onOpenMenu: () => setMobileMenuOpen(true),
   };
 
   return (
     <div className="org-shell">
       {/* Organizer navigation, redesign approved 24 Nov 2026 (OrganizerNav.tsx) */}
       <OrganizerTopBar {...navProps} />
-      <OrganizerMobileContext
-        {...navProps}
-        onOpenMenu={() => setMobileMenuOpen(true)}
-      />
+      {/* phones: the event name in the one-bar header opens the menu, so the extra context row goes */}
+      {!topBarHost && (
+        <OrganizerMobileContext
+          {...navProps}
+          onOpenMenu={() => setMobileMenuOpen(true)}
+        />
+      )}
       <div className={`dashboard-workspace${selectedEvent ? '' : ' is-org-scope'}`}>
       <OrganizerRail {...navProps} />
 
       {/* MAIN WORKSPACE CANVAS */}
-      <main className="dashboard-canvas">
+      {/* the page and form editor opens here, its layer menu in the left bar (30 Nov 2026) */}
+      <main className={`dashboard-canvas${editorOpen && studio ? ' is-editor' : ''}`}>
+        {/* always at this spot, so the same editor (drafts, undo) is kept when it opens and closes */}
+        {studio}
+        {editorOpen && studio ? null : (
+        <>
         {/* Top Context & Quick Action Bar */}
+        {!topBarHost && (
         <header className="context-breadcrumb-bar">
-          <nav className="breadcrumb-trail" aria-label={tx("ตำแหน่งปัจจุบัน")}>
-            <ol className="orgnav-crumbs">
-              <li>
-                <button type="button" onClick={() => onSelectEvent(null, 'org_events')}>
-                  {tx(activeOrg.nameTh)}
-                </button>
-              </li>
-              {selectedEvent && activeSection !== 'evt_overview' && (
+          {/* the one-bar header's organization / event pickers say where you are (30 Nov 2026) */}
+          {!topBarHost && (
+            <nav className="breadcrumb-trail" aria-label={tx("ตำแหน่งปัจจุบัน")}>
+              <ol className="orgnav-crumbs">
                 <li>
-                  <button type="button" onClick={() => onSelectSection('evt_overview')}>
-                    {tx(selectedEvent.titleTh)}
+                  <button type="button" onClick={() => onSelectEvent(null, 'org_events')}>
+                    {tx(activeOrg.nameTh)}
                   </button>
                 </li>
-              )}
-              {selectedEvent && activeSection === 'evt_overview' && (
-                <li>{tx(selectedEvent.titleTh)}</li>
-              )}
-              <li>
-                <span aria-current="page">{tx(ORG_SECTION_LABEL[activeSection])}</span>
-              </li>
-            </ol>
-          </nav>
+                {selectedEvent && activeSection !== 'evt_overview' && (
+                  <li>
+                    <button type="button" onClick={() => onSelectSection('evt_overview')}>
+                      {tx(selectedEvent.titleTh)}
+                    </button>
+                  </li>
+                )}
+                {selectedEvent && activeSection === 'evt_overview' && (
+                  <li>{tx(selectedEvent.titleTh)}</li>
+                )}
+                <li>
+                  <span aria-current="page">{tx(ORG_SECTION_LABEL[activeSection])}</span>
+                </li>
+              </ol>
+            </nav>
+          )}
 
           {/* money period / customer page / new event: only on the all-events page (user request 24 Nov 2026) */}
           {(activeSection === 'org_events' || activeSection === 'org_overview') && (
@@ -705,6 +771,7 @@ export const OrganizerDashboardView: React.FC<OrganizerDashboardViewProps> = ({
           </div>
           )}
         </header>
+        )}
 
         {/* Special States (Loading / Error / Permission Denied) */}
         {simulatedState === 'loading' ? (
@@ -811,9 +878,14 @@ export const OrganizerDashboardView: React.FC<OrganizerDashboardViewProps> = ({
                   window.scrollTo({ top: 0 });
                 }}
                 onOpenOrgSection={(section) => onSelectEvent(null, section)}
-                onCreateDraft={(payload) => onCreateDraftEvent({ orgId: activeOrg.id, ...payload })}
+                onCreateDraft={async (payload) => {
+                  const res = await onCreateDraftEvent({ orgId: activeOrg.id, ...payload });
+                  if (res.ok) setShowNewDraftForm(false);
+                  return res;
+                }}
                 onDuplicate={onDuplicateEventWithoutPii}
                 auditLogs={auditLogs.filter((l) => l.organizationId === activeOrg.id)}
+                headerTools={topBarHost ? orgPageTools : undefined}
               />
             )}
 
@@ -1010,15 +1082,18 @@ export const OrganizerDashboardView: React.FC<OrganizerDashboardViewProps> = ({
               />
             )}
 
-            {/* ================= 7. EVENT PAGE AND REGISTRATION FORM ================= */}
-            {/* one editor for both (27 Nov 2026, user request); the older menus "เนื้อหาหน้างาน" and
-                "ฟอร์มสมัคร" open it too (links and saved places from before) */}
-            {selectedEvent && (activeSection === 'evt_studio' || activeSection === 'evt_page_editor' || activeSection === 'evt_form_editor') && (
-              <EventStudioCard
-                key={selectedEvent.id}
+            {/* 7. EVENT PAGE AND REGISTRATION FORM: no page of its own any more — its menus open the
+                editor directly (30 Nov 2026, user request "หน้านี้เอาออก"); App.tsx routes them */}
+
+            {/* "ข้อมูลงาน": the event's name, race day, place and distances (28 Nov 2026, approved mockup) */}
+            {selectedEvent && activeSection === 'evt_info' && (
+              <EventSetupForm
+                key={`${selectedEvent.id}:${selectedEvent.eventDate}:${selectedEvent.categories.map((c) => c.id).join(',')}`}
+                mode="edit"
                 event={selectedEvent}
+                registrations={orgRegistrations.filter((r) => r.eventId === selectedEvent.id)}
                 canEdit={canManageEventConfig}
-                onOpen={(part) => onOpenEditor?.(selectedEvent.id, part)}
+                onSave={(payload) => onSaveEventSetup(selectedEvent.id, payload)}
               />
             )}
 
@@ -1128,6 +1203,7 @@ export const OrganizerDashboardView: React.FC<OrganizerDashboardViewProps> = ({
                 canEdit={canManageEventConfig}
                 canViewFinance={canViewFinance}
                 onAddProduct={onAddEventProduct}
+                onSetShowStock={onSetShowStock ? (on) => onSetShowStock(selectedEvent.id, on) : undefined}
               />
             )}
 
@@ -1159,6 +1235,8 @@ export const OrganizerDashboardView: React.FC<OrganizerDashboardViewProps> = ({
               />
             )}
           </>
+        )}
+        </>
         )}
       </main>
       </div>

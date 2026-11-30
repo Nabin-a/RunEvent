@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { ZoomControl, scaleOf, usePreviewZoom } from './previewZoom';
 import type {
   EditorLock,
   EventCoreText,
@@ -304,10 +305,42 @@ export function StudioPageEditor({
   };
   const pickRef = useRef(onSelect);
   pickRef.current = onSelect;
+  /** a block or a piece dragged in the preview (30 Nov 2026): `key` goes in front of `before` */
+  const moveInPage = (key: string, before: string | null) => {
+    if (key.startsWith('item:')) {
+      const [, blockId, itemId] = key.split(':');
+      const bItem = before?.startsWith('item:') ? before.split(':')[2] : null;
+      if (!editable(customKey(blockId))) return onStatus({ tone: 'err', text: tx('บล็อกนี้ล็อกทั้งหมดอยู่ ปลดล็อกก่อนจึงย้ายได้') });
+      setBlock(blockId, (b) => ({
+        ...b,
+        cells: b.cells.map((c) => {
+          const from = c.findIndex((it) => it.id === itemId);
+          if (from < 0) return c;
+          const rest = c.filter((it) => it.id !== itemId);
+          const at = bItem ? rest.findIndex((it) => it.id === bItem) : rest.length;
+          return [...rest.slice(0, at < 0 ? rest.length : at), c[from], ...rest.slice(at < 0 ? rest.length : at)];
+        }),
+      }));
+      onSelect(key);
+      onStatus({ tone: 'idle', text: tx('ย้ายชิ้นส่วนแล้ว') });
+      return;
+    }
+    if (!guardMove(key) || (before && lockOf(before))) return;
+    const list = page.layout;
+    const moved = list.find((l) => l.block === key);
+    if (!moved) return;
+    const rest = list.filter((l) => l.block !== key);
+    const at = before ? rest.findIndex((l) => l.block === before) : rest.length;
+    setLayout(() => [...rest.slice(0, at < 0 ? rest.length : at), moved, ...rest.slice(at < 0 ? rest.length : at)]);
+    onSelect(key);
+    onStatus({ tone: 'idle', text: tx('ย้ายบล็อกแล้ว') });
+  };
+  const moveRef = useRef(moveInPage);
+  moveRef.current = moveInPage;
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
       if (e.origin !== window.location.origin || e.source !== frameRef.current?.contentWindow) return;
-      const data = e.data as { type?: string; key?: string; target?: string; value?: string };
+      const data = e.data as { type?: string; key?: string; target?: string; value?: string; before?: string | null };
       if (data?.type === 'kr-page-ready') {
         setReady(true);
         send();
@@ -317,13 +350,16 @@ export function StudioPageEditor({
         onPanelTab('set');
       }
       if (data?.type === 'kr-page-text' && data.target && typeof data.value === 'string') textRef.current(data.target, data.value);
+      if (data?.type === 'kr-page-move' && data.key && (typeof data.before === 'string' || data.before === null)) moveRef.current(data.key, data.before);
       if (data?.type === 'kr-page-edit-none') onStatus({ tone: 'idle', text: tx('ส่วนนี้แก้ข้อความในตัวอย่างไม่ได้ ใช้แผงตั้งค่าด้านขวา') });
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
   }, [send, onPanelTab, onStatus]);
   const width = PREVIEW_WIDTH[device];
-  const scale = boxWidth > 0 ? Math.min(1, boxWidth / width) : 1;
+  const fit = boxWidth > 0 ? Math.min(1, boxWidth / width) : 1;
+  const [zoom, setZoom] = usePreviewZoom();
+  const scale = scaleOf(zoom, fit);
 
   /* ---------------- the right panel ---------------- */
   const key = selected;
@@ -484,17 +520,25 @@ export function StudioPageEditor({
           </span>
           <span className="fe-hint">{tx('คลิกเพื่อเลือก ดับเบิลคลิกข้อความเพื่อแก้ในที่')}</span>
           <span className="fe-count">{txf('บล็อกอิสระ {0}/{1}', page.customBlocks.length, PAGE_LIMITS.customBlocks)}</span>
+          <ZoomControl zoom={zoom} fit={fit} onChange={setZoom} />
         </div>
-        <div ref={boxRef} className={`fe-preview-frame st-page-frame is-${device}`}>
+        <div
+          ref={boxRef}
+          className={`fe-preview-frame st-page-frame is-${device}${scale > fit + 0.001 ? ' is-zoomed' : ''}`}
+          style={device === 'phone' && scale > fit ? { maxWidth: Math.round(width * scale) + 2 } : undefined}
+        >
           {!ready && <p className="fe-preview-loading">{tx('กำลังโหลดตัวอย่าง…')}</p>}
-          <iframe
-            ref={frameRef}
-            key={device}
-            title={tx('ตัวอย่างหน้ารายละเอียดงาน (หน้าจริงพร้อมการแก้ไขที่ยังไม่เผยแพร่)')}
-            src={`/events/${encodeURIComponent(event.id)}?preview=${PREVIEW_PARAM}`}
-            style={{ width, height: `${100 / scale}%`, transform: `scale(${scale})` }}
-            onLoad={() => send()}
-          />
+          {/* the box the scaled page takes, so a zoom past the box width scrolls sideways */}
+          <div className="fe-zoom-sizer" style={{ width: Math.round(width * scale) }}>
+            <iframe
+              ref={frameRef}
+              key={device}
+              title={tx('ตัวอย่างหน้ารายละเอียดงาน (หน้าจริงพร้อมการแก้ไขที่ยังไม่เผยแพร่)')}
+              src={`/events/${encodeURIComponent(event.id)}?preview=${PREVIEW_PARAM}`}
+              style={{ width, height: `${100 / scale}%`, transform: `scale(${scale})` }}
+              onLoad={() => send()}
+            />
+          </div>
         </div>
       </div>
 

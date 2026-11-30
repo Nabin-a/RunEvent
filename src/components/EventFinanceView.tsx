@@ -432,7 +432,6 @@ export const EventFinanceView: React.FC<Props> = ({
           </button>
         )}
       </section>
-      <p className="fin-sub">{tx('ระบบนี้ยังไม่มีการตัดเงินหรือคืนเงินจริง')}</p>
     </div>
   );
 };

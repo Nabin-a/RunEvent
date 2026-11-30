@@ -22,14 +22,28 @@ interface NationalitySelectProps {
   id: string;
   value: string;
   onChange: (englishCountryName: string) => void;
+  /** the sign-up form's "สัญชาติ" block (30 Nov 2026): nothing picked yet shows a placeholder
+   *  instead of Thailand (a friend starts empty; the answer must match what is on screen) */
+  allowEmpty?: boolean;
+  ariaInvalid?: boolean;
+  ariaDescribedBy?: string;
 }
 
-export const NationalitySelect: React.FC<NationalitySelectProps> = ({ id, value, onChange }) => {
+/** the country's name in the current language, for a stored English name ("Thailand" → "ไทย") */
+export function nationalityLabel(value: string): string {
+  const v = value.trim();
+  if (!v) return '';
+  const code = REGION_CODES.find((c) => englishNames.of(c) === v || (v === 'ไทย' && c === 'TH'));
+  if (!code) return tx(v);
+  return new Intl.DisplayNames([getLang() === 'en' ? 'en' : 'th'], { type: 'region' }).of(code) ?? v;
+}
+
+export const NationalitySelect: React.FC<NationalitySelectProps> = ({ id, value, onChange, allowEmpty = false, ariaInvalid, ariaDescribedBy }) => {
   const lang = getLang();
 
   // Older profiles may hold free text ("ไทย", custom values): map Thai to Thailand and keep
   // any other unknown value as an extra option so nothing is silently lost.
-  const normalized = value.trim() === 'ไทย' ? 'Thailand' : value.trim() || 'Thailand';
+  const normalized = value.trim() === 'ไทย' ? 'Thailand' : value.trim() || (allowEmpty ? '' : 'Thailand');
 
   const options = useMemo(() => {
     const local = new Intl.DisplayNames([lang === 'en' ? 'en' : 'th'], { type: 'region' });
@@ -40,11 +54,21 @@ export const NationalitySelect: React.FC<NationalitySelectProps> = ({ id, value,
     const [thailand, ...rest] = list;
     rest.sort((a, b) => a.label.localeCompare(b.label, lang === 'en' ? 'en' : 'th'));
     const all = [thailand, ...rest];
-    if (!all.some((o) => o.value === normalized)) {
+    if (normalized && !all.some((o) => o.value === normalized)) {
       all.push({ value: normalized, label: tx(normalized) });
     }
     return all;
   }, [lang, normalized]);
 
-  return <SelectMenu id={id} value={normalized} onChange={onChange} options={options} />;
+  return (
+    <SelectMenu
+      id={id}
+      value={normalized}
+      placeholder={allowEmpty ? tx('-- เลือกสัญชาติ --') : undefined}
+      ariaInvalid={ariaInvalid}
+      ariaDescribedBy={ariaDescribedBy}
+      onChange={onChange}
+      options={options}
+    />
+  );
 };

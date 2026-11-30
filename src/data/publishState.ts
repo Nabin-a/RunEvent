@@ -1,4 +1,4 @@
-import type { CustomRegistrationField, PublishFailure, PublishHold, RaceEvent } from '../types';
+import type { CustomRegistrationField, PublishFailure, PublishHold, RaceEvent, StandardFields, FormStepDef } from '../types';
 
 /**
  * Publishing states of the event page and of the registration form (27 Nov 2026, user decision,
@@ -103,10 +103,12 @@ export function checkScheduleTime(at: unknown, now: number): { ok: true; value: 
  * version the runner's page loaded; without it, the live version is used (as before 27 Nov 2026).
  */
 export function formGate(
-  ev: Pick<RaceEvent, 'publishedFormVersion' | 'customFields' | 'formVersionHistory' | 'formHidden'>,
+  ev: Pick<RaceEvent, 'publishedFormVersion' | 'customFields' | 'formVersionHistory' | 'formHidden' | 'formStandardFields' | 'formFlow'>,
   requested: string | undefined,
   now: number
-): { ok: true; fields: CustomRegistrationField[]; versionLabel: string | undefined } | { ok: false; error: string } {
+):
+  | { ok: true; fields: CustomRegistrationField[]; standard: StandardFields | undefined; flow: FormStepDef[] | undefined; versionLabel: string | undefined }
+  | { ok: false; error: string } {
   if (ev.formHidden) {
     const since = now - Date.parse(ev.formHidden.at);
     if (!requested || !(since <= PUBLISH_LIMITS.hiddenFormGraceMs)) {
@@ -114,12 +116,13 @@ export function formGate(
     }
   }
   const current = ev.publishedFormVersion;
-  if (!requested || requested === current) return { ok: true, fields: ev.customFields ?? [], versionLabel: current };
+  if (!requested || requested === current)
+    return { ok: true, fields: ev.customFields ?? [], standard: ev.formStandardFields, flow: ev.formFlow, versionLabel: current };
   const history = ev.formVersionHistory ?? [];
   const i = history.findIndex((h) => h.versionLabel === requested);
   const replacedAt = i >= 0 ? history[i + 1]?.publishedAt : undefined;
   if (i >= 0 && replacedAt && now - Date.parse(replacedAt) <= PUBLISH_LIMITS.formVersionGraceMs) {
-    return { ok: true, fields: history[i].fields, versionLabel: requested };
+    return { ok: true, fields: history[i].fields, standard: history[i].standard, flow: history[i].flow, versionLabel: requested };
   }
   return { ok: false, error: 'ฟอร์มสมัครมีการปรับปรุง กรุณาโหลดหน้าใหม่แล้วตรวจคำตอบอีกครั้ง' };
 }

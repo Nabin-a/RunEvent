@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { CustomRegistrationField, OrganizerFormStep } from '../types';
 import { tx, txf } from '../i18n';
 import { SelectMenu } from './SelectMenu';
+import { NationalitySelect } from './NationalitySelect';
 import {
   CORE_STEP,
   OTHER_PREFIX,
@@ -92,21 +93,35 @@ export function RunnerQuestion({
 }) {
   const inputId = `runner-cf-${field.id}`;
   const errId = `${inputId}-err`;
+  // marks for the organizer's form editor, which shows this real page (30 Nov 2026): the question
+  // can be picked, and its label / help / options edited in place; inert on the runner's page
+  const mark = { 'data-form-key': `field:${field.id}`, 'data-form-drag': `field:${field.id}` };
+  // an empty label / option (a question just added) still shows where to double-click
+  const editLabel = { 'data-form-edit': `field-label:${field.id}`, 'data-edit-value': field.label, 'data-edit-empty': tx('ชื่อคำถาม') };
+  const editHelp = { 'data-form-edit': `field-help:${field.id}`, 'data-edit-value': field.descriptionTh ?? '', 'data-edit-mode': 'multi' };
   const strVal = typeof value === 'string' ? value : (field.defaultValue ?? '');
   const describedBy = error ? errId : undefined;
   const otherInit = strVal.startsWith(OTHER_PREFIX) ? strVal.slice(OTHER_PREFIX.length) : '';
   const [otherText, setOtherText] = useState(otherInit);
 
   if (field.type === 'heading') {
-    return <h4 className="runner-cf-heading">{tx(field.label)}</h4>;
+    return (
+      <h4 className="runner-cf-heading" {...mark} {...editLabel}>
+        {tx(field.label)}
+      </h4>
+    );
   }
   if (field.type === 'note') {
-    return <p className="runner-cf-note">{tx(field.label)}</p>;
+    return (
+      <p className="runner-cf-note" {...mark} {...editLabel} data-edit-mode="multi">
+        {tx(field.label)}
+      </p>
+    );
   }
 
   const label = (
     <>
-      {tx(field.label)}{' '}
+      <span {...editLabel}>{tx(field.label)}</span>{' '}
       {field.required ? (
         <span className="required-field-marker" aria-label={tx('จำเป็น')}>
           *
@@ -125,7 +140,7 @@ export function RunnerQuestion({
 
   if (field.type === 'checkbox') {
     return (
-      <div className="form-row">
+      <div className="form-row" {...mark}>
         <label className="checkbox-row" htmlFor={inputId}>
           <input
             id={inputId}
@@ -137,7 +152,11 @@ export function RunnerQuestion({
           />
           <span>{label}</span>
         </label>
-        {field.descriptionTh && <span className="muted-inline">{tx(field.descriptionTh)}</span>}
+        {field.descriptionTh && (
+          <span className="muted-inline" {...editHelp}>
+            {tx(field.descriptionTh)}
+          </span>
+        )}
         {errorLine}
       </div>
     );
@@ -160,9 +179,13 @@ export function RunnerQuestion({
       onChange(joinMulti(on ? [...rest, val] : rest));
     };
     return (
-      <fieldset className="form-row runner-cf-choices" aria-invalid={!!error || undefined} aria-describedby={describedBy}>
+      <fieldset className="form-row runner-cf-choices" aria-invalid={!!error || undefined} aria-describedby={describedBy} {...mark}>
         <legend>{label}</legend>
-        {field.descriptionTh && <span className="muted-inline">{tx(field.descriptionTh)}</span>}
+        {field.descriptionTh && (
+          <span className="muted-inline" {...editHelp}>
+            {tx(field.descriptionTh)}
+          </span>
+        )}
         {multi && (field.minChoices || field.maxChoices) && (
           <span className="muted-inline">
             {field.minChoices && field.maxChoices
@@ -172,15 +195,17 @@ export function RunnerQuestion({
                 : txf('เลือกได้ไม่เกิน {0} ข้อ', field.maxChoices)}
           </span>
         )}
-        {options.map((opt) => (
-          <label key={opt} className="checkbox-row">
+        {options.map((opt, oi) => (
+          <label key={opt} className="checkbox-row" data-form-drag={`opt:${field.id}:${oi}`}>
             <input
               type={multi ? 'checkbox' : 'radio'}
               name={inputId}
               checked={picked.includes(opt)}
               onChange={(e) => toggle(opt, e.target.checked)}
             />
-            <span>{tx(optionLabel(opt))}</span>
+            <span data-form-edit={`field-opt:${field.id}:${oi}`} data-edit-value={opt} data-edit-empty={tx('ตัวเลือก')}>
+              {tx(optionLabel(opt))}
+            </span>
           </label>
         ))}
         {field.allowOther && (
@@ -209,15 +234,36 @@ export function RunnerQuestion({
     );
   }
 
+  // the "สัญชาติ" profile block asks with the profile's own country list (30 Nov 2026, user
+  // request "สัญชาติให้เป็น field เหมือนใน profile"); the answer is the same English name
+  if (field.profileKey === 'nationality') {
+    return (
+      <div className="form-row" {...mark}>
+        <label htmlFor={inputId}>{label}</label>
+        {field.descriptionTh && (
+          <span className="muted-inline" {...editHelp}>
+            {tx(field.descriptionTh)}
+          </span>
+        )}
+        <NationalitySelect id={inputId} value={strVal} allowEmpty ariaInvalid={!!error} ariaDescribedBy={describedBy} onChange={onChange} />
+        {errorLine}
+      </div>
+    );
+  }
+
   const common = {
     id: inputId,
     'aria-invalid': !!error || undefined,
     'aria-describedby': describedBy,
   };
   return (
-    <div className="form-row">
+    <div className="form-row" {...mark}>
       <label htmlFor={inputId}>{label}</label>
-      {field.descriptionTh && <span className="muted-inline">{tx(field.descriptionTh)}</span>}
+      {field.descriptionTh && (
+          <span className="muted-inline" {...editHelp}>
+            {tx(field.descriptionTh)}
+          </span>
+        )}
       {(field.type === 'select' || field.type === 'size_selector' || field.type === 'distance_selector' || field.type === 'image_choice') && (
         <SelectMenu
           id={inputId}

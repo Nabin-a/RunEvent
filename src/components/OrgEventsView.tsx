@@ -13,6 +13,7 @@ import { isTotalQuotaEnabled } from '../utils/eventConfig';
 import { EventStatusBadge } from './StatusBadges';
 import { FaIcon } from './FaIcon';
 import { tx, txf } from '../i18n';
+import { EventSetupForm, type EventSetupPayload } from './EventSetupForm';
 import '../event-home.css';
 import '../org-events.css';
 
@@ -32,10 +33,13 @@ interface Props {
   onCreateOpenChange: (open: boolean) => void;
   onOpenEvent: (eventId: string, section: OrgSection) => void;
   onOpenOrgSection: (section: OrgSection) => void;
-  onCreateDraft: (payload: { titleTh: string; province: string; eventDate: string; requestProductionHelp: boolean }) => void;
+  /** the create-event form (28 Nov 2026, approved mockup); resolves once the server has the event */
+  onCreateDraft: (payload: EventSetupPayload) => Promise<{ ok: boolean; error?: string }>;
   onDuplicate: (eventId: string) => void;
   /** this organization's audit log, newest last */
   auditLogs: AuditLogEntry[];
+  /** page tools beside the title (money period, runner site), moved up from their own row (30 Nov 2026) */
+  headerTools?: React.ReactNode;
 }
 
 const GROUP_OF: Record<EventStatus, Exclude<Group, 'all'>> = {
@@ -93,11 +97,10 @@ export const OrgEventsView: React.FC<Props> = ({
   onCreateDraft,
   onDuplicate,
   auditLogs,
+  headerTools,
 }) => {
   const [group, setGroup] = useState<Group>('all');
   const [query, setQuery] = useState('');
-  const [form, setForm] = useState({ titleTh: '', province: '', eventDate: '', requestProductionHelp: false });
-  const [formError, setFormError] = useState('');
   const [copied, setCopied] = useState<string | null>(null);
   const today = toDay(new Date().toISOString());
   const landing: OrgSection = isStaff ? 'evt_checkin_bib' : 'evt_overview';
@@ -225,24 +228,19 @@ export const OrgEventsView: React.FC<Props> = ({
     })
     .sort((a, b) => toDay(a.eventDate) - toDay(b.eventDate));
 
-  const submitCreate = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!form.titleTh.trim() || !form.province.trim() || !form.eventDate) {
-      setFormError(tx('ใส่ชื่องาน จังหวัด และวันจัดงานให้ครบ'));
-      return;
-    }
-    if (toDay(form.eventDate) <= today) {
-      setFormError(tx('วันจัดงานต้องเป็นวันในอนาคต'));
-      return;
-    }
-    onCreateDraft({ ...form, titleTh: form.titleTh.trim(), province: form.province.trim() });
-    setForm({ titleTh: '', province: '', eventDate: '', requestProductionHelp: false });
-    setFormError('');
-    onCreateOpenChange(false);
-  };
-
   return (
     <div className="oe-page">
+      {/* "สร้างงานใหม่" opens as a dialog over this list (30 Nov 2026, user request; form from the
+          approved mockup of 28 Nov 2026) */}
+      {createOpen && canManageEventConfig && (
+        <EventSetupForm
+          mode="create"
+          layout="modal"
+          sourceEvents={events}
+          onSave={onCreateDraft}
+          onCancel={() => onCreateOpenChange(false)}
+        />
+      )}
       <header className="oe-head">
         <div>
           <h1>{tx('งานทั้งหมด')}</h1>
@@ -250,74 +248,16 @@ export const OrgEventsView: React.FC<Props> = ({
             {tx(orgName)} · {txf('{0} งาน', events.length)}
           </p>
         </div>
-        {canManageEventConfig && (
-          <button type="button" className="oe-btn is-primary" aria-expanded={createOpen} onClick={() => onCreateOpenChange(!createOpen)}>
-            <FaIcon name={createOpen ? 'xmark' : 'plus'} />
-            {tx(createOpen ? 'ปิดฟอร์มสร้างงาน' : 'สร้างงานใหม่')}
-          </button>
-        )}
-      </header>
-
-      {createOpen && canManageEventConfig && (
-        <form className="oe-panel oe-form" onSubmit={submitCreate} aria-labelledby="oe-create-h">
-          <h2 id="oe-create-h">{tx('สร้างงานแบบร่าง')}</h2>
-          <p className="oe-sub">{tx('บันทึกเป็นแบบร่างก่อน แล้วค่อยตั้งระยะ ราคา และหน้างาน ยังไม่เปิดขายจนกว่าแพลตฟอร์มตรวจผ่าน')}</p>
-          <div className="oe-form-grid">
-            <label>
-              <span>{tx('ชื่องาน')}</span>
-              <input
-                value={form.titleTh}
-                placeholder={tx('เช่น ขอนแก่น ซิตี้ รัน 2027')}
-                onChange={(e) => {
-                  setForm({ ...form, titleTh: e.target.value });
-                  setFormError('');
-                }}
-              />
-            </label>
-            <label>
-              <span>{tx('จังหวัด')}</span>
-              <input
-                value={form.province}
-                placeholder={tx('เช่น ขอนแก่น')}
-                onChange={(e) => {
-                  setForm({ ...form, province: e.target.value });
-                  setFormError('');
-                }}
-              />
-            </label>
-            <label>
-              <span>{tx('วันจัดงาน')}</span>
-              <input
-                type="date"
-                value={form.eventDate}
-                onChange={(e) => {
-                  setForm({ ...form, eventDate: e.target.value });
-                  setFormError('');
-                }}
-              />
-            </label>
-          </div>
-          <label className="oe-check">
-            <input
-              type="checkbox"
-              checked={form.requestProductionHelp}
-              onChange={(e) => setForm({ ...form, requestProductionHelp: e.target.checked })}
-            />
-            <span>{tx('อยากให้ทีมกระต่ายช่วยเสนอราคาผลิตเสื้อและเหรียญของงานนี้')}</span>
-          </label>
-          {formError && (
-            <p className="oe-error" role="alert">
-              <FaIcon name="triangle-exclamation" />
-              {formError}
-            </p>
-          )}
-          <div className="oe-form-actions">
-            <button type="submit" className="oe-btn is-primary">
-              {tx('บันทึกแบบร่าง')}
+        <div className="oe-head-tools">
+          {headerTools}
+          {canManageEventConfig && (
+            <button type="button" className="oe-btn is-primary" onClick={() => onCreateOpenChange(true)}>
+              <FaIcon name="plus" />
+              {tx('สร้างงานใหม่')}
             </button>
-          </div>
-        </form>
-      )}
+          )}
+        </div>
+      </header>
 
       <section aria-labelledby="oe-todo-h">
         <h2 id="oe-todo-h" className="oe-h2">

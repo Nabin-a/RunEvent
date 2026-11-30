@@ -78,7 +78,7 @@ function zipFitsArea(zip: string, province: string, district?: string): boolean 
   return Boolean(zip) && zipsOfArea(province, district).includes(zip);
 }
 
-interface TypeaheadOption<T> {
+export interface TypeaheadOption<T> {
   key: string;
   value: string;
   hint?: string;
@@ -90,7 +90,7 @@ interface TypeaheadOption<T> {
  * typing filters them, and picking one hands back the whole option (so a name that exists
  * in several places resolves to the place the runner picked). Free text is still allowed.
  */
-function TypeaheadField<T>({
+export function TypeaheadField<T>({
   id,
   label,
   required,
@@ -99,10 +99,15 @@ function TypeaheadField<T>({
   options,
   onType,
   onPick,
+  invalid,
+  describedBy,
 }: {
   id: string;
   label: string;
   required?: boolean;
+  /** marks the box as wrong and points at its message (the create-event form, 28 Nov 2026) */
+  invalid?: boolean;
+  describedBy?: string;
   value: string;
   placeholder: string;
   options: TypeaheadOption<T>[];
@@ -147,6 +152,8 @@ function TypeaheadField<T>({
           value={value}
           placeholder={placeholder}
           required={required}
+          aria-invalid={invalid || undefined}
+          aria-describedby={describedBy}
           onFocus={() => {
             setOpen(true);
             setFiltering(false);

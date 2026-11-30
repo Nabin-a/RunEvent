@@ -610,7 +610,7 @@ export function StorefrontView({
                   ? tx('หมดแล้ว')
                   : p.saleMode === 'preorder'
                   ? tx('พรีออเดอร์')
-                  : left <= 20
+                  : left <= 20 && event.showProductStock !== false
                   ? txf('เหลือ {0} ชิ้น', left)
                   : tx('พร้อมส่ง');
               return (
@@ -653,6 +653,7 @@ export function StorefrontView({
         <ProductDialog
           product={detail}
           alreadyInCart={inCart(detail.id)}
+          showStock={event.showProductStock !== false}
           onClose={() => setDetailId(null)}
           onAdd={(size, qty) => {
             addToCart(detail.id, size, qty);
@@ -667,11 +668,14 @@ export function StorefrontView({
 function ProductDialog({
   product: p,
   alreadyInCart,
+  showStock,
   onClose,
   onAdd,
 }: {
   product: EventProduct;
   alreadyInCart: number;
+  /** the organizer's switch: "เหลือ N ชิ้น" or not (30 Nov 2026) */
+  showStock: boolean;
   onClose: () => void;
   onAdd: (size: string, qty: number) => void;
 }) {
@@ -737,6 +741,10 @@ function ProductDialog({
             <span className="muted-inline">
               {left <= 0
                 ? tx('หมดแล้ว')
+                : !showStock
+                ? alreadyInCart > 0
+                  ? txf('พร้อมส่ง · อยู่ในตะกร้าแล้ว {0}', alreadyInCart)
+                  : tx('พร้อมส่ง')
                 : alreadyInCart > 0
                 ? txf('เหลือ {0} ชิ้น · อยู่ในตะกร้าแล้ว {1}', left, alreadyInCart)
                 : txf('เหลือ {0} ชิ้น', left)}

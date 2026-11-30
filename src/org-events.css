@@ -99,6 +99,19 @@
   color: var(--ink-secondary);
 }
 
+/* the province picker uses the address form's typeahead; its label matches the others here */
+.oe-form-typeahead .form-row {
+  margin: 0;
+}
+
+.oe-form-typeahead .form-row > label {
+  display: block;
+  margin-bottom: 0.3rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
 .oe-check {
   display: flex;
   gap: 0.5rem;
@@ -532,4 +545,12 @@
     white-space: normal;
     line-height: 1.25;
   }
+}
+
+/* the page tools beside the title (money period, runner site, new event), 30 Nov 2026 */
+.oe-head-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
 }

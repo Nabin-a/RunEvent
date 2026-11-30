@@ -445,3 +445,11 @@
     grid-row: 2;
   }
 }
+
+/* the stock switch under the shop heading (30 Nov 2026) */
+.sh-stock { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.sh-stock-copy { display: grid; gap: 0.25rem; min-width: 0; }
+.sh-stock h2 { margin: 0; font-size: 1rem; }
+.sh-switch { display: inline-flex; align-items: center; gap: 0.5rem; flex: none; font-weight: 600; cursor: pointer; }
+.sh-switch input { width: 1.15rem; height: 1.15rem; accent-color: var(--forest, currentColor); }
+@media (max-width: 640px) { .sh-stock { flex-direction: column; align-items: flex-start; } }

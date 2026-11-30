@@ -36,7 +36,8 @@ import { calculateFeeQuote, getCurrentTier, quoteRegistrationShipping } from '..
 import { PRIVACY_NOTICE_VERSION } from '../src/data/privacyNotice';
 import { normalizeDetailPage, normalizePageContent } from '../src/data/eventDetailLayout';
 import { missingRequiredData } from '../src/data/eventPageConvert';
-import { answeredIndex, normalizeForm, validateAnswers } from '../src/data/registrationForm';
+import { answeredIndex, normalizeForm, validateAnswers, standardProblem } from '../src/data/registrationForm';
+import { askedFields } from '../src/data/formFlow';
 import { formGate } from '../src/data/publishState';
 import { registerPublishingRoutes, runDuePublishes, type PublishingDeps } from './publishing';
 import { AVATAR_MAX_DATA_URL_CHARS, MAX_EMERGENCY_CONTACTS } from '../src/data/runnerProfileDefaults';
@@ -47,8 +48,20 @@ import {
   buildAgeSnapshot,
   evaluateCategoryAge,
   validateAgeConfig,
+  todayIsoInTimeZone,
   type AgeConfigInput,
 } from '../src/utils/age';
+import { ALL_THAI_PROVINCES } from '../src/data/thaiPostalAddresses';
+import {
+  colorFor,
+  editablePriceTier,
+  firstStartTime,
+  freeBibPrefix,
+  regionOfProvince,
+  validateEventSetup,
+  type EventSetupInput,
+  type SetupErrors,
+} from '../src/utils/eventSetup';
 import type {
   AuditLogEntry,
   AuthProviderType,
@@ -1636,7 +1649,8 @@ function bookOrderInTx(user: UserAccount | null, o: OrderInput): BookFail | Book
         else if (typeof v === 'boolean') answers[k] = v;
       }
     }
-    const answerProblem = Object.values(validateAnswers(gate.fields, answers, { raceDistance: cat.code, shirtSize: e.shirtSize }))[0];
+    // only the questions this person is asked: not on a hidden page or a page for another distance (30 Nov 2026)
+    const answerProblem = Object.values(validateAnswers(askedFields(gate.fields, gate.flow, cat.code), answers, { raceDistance: cat.code, shirtSize: e.shirtSize }))[0];
     if (answerProblem) return fail(400, `${who(i)}${answerProblem}`, { entryIndex: i });
 
     // Age eligibility is checked on the server too; the browser check is only a hint.
@@ -1646,6 +1660,22 @@ function bookOrderInTx(user: UserAccount | null, o: OrderInput): BookFail | Book
     if (!ageCheck.eligible) {
       return fail(400, `${who(i)}${ageCheckMessage(ageCheck, cat) ?? 'ผู้เข้าแข่งขันไม่ผ่านเกณฑ์อายุของระยะนี้'}`, { entryIndex: i });
     }
+
+    // the standard set's fields the organizer made required (30 Nov 2026), from the form version used
+    const ps = e.participantSnapshot;
+    const stdProblem = standardProblem(
+      gate.standard,
+      {
+        nameTh: `${ps?.firstName ?? ''} ${ps?.lastName ?? ''}`,
+        nickname: ps?.nickname,
+        dob,
+        gender: gender ?? '',
+        phone: e.phone || ps?.phone || (e.forFriend ? '' : user?.runnerProfile?.phone),
+        idNumber: ps?.idNumberMasked,
+      },
+      { ageRule: ageCheck.status !== 'not_required' }
+    );
+    if (stdProblem) return fail(400, `${who(i)}${stdProblem}`, { entryIndex: i });
 
     // seats: the whole-event cap (only while the organizer keeps it on) and the distance quota,
     // counting the people already placed in this order
@@ -2202,6 +2232,11 @@ app.post('/api/registrations/:id/bib', (req, res) => {
   const regId = req.params.id;
   const bibNumber = String(req.body?.bibNumber ?? '').trim().toUpperCase();
   if (!bibNumber) return res.status(400).json({ ok: false, error: 'กรุณาระบุเลข BIB' });
+  // a BIB is letters, digits and dashes with at least one digit: the box starts with the
+  // distance's prefix (e.g. "R"), and saving that prefix alone gave a runner the BIB "R" (28 Nov 2026)
+  if (!/^[A-Z0-9-]{1,12}$/.test(bibNumber) || !/\d/.test(bibNumber)) {
+    return res.status(400).json({ ok: false, error: 'เลข BIB ต้องมีตัวเลข ใช้ได้เฉพาะ A–Z 0–9 และ - ไม่เกิน 12 ตัว' });
+  }
 
   db.exec('BEGIN IMMEDIATE');
   try {
@@ -2317,6 +2352,18 @@ app.post('/api/registrations/:id/refund', (req, res) => {
       ok: false,
       error: 'เฉพาะเจ้าขององค์กร ฝ่ายการเงิน หรือ Platform Owner จึงอนุมัติ/ปฏิเสธเงินคืนได้',
     });
+  }
+  // a decision answers an open refund request on a paid entry, once (28 Nov 2026): before this an
+  // entry nobody asked to refund, or one already refunded, could be "approved" again
+  if (decision !== 'approve_succeed' && decision !== 'reject') {
+    return res.status(400).json({ ok: false, error: 'ไม่รู้จักผลการตัดสินคำขอคืนเงิน' });
+  }
+  const openRequest = ['requested', 'approved', 'processing'].includes(String(target.refundStatus));
+  if (!openRequest || target.paymentStatus !== 'succeeded') {
+    return res.status(409).json({ ok: false, error: 'ใบสมัครนี้ไม่มีคำขอคืนเงินที่รอตัดสิน' });
+  }
+  if (decision === 'reject' && !note) {
+    return res.status(400).json({ ok: false, error: 'ใส่เหตุผลที่ปฏิเสธคำขอคืนเงิน' });
   }
 
   const updated: RegistrationRecord =
@@ -2727,6 +2774,54 @@ app.patch('/api/production-inquiries/:id', (req, res) => {
 
 /* ==================== ORGANIZER EVENT MANAGEMENT ==================== */
 
+/** the create form / "ข้อมูลงาน" body as the shared checks take it */
+function setupInputOf(p: Record<string, unknown>): EventSetupInput {
+  const rows = Array.isArray(p.categories) ? (p.categories as Record<string, unknown>[]) : [];
+  return {
+    titleTh: String(p.titleTh ?? '').trim(),
+    raceType: String(p.raceType ?? '') as EventSetupInput['raceType'],
+    eventDate: String(p.eventDate ?? ''),
+    startTime: String(p.startTime ?? ''),
+    province: String(p.province ?? '').trim(),
+    venue: String(p.venue ?? '').trim(),
+    categories: rows.slice(0, 50).map((c) => ({
+      id: c.id ? String(c.id) : undefined,
+      name: String(c.name ?? '').trim(),
+      distanceKm: Number(c.distanceKm),
+      priceBaht: Number(c.priceBaht),
+      quota: Number(c.quota),
+    })),
+  };
+}
+
+/** the first problem in a set of checks, for the API's one-line error */
+function firstSetupError(e: SetupErrors): string | null {
+  const top = (['titleTh', 'raceType', 'eventDate', 'startTime', 'province', 'venue', 'categories'] as const)
+    .map((k) => e[k])
+    .find(Boolean);
+  if (top) return top;
+  const row = e.rows ? Object.entries(e.rows)[0] : undefined;
+  return row ? `ระยะที่ ${Number(row[0]) + 1}: ${Object.values(row[1])[0]}` : null;
+}
+
+/** what a new draft still lacks before review, worked out from its own data */
+function draftChecks(ev: RaceEvent): RaceEvent['readinessChecks'] {
+  return [
+    {
+      id: 'chk-venue',
+      label: 'ใส่สถานที่ปล่อยตัว',
+      passed: Boolean(ev.venue.trim()),
+      fixTargetHint: 'แก้ที่เมนู ข้อมูลงาน',
+    },
+    {
+      id: 'chk-shirts',
+      label: 'เปิดจองเสื้ออย่างน้อย 1 ไซซ์',
+      passed: ev.shirtStocks.some((s) => s.total > 0),
+      fixTargetHint: 'แก้ที่เมนู เสื้อและของที่ได้รับ',
+    },
+  ];
+}
+
 app.post('/api/events', (req, res) => {
   const { user } = resolveSessionUser(req);
   const p = req.body ?? {};
@@ -2734,79 +2829,104 @@ app.post('/api/events', (req, res) => {
   if (!hasOrgRole(user, orgId, ['owner', 'event_manager'])) {
     return res.status(403).json({ ok: false, error: 'ไม่มีสิทธิ์สร้างงานวิ่งในองค์กรนี้' });
   }
+  // 28 Nov 2026 (approved mockup): every fact comes from the organizer's form; the server no longer
+  // fills in a 10 km distance, a ฿700 price, seats, shirt stock or a placeholder venue
+  const input = setupInputOf(p);
+  const today = todayIsoInTimeZone('Asia/Bangkok');
+  const problem = firstSetupError(validateEventSetup(input, { today, provinces: ALL_THAI_PROVINCES }));
+  if (problem) return res.status(400).json({ ok: false, error: problem });
+
+  // creating from an earlier event of the same organization: its page, questions, age rules and
+  // shirt sizes come along, never its registrations or sales
+  let src: RaceEvent | null = null;
+  if (p.copyFromEventId) {
+    const row = db.prepare('SELECT detail_json FROM events WHERE id = ?').get(String(p.copyFromEventId)) as
+      | { detail_json: string }
+      | undefined;
+    if (!row) return res.status(404).json({ ok: false, error: 'ไม่พบงานต้นแบบ' });
+    src = JSON.parse(row.detail_json) as RaceEvent;
+    if (src.organizationId !== orgId) {
+      return res.status(403).json({ ok: false, error: 'คัดลอกได้เฉพาะงานขององค์กรนี้' });
+    }
+  }
+
+  const stamp = Date.now();
+  const id = /^evt-[a-z0-9-]{4,60}$/.test(String(p.id ?? '')) ? String(p.id) : `evt-drf-${stamp}`;
+  if (db.prepare('SELECT 1 FROM events WHERE id = ?').get(id)) {
+    return res.status(409).json({ ok: false, error: 'มีงานนี้อยู่แล้ว' });
+  }
   const evCount = (db.prepare('SELECT COUNT(*) AS cnt FROM events').get() as { cnt: number }).cnt;
-  const num = evCount + 10;
+  const usedPrefixes: string[] = [];
+  const categories: RaceCategory[] = input.categories.map((c, i) => {
+    const from = src?.categories.find((sc) => sc.id === c.id);
+    const bibPrefix = from && !usedPrefixes.includes(from.bibPrefix) ? from.bibPrefix : freeBibPrefix(c.name, usedPrefixes);
+    usedPrefixes.push(bibPrefix);
+    return {
+      // a copied distance keeps its age rules and groups; length, price and seats are the new ones
+      ...(from ?? {}),
+      id: `cat-${id.slice(4)}-${i + 1}`,
+      code: `${c.distanceKm} km`,
+      name: c.name,
+      distanceKm: c.distanceKm,
+      startTimeLocal: input.startTime,
+      // 0 = not set yet; the runner pages leave the cut-off out until the organizer sets it
+      cutoffHours: from?.cutoffHours ?? 0,
+      categoryQuota: c.quota,
+      bibPrefix,
+      colorTag: from?.colorTag ?? colorFor(i),
+      priceTiers: [
+        {
+          id: `tier-${id.slice(4)}-${i + 1}`,
+          label: 'ราคาปกติ',
+          priceSatang: c.priceBaht * 100,
+          startsAt: today,
+          endsAt: input.eventDate,
+          isCurrent: true,
+        },
+      ],
+    };
+  });
+
+  const copied: Partial<RaceEvent> = src
+    ? {
+        ...src,
+        customFields: cloneCustomFieldsSchema(src.customFields ?? []),
+        verifiedPhotoAlbums: undefined,
+        officialResultsUrl: undefined,
+      }
+    : {};
   const newEv: RaceEvent = {
-    id: String(p.id || `evt-drf-${Date.now()}`),
-    code: String(p.code || `EVT-DRF-27${num}`),
+    ...(copied as RaceEvent),
+    id,
+    code: String(p.code || `EVT-DRF-27${evCount + 10}`),
     organizationId: orgId,
-    titleTh: String(p.titleTh ?? ''),
-    titleEn: String(p.titleTh ?? ''),
-    tagline: 'งานวิ่งแบบร่างที่สร้างใหม่ รอกำหนดรายละเอียดและส่งตรวจเปิดขาย',
-    coverMotif: 'mountain',
-    province: String(p.province ?? 'เชียงใหม่'),
-    region: 'เหนือ',
-    venue: 'สถานที่จัดงาน (รอกำหนดรายละเอียด)',
-    eventDate: String(p.eventDate ?? '2027-02-14'),
+    titleTh: input.titleTh,
+    titleEn: input.titleTh,
+    tagline: src?.tagline ?? '',
+    coverMotif: src?.coverMotif ?? (input.raceType === 'Trail' ? 'trail' : 'mountain'),
+    province: input.province,
+    region: regionOfProvince(input.province),
+    venue: input.venue,
+    eventDate: input.eventDate,
     timezone: 'Asia/Bangkok',
-    raceType: 'Road Race',
+    raceType: input.raceType,
     status: 'draft',
-    statusNote:
-      'งานแบบร่างเพิ่งสร้างใหม่ — ตรวจ Checklist ความพร้อมด้านล่างก่อนส่งอนุมัติเปิดขาย',
-    totalEventQuota: 100,
-    totalEventQuotaEnabled: true,
-    feeBearerPolicy: 'runner_pays',
-    editDeadlineDate: String(p.eventDate ?? '2027-02-14'),
+    statusNote: '',
+    totalEventQuota: categories.reduce((sum, c) => sum + c.categoryQuota, 0),
+    totalEventQuotaEnabled: false,
+    feeBearerPolicy: src?.feeBearerPolicy ?? 'runner_pays',
+    editDeadlineDate: input.eventDate,
     rulesVersion: 'v0.1-draft',
-    kitPickupWindow: 'วันก่อนแข่งขัน เวลา 10:00–18:00 น.',
-    highlights: ['งานวิ่งที่สร้างใหม่ผ่านหน้าผู้จัดงาน'],
-    categories: [
-      {
-        id: `cat-drf-${Date.now()}`,
-        code: '10 km',
-        name: 'Mini Marathon 10.0 กม.',
-        distanceKm: 10,
-        startTimeLocal: '05:30',
-        cutoffHours: 2.5,
-        categoryQuota: 100,
-        bibPrefix: 'D',
-        colorTag: 'vermilion',
-        priceTiers: [
-          {
-            id: `tier-drf-${Date.now()}`,
-            label: 'Regular',
-            priceSatang: 70000,
-            startsAt: '2026-12-01',
-            endsAt: String(p.eventDate ?? '2027-02-14'),
-            isCurrent: true,
-          },
-        ],
-      },
-    ],
-    shirtStocks: [
-      { size: 'XS', total: 10, reservedOrConfirmed: 0 },
-      { size: 'S', total: 20, reservedOrConfirmed: 0 },
-      { size: 'M', total: 35, reservedOrConfirmed: 0 },
-      { size: 'L', total: 25, reservedOrConfirmed: 0 },
-      { size: 'XL', total: 10, reservedOrConfirmed: 0 },
-      { size: '2XL', total: 0, reservedOrConfirmed: 0 },
-    ],
-    products: [],
-    readinessChecks: [
-      {
-        id: 'chk-n1',
-        label: 'ระบุชื่อจังหวัดและวันจัดงานเบื้องต้นแล้ว',
-        passed: true,
-        fixTargetHint: 'ข้อมูลพื้นฐานครบแล้ว',
-      },
-      {
-        id: 'chk-n2',
-        label: 'ยืนยันโควตาเสื้อ 2XL และนโยบายการคืนเงินก่อนส่งตรวจ',
-        passed: false,
-        fixTargetHint: 'กดปุ่มเติมข้อมูลด้านล่างเพื่อส่งตรวจเปิดขาย',
-      },
-    ],
+    kitPickupWindow: src?.kitPickupWindow ?? '',
+    highlights: src?.highlights ?? [],
+    categories,
+    shirtStocks: src
+      ? src.shirtStocks.map((st) => ({ ...st, reservedOrConfirmed: 0 }))
+      : ['XS', 'S', 'M', 'L', 'XL', '2XL'].map((size) => ({ size, total: 0, reservedOrConfirmed: 0 })),
+    products: src ? src.products.map((pr) => ({ ...pr, id: `prd-copy-${pr.id}-${stamp}`, soldCount: 0 })) : [],
+    readinessChecks: [],
   };
+  newEv.readinessChecks = draftChecks(newEv);
 
   upsertEventRow(newEv, 1);
 
@@ -2824,11 +2944,11 @@ app.post('/api/events', (req, res) => {
       contextType: 'event_organizer',
       itemType: 'ชุดเสื้อพร้อมเหรียญครบวงจร',
       serviceModel: 'produce_bulk',
-      packageEntitlementQty: 100,
+      packageEntitlementQty: newEv.totalEventQuota,
       addonStoreQty: 0,
-      organizerBufferQty: 10,
+      organizerBufferQty: 0,
       existingStockDeductedQty: 0,
-      netQtyToProduce: 110,
+      netQtyToProduce: newEv.totalEventQuota,
       artworkVersion: 'ขอคำปรึกษาออกแบบจากทีม กระต่าย',
       targetDeliveryDate: newEv.eventDate,
       quoteStatus: 'submitted',
@@ -2848,6 +2968,152 @@ app.post('/api/events', (req, res) => {
     newEv.id
   );
   return okSnapshot(res, user!.id, { event: newEv });
+});
+
+/**
+ * "ข้อมูลงาน" (28 Nov 2026, approved mockup): the organizer edits the name, race type, race day,
+ * first start, province, venue and the distances. Once people have signed up, a distance they hold
+ * cannot be removed or change length, seats cannot drop below the ones taken, and a new price only
+ * applies to new sign-ups (each registration keeps its own price snapshot).
+ */
+app.put('/api/events/:id/setup', (req, res) => {
+  const { user } = resolveSessionUser(req);
+  const evRow = db.prepare('SELECT detail_json FROM events WHERE id = ?').get(req.params.id) as
+    | { detail_json: string }
+    | undefined;
+  if (!evRow) return res.status(404).json({ ok: false, error: 'ไม่พบงานวิ่ง' });
+  const target = JSON.parse(evRow.detail_json) as RaceEvent;
+  if (!hasOrgRole(user, target.organizationId, ['owner', 'event_manager'], target.id)) {
+    return res.status(403).json({ ok: false, error: 'ไม่มีสิทธิ์แก้ข้อมูลงานนี้' });
+  }
+  if (target.status === 'completed' || target.status === 'cancelled') {
+    return res.status(409).json({ ok: false, error: 'งานที่จบหรือยกเลิกแล้วแก้ข้อมูลงานไม่ได้' });
+  }
+  const input = setupInputOf(req.body ?? {});
+  const today = todayIsoInTimeZone('Asia/Bangkok');
+  const problem = firstSetupError(
+    validateEventSetup(input, {
+      today,
+      provinces: ALL_THAI_PROVINCES,
+      // keeping the race day an event already has is fine; a new day must be ahead
+      allowPastDate: input.eventDate === target.eventDate,
+    })
+  );
+  if (problem) return res.status(400).json({ ok: false, error: problem });
+
+  // seats per distance: held = confirmed or waiting for payment; any registration at all keeps a
+  // distance in place (its history points at it)
+  const counts = db
+    .prepare(
+      `SELECT category_id AS cat,
+              SUM(CASE WHEN registration_status = 'confirmed' THEN 1 ELSE 0 END) AS confirmed,
+              SUM(CASE WHEN registration_status = 'pending_payment' THEN 1 ELSE 0 END) AS pending,
+              COUNT(*) AS anyCount
+         FROM registrations WHERE event_id = ? GROUP BY category_id`
+    )
+    .all(target.id) as { cat: string; confirmed: number; pending: number; anyCount: number }[];
+  const countOf = (catId: string) => counts.find((c) => c.cat === catId) ?? { confirmed: 0, pending: 0, anyCount: 0 };
+
+  const keptIds = new Set(input.categories.map((c) => c.id).filter(Boolean) as string[]);
+  for (const id of keptIds) {
+    if (!target.categories.some((c) => c.id === id)) {
+      return res.status(400).json({ ok: false, error: 'ไม่พบระยะที่จะแก้ในงานนี้' });
+    }
+  }
+  const removed = target.categories.filter((c) => !keptIds.has(c.id));
+  const removedTaken = removed.find((c) => countOf(c.id).anyCount > 0);
+  if (removedTaken) {
+    return res.status(409).json({
+      ok: false,
+      error: `ลบระยะ ${removedTaken.name} ไม่ได้ เพราะมีผู้สมัครแล้ว ${countOf(removedTaken.id).anyCount} คน`,
+    });
+  }
+
+  const oldStart = firstStartTime(target);
+  const usedPrefixes = target.categories.filter((c) => keptIds.has(c.id)).map((c) => c.bibPrefix);
+  const stamp = Date.now();
+  const changes: string[] = [];
+  const nextCats: RaceCategory[] = [];
+  for (const [i, c] of input.categories.entries()) {
+    const old = c.id ? target.categories.find((x) => x.id === c.id) : undefined;
+    if (old) {
+      const n = countOf(old.id);
+      if (n.confirmed + n.pending > 0 && c.distanceKm !== old.distanceKm) {
+        return res.status(409).json({ ok: false, error: `แก้ระยะทางของ ${old.name} ไม่ได้ เพราะมีผู้สมัครแล้ว` });
+      }
+      const quotaCheck = validateQuotaUpdate(c.quota, n.confirmed, n.pending);
+      if (!quotaCheck.valid) {
+        return res.status(400).json({ ok: false, error: `${old.name}: ${quotaCheck.message}` });
+      }
+      const tier = editablePriceTier(old, today);
+      const priceTiers = tier
+        ? old.priceTiers.map((t) => (t.id === tier.id ? { ...t, priceSatang: c.priceBaht * 100 } : t))
+        : [{ id: `tier-${stamp}-${i}`, label: 'ราคาปกติ', priceSatang: c.priceBaht * 100, startsAt: today, endsAt: input.eventDate, isCurrent: true }];
+      if (old.name !== c.name) changes.push(`ชื่อระยะ ${old.name} -> ${c.name}`);
+      if (old.distanceKm !== c.distanceKm) changes.push(`${c.name} ระยะทาง ${old.distanceKm} -> ${c.distanceKm} กม.`);
+      if (tier && tier.priceSatang !== c.priceBaht * 100) changes.push(`${c.name} ราคา ${tier.priceSatang / 100} -> ${c.priceBaht} บาท (ใบสมัครใหม่)`);
+      if (old.categoryQuota !== c.quota) changes.push(`${c.name} จำนวนรับ ${old.categoryQuota} -> ${c.quota}`);
+      nextCats.push({
+        ...old,
+        name: c.name,
+        distanceKm: c.distanceKm,
+        code: old.distanceKm === c.distanceKm ? old.code : `${c.distanceKm} km`,
+        categoryQuota: c.quota,
+        priceTiers,
+        startTimeLocal: old.startTimeLocal === oldStart || !oldStart ? input.startTime : old.startTimeLocal,
+      });
+    } else {
+      const bibPrefix = freeBibPrefix(c.name, usedPrefixes);
+      usedPrefixes.push(bibPrefix);
+      changes.push(`เพิ่มระยะ ${c.name} ${c.distanceKm} กม. ${c.priceBaht} บาท รับ ${c.quota} คน`);
+      nextCats.push({
+        id: `cat-${target.id.slice(4)}-${stamp}-${i}`,
+        code: `${c.distanceKm} km`,
+        name: c.name,
+        distanceKm: c.distanceKm,
+        startTimeLocal: input.startTime,
+        cutoffHours: 0,
+        categoryQuota: c.quota,
+        bibPrefix,
+        colorTag: colorFor(target.categories.length + i),
+        priceTiers: [
+          { id: `tier-${stamp}-${i}`, label: 'ราคาปกติ', priceSatang: c.priceBaht * 100, startsAt: today, endsAt: input.eventDate, isCurrent: true },
+        ],
+      });
+    }
+  }
+  removed.forEach((c) => changes.push(`ลบระยะ ${c.name}`));
+
+  if (target.titleTh !== input.titleTh) changes.push(`ชื่องาน ${target.titleTh} -> ${input.titleTh}`);
+  if (target.raceType !== input.raceType) changes.push(`ประเภท ${target.raceType} -> ${input.raceType}`);
+  if (target.eventDate !== input.eventDate) changes.push(`วันงาน ${target.eventDate} -> ${input.eventDate}`);
+  if (oldStart !== input.startTime) changes.push(`ปล่อยตัวรอบแรก ${oldStart || '-'} -> ${input.startTime}`);
+  if (target.province !== input.province) changes.push(`จังหวัด ${target.province} -> ${input.province}`);
+  if (target.venue !== input.venue) changes.push(`สถานที่ ${target.venue || '-'} -> ${input.venue || '-'}`);
+
+  const updated: RaceEvent = {
+    ...target,
+    titleTh: input.titleTh,
+    // the English name followed the Thai one when nobody set it apart
+    titleEn: target.titleEn === target.titleTh ? input.titleTh : target.titleEn,
+    raceType: input.raceType,
+    eventDate: input.eventDate,
+    editDeadlineDate: target.editDeadlineDate === target.eventDate ? input.eventDate : target.editDeadlineDate,
+    province: input.province,
+    region: regionOfProvince(input.province),
+    venue: input.venue,
+    categories: nextCats,
+    totalEventQuota: isTotalQuotaEnabled(target)
+      ? target.totalEventQuota
+      : nextCats.reduce((sum, c) => sum + c.categoryQuota, 0),
+  };
+  if (updated.status === 'draft' && updated.readinessChecks.some((c) => c.id === 'chk-venue')) {
+    updated.readinessChecks = draftChecks(updated);
+  }
+  if (!changes.length) return okSnapshot(res, user!.id);
+  upsertEventRow(updated);
+  recordAudit(user, target.organizationId, `แก้ข้อมูลงาน ${target.code}`, changes.join(' · ').slice(0, 900), target.id);
+  return okSnapshot(res, user!.id);
 });
 
 app.post('/api/events/:id/duplicate', (req, res) => {
@@ -2947,6 +3213,21 @@ app.patch('/api/events/:id', (req, res) => {
         error: 'เฉพาะเจ้าขององค์กรหรือผู้จัดการงานจึงเปิด/ปิดโควตารวมทั้งงานได้',
       });
     }
+  }
+
+  // the souvenirs' "เหลือ N ชิ้น" shown to runners or not (30 Nov 2026, user request)
+  if (patch.showProductStock !== undefined) {
+    if (typeof patch.showProductStock !== 'boolean') {
+      return res.status(400).json({ ok: false, error: 'ค่าการแสดงจำนวนสินค้าคงเหลือไม่ถูกต้อง' });
+    }
+    nextEv.showProductStock = patch.showProductStock;
+    recordAudit(
+      user,
+      target.organizationId,
+      `${patch.showProductStock ? 'แสดง' : 'ซ่อน'}จำนวนสินค้าคงเหลือ ${target.code}`,
+      patch.showProductStock ? 'นักวิ่งเห็นจำนวนของที่ระลึกที่เหลือ' : 'นักวิ่งไม่เห็นจำนวนของที่ระลึกที่เหลือ',
+      target.id
+    );
   }
 
   if (patch.kitShippingFeeSatang !== undefined) {

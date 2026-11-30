@@ -436,7 +436,8 @@ export const EventCheckInView: React.FC<Props> = ({
         <div>
           <h1>{tx('เช็กอินหน้างาน')}</h1>
           <p className="ci-meta">
-            {txf('เจ้าหน้าที่: {0}', tx(staffName))} · {tx(event.kitPickupWindow)}
+            {txf('เจ้าหน้าที่: {0}', tx(staffName))}
+            {event.kitPickupWindow ? ` · ${tx(event.kitPickupWindow)}` : ''}
           </p>
         </div>
       </div>

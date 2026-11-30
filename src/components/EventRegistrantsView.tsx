@@ -13,6 +13,7 @@ import type { OrgSection } from './OrganizerDashboardView';
 import { formatThb } from '../utils/pricing';
 import { answerText, isContentField } from '../data/registrationForm';
 import { FaIcon } from './FaIcon';
+import { nationalityLabel } from './NationalitySelect';
 import { tx, txf } from '../i18n';
 import '../event-home.css';
 import '../event-registrants.css';
@@ -533,7 +534,9 @@ export const EventRegistrantsView: React.FC<Props> = ({
                   <dt>{tx('คำตอบเพิ่ม')}</dt>
                   <dd>
                     {questions.map((cf) => {
-                      const text = answerText(cf, open.customAnswers?.[cf.id]);
+                      const raw = answerText(cf, open.customAnswers?.[cf.id]);
+                      // the nationality block holds the English country name: shown in the page's language
+                      const text = cf.profileKey === 'nationality' && raw ? nationalityLabel(raw) : raw;
                       return (
                         <div key={cf.id}>
                           <span className="rg-sub">

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type {
   EventProduct,
   FormCoreBlock,
@@ -26,13 +26,14 @@ import {
 import { evaluateCategoryAge, formatAgeBasis, formatAgeGroupLabel, formatAgeLimit, formatBasisDate } from '../utils/age';
 import { sanitizeEnglishNameInput, sanitizeThaiNameInput } from '../utils/dateFormat';
 import { MAX_EMERGENCY_CONTACTS, resolveShirtSpec } from '../data/runnerProfileDefaults';
-import type { PlatformProfileConfig } from '../types';
+import type { PlatformProfileConfig, StandardFieldKey, StandardOrderKey } from '../types';
 import { DateOfBirthInput } from './DateOfBirthInput';
 import { IdNumberInput } from './IdNumberInput';
 import { PhoneInput } from './PhoneInput';
 import { RunnerCustomFieldsInputs } from './PublicEventView';
 import { RequiredFieldText } from './RequiredFieldText';
 import { SelectMenu } from './SelectMenu';
+import { nationalityLabel } from './NationalitySelect';
 import { FaIcon } from './FaIcon';
 import { NoteTag, PriceTag } from './RegTags';
 import { RegistrationStepper } from './RegistrationStepper';
@@ -78,8 +79,8 @@ import type { CartLine } from './StorefrontView';
 import { RegistrationOrderSheet, type SheetBlock, type SheetPerson } from './RegistrationReview';
 import { EventCoverMedia } from './Icons';
 import { displayPhone } from '../utils/phone';
-import { CORE_STEP, answerText, fieldShown, isContentField } from '../data/registrationForm';
-import { flowStepOf } from '../data/formFlow';
+import { CORE_STEP, STANDARD_ORDER, answerText, fieldShown, isContentField, profileBlockOf, standardModeOf, standardOrderOf } from '../data/registrationForm';
+import { flowStepOf, personPages } from '../data/formFlow';
 import { firstFriendContactProblem, friendContactProblems } from '../utils/friendContact';
 
 /**
@@ -106,6 +107,9 @@ export interface LabLive {
   pages: FormStepDef[];
   /** every step of the form, for placing the questions (formFlow.ts) */
   flow: FormStepDef[];
+  /** the organizer's form editor only: the step whose distance choice moved into each person's
+   *  window (signed-in runners never see that step unless it has questions of its own) */
+  distanceMovedFrom?: string;
   /** checks a step before moving on: the first problem, or null (it also marks the questions) */
   check: (page: FormStepDef, scope: HTMLElement | null) => string | null;
   /** problems per question id, shown under each question */
@@ -118,7 +122,8 @@ export interface LabLive {
   /** the registration held for payment, while there is one */
   held?: LabHeld | null;
   /** group registration (28 Nov 2026): the people already filled in on this order; the card
-   *  being filled is the form itself. Absent = one person only (not signed in / organizer preview). */
+   *  being filled is the form itself. Absent = one person only (not signed in). The organizer's
+   *  preview gets it too (30 Nov 2026). */
   group?: LabGroup;
   /** why the form went back (e.g. the 15 minutes to pay ran out) */
   resumeNotice?: string | null;
@@ -131,6 +136,9 @@ export interface LabLive {
   notice?: ReactNode;
   /** the organizer's preview may open any step */
   freeJump?: boolean;
+  /** the organizer's form editor, "แก้ไข" mode (30 Nov 2026): the person window's questions show
+   *  on the page itself so each one can be picked and edited, and steps are not checked */
+  editCanvas?: boolean;
   /** opens the runner's profile (emergency contacts, saved runners) */
   openProfile?: () => void;
   /** "for myself": fill the runner fields from the profile, falling back to the account's names */
@@ -156,6 +164,8 @@ export interface LabGroupPerson {
   tierLabel: string;
   /** what this person still lacks, by part of the window ('ระยะ', 'ข้อมูลทั่วไป'…); empty = complete */
   missing: string[];
+  /** English name + date of birth, the server's key for "the same runner twice" (null = not known yet) */
+  personKey?: string | null;
   /** the entry type picked (an option of the distance list) */
   optionId: string;
   /** label / value rows for the summary step */
@@ -173,6 +183,8 @@ export interface LabGroup {
   max: number;
   /** this account already holds a place in the event: "yourself" cannot be added again */
   selfRegCode?: string;
+  /** people this account already holds a place for in the event: person key -> registration code */
+  heldKeys?: Record<string, string>;
   /** the window: null = closed, -1 = a new person, i = person i */
   editing: number | null;
   /** the person whose window opened because "ถัดไป" found something missing */
@@ -269,6 +281,7 @@ function RegGroup({
   summary,
   done,
   todo,
+  formKey,
   children,
 }: {
   gid: string;
@@ -277,11 +290,13 @@ function RegGroup({
   summary: string;
   done: boolean;
   todo: string;
+  /** the organizer's form editor: the block this group is (picked by a click on it) */
+  formKey?: string;
   children: ReactNode;
 }) {
   const [startOpen] = useState(!done);
   return (
-    <details className="reg-group" open={startOpen} data-group={gid}>
+    <details className="reg-group" open={startOpen} data-group={gid} data-form-key={formKey}>
       <summary className="reg-group-head">
         <span className="reg-group-ico" aria-hidden="true">
           {icon}
@@ -500,6 +515,7 @@ export function RegistrationLabView({
   const selfBlocked = Boolean(group?.selfRegCode) || selfAt >= 0;
   const selfListed = people.some((x) => x.isSelf);
   const canAdd = !!group && people.length < group.max;
+  const canvas = !!live.editCanvas && !!group;
   const windowRef = useRef<HTMLDivElement | null>(null);
   const [confirmDrop, setConfirmDrop] = useState<number | null>(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
@@ -691,13 +707,21 @@ export function RegistrationLabView({
   const shownFriendProblems = friendContactCheck ? friendProblems : {};
   const ageCheck = category ? evaluateCategoryAge(event, category, dob, gender) : null;
   // a distance with an age limit or age groups needs the date of birth (26 Nov 2026, user request)
-  const dobRequired = Boolean(ageCheck && ageCheck.status !== 'not_required');
+  const ageRule = Boolean(ageCheck && ageCheck.status !== 'not_required');
+  // the standard set as the organizer switched it (30 Nov 2026): hidden, asked, or required
+  const stdMode = (k: StandardFieldKey) => standardModeOf(event.formStandardFields, k, { ageRule });
+  const stdOn = (k: StandardFieldKey) => stdMode(k) !== 'off';
+  const stdNeed = (k: StandardFieldKey) => stdMode(k) === 'required';
+  const dobRequired = stdNeed('dob');
+  /** a label with "*" when the field is required */
+  const reqLabel = (text: string, need: boolean) => (need ? <RequiredFieldText text={`${tx(text)} *`} /> : tx(text));
 
   /* participant: "เลือกจากรายชื่อที่บันทึกไว้" or "กรอกผู้สมัครใหม่" ('new') */
   const partMode: 'saved' | 'manual' = saved.length > 0 && savedId !== 'new' ? 'saved' : 'manual';
   /* the card's form shows once we know who it is for (28 Nov 2026, user request): yourself at once;
      someone else after a friend (or "+ เพิ่มคนใหม่") is picked from the list */
-  const formShown = forSelf === true || (forSelf === false && (saved.length === 0 || savedId !== ''));
+  // the organizer's editor shows every question before anyone is picked (30 Nov 2026)
+  const formShown = canvas || forSelf === true || (forSelf === false && (saved.length === 0 || savedId !== ''));
 
   // The organizer's questions belong to the person being registered: changing who that is
   // (yourself / a friend / another friend / a new one) clears the answers, so one person's
@@ -705,6 +729,7 @@ export function RegistrationLabView({
   const answersOwner = forSelf === null ? '' : forSelf ? 'self' : savedId || 'new';
   const lastAnswersOwner = useRef(answersOwner);
   const keepAnswersOnce = useRef(false);
+  const answersCleared = useRef(false);
   // group registration: another card brings its own answers and shirt, so a new card is not a
   // change of person on this card
   const personId = shared.personId ?? '';
@@ -725,12 +750,28 @@ export function RegistrationLabView({
     }
     if (was !== '') {
       setAnswers({});
+      answersCleared.current = true;
       // the souvenir shirt is the person's too (it sits in their card since 28 Nov 2026)
       setShirtSize('' as ShirtSizeCode);
       setFinisherSize('');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [answersOwner, personId]);
+  // profile blocks (30 Nov 2026): registering yourself, an empty one takes what your profile
+  // holds (you can still change it); runs after the answers of another person were cleared
+  useEffect(() => {
+    // the answers were just cleared for another person: start from nothing, not from theirs
+    const base = answersCleared.current ? {} : answers;
+    answersCleared.current = false;
+    if (forSelf !== true || !profile) return;
+    const fill: Record<string, string> = {};
+    for (const f of placedFields) {
+      const v = f.profileKey ? profileBlockOf(f.profileKey)?.valueOf(profile) : undefined;
+      if (v && (base[f.id] === undefined || base[f.id] === '')) fill[f.id] = v;
+    }
+    if (Object.keys(fill).length) setAnswers({ ...base, ...fill });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [answersOwner, personId, placedFields]);
   const lastSavedId = useRef<string>('');
   /* registering someone else: the emergency contact starts as the account owner (27 Nov 2026,
      user request) unless the friend's saved data has one; the runner can change it. The
@@ -1189,7 +1230,7 @@ export function RegistrationLabView({
   }, [invalidZone, picked, forSelf, savedId, pickedEc, delivery, bookId]);
 
   const goNext = (next: LabStep, onOk?: () => void) => {
-    if (!page) return go(next);
+    if (!page || canvas) return go(next);
     // group order: every person of the list must be complete; the first one that is not opens
     // its window with the gaps marked (nothing is checked before "ถัดไป", 28 Nov 2026)
     if (group && has('participant') && editing === null) {
@@ -1312,6 +1353,22 @@ export function RegistrationLabView({
               ? ['กรุณาเลือกผู้ติดต่อฉุกเฉิน', 'ec']
               : null;
     if (pickProblem) [problem, zone] = pickProblem;
+    // the same runner twice (30 Nov 2026, user report: a new person typed in like someone already on
+    // the order went through until payment): English name + date of birth, as the server checks
+    if (!problem && group) {
+      const norm = (x: string) => x.trim().toLowerCase().replace(/\s+/g, ' ');
+      const name = norm(`${firstEn} ${lastEn}`);
+      const key = name && dob ? `${name}|${dob.slice(0, 10)}` : null;
+      const other = key ? people.findIndex((x, k) => k !== editing && x.personKey === key) : -1;
+      const held = key && !(forSelf === true && group.selfRegCode) ? group.heldKeys?.[key] : undefined;
+      if (other >= 0) {
+        problem = txf('คนนี้อยู่ในรายการสมัครแล้ว (คนที่ {0}) แก้การ์ดเดิม หรือเลือกคนอื่น', other + 1);
+        zone = forSelf === false ? 'friend' : 'who';
+      } else if (held) {
+        problem = txf('คนนี้มีใบสมัครในงานนี้แล้ว ({0}) ดูได้ที่ ประวัติการสมัคร & การสั่งซื้อ', held);
+        zone = forSelf === false ? 'friend' : 'who';
+      }
+    }
     if (!problem && !shirtSize) {
       problem = 'กรุณาเลือกไซส์เสื้อตามสิทธิ์สมัคร';
       zone = 'shirt';
@@ -1376,11 +1433,6 @@ export function RegistrationLabView({
     const primary = contacts.find((c) => c.isPrimary) ?? contacts[0];
     if (primary) setEmergency(primary.contactName, primary.relationship, primary.phone);
   };
-  const selfName =
-    `${profile?.firstNameEn ?? ''} ${profile?.lastNameEn ?? ''}`.trim() ||
-    `${profile?.firstName ?? ''} ${profile?.lastName ?? ''}`.trim() ||
-    currentUser?.fullNameTh ||
-    '';
   const whoValue = forSelf === true ? 'self' : forSelf === false ? savedId : '';
   const pickWho = (v: string) => {
     setStep2Notice(null);
@@ -1399,36 +1451,37 @@ export function RegistrationLabView({
      order are left out of the list (their card is right behind the window), and so is "yourself"
      when this account already holds a place in the event (the list page names that entry).
      The person this window holds stays in the list. An empty group loses its heading too. */
-  const showSelf = forSelf === true || !selfBlocked;
+  // 30 Nov 2026 (user request): the list holds friends only ("yourself" has its own button and its
+  // card shows no list); a friend already on another card of this order stays in the list, checked
+  // and not pickable, with the card it is on
   const whoOptions = [
-    ...(showSelf
-      ? [
-          {
-            value: 'self',
-            label: selfName ? txf('ตัวฉัน · {0}', selfName) : tx('ตัวฉัน'),
-            hint: tx('ข้อมูลจากโปรไฟล์'),
-            group: tx('บัญชีของฉัน'),
-          },
-        ]
-      : []),
-    ...[...saved]
-      .sort(byLastUsed)
-      .filter((pt) => (forSelf === false && savedId === pt.id) || !people.some((x, k) => k !== editing && !x.isSelf && x.savedId === pt.id))
-      .map((pt) => ({
+    ...[...saved].sort(byLastUsed).map((pt) => {
+      const at = people.findIndex((x, k) => k !== editing && !x.isSelf && x.savedId === pt.id);
+      const meta = ptMeta(pt);
+      return {
         value: pt.id,
         label: ptName(pt),
-        hint: ptMeta(pt) || undefined,
+        hint: at >= 0 ? txf('เพิ่มแล้ว · คนที่ {0}', at + 1) : meta || undefined,
         group: tx('เพื่อนที่บันทึกไว้'),
-      })),
+        disabled: at >= 0,
+        checked: at >= 0,
+      };
+    }),
     { value: 'new', label: tx('+ เพิ่มคนใหม่'), hint: tx('กรอกข้อมูลเอง') },
   ];
 
   /* the group heads of the runner card (28 Nov 2026) */
-  const extraFields = placedFields.filter((f) => page && f.stepKey === page.id && !isContentField(f));
+  // only what this person is asked: their distance, approved, condition met (30 Nov 2026: a section
+  // for one distance no longer counts for the others)
+  const extraFields = placedFields.filter(
+    (f) => page && f.stepKey === page.id && !isContentField(f) && fieldShown(f, answers, { raceDistance: category?.code, shirtSize })
+  );
   const isAnswered = (v: unknown) => v !== undefined && v !== null && v !== '' && v !== false;
   const extraAnswered = extraFields.filter((f) => isAnswered(answers[f.id])).length;
   const extraDone = extraFields.every((f) => !f.required || isAnswered(answers[f.id]));
   const generalDone = Boolean(
+    // a group order picks the distance inside this group (30 Nov 2026)
+    (!group || picked) &&
     firstEn.trim() &&
       lastEn.trim() &&
       emergencyName.trim() &&
@@ -1436,9 +1489,16 @@ export function RegistrationLabView({
       emergencyPhone.trim() &&
       (!dobRequired || dob) &&
       (!ageCheck || ageCheck.eligible) &&
+      // the standard set's fields the organizer made required (30 Nov 2026)
+      (!stdNeed('nameTh') || (firstTh.trim() && lastTh.trim())) &&
+      (!stdNeed('nickname') || nickTh.trim()) &&
+      (!stdNeed('gender') || gender === 'ชาย' || gender === 'หญิง') &&
+      (!stdNeed('phone') || phone.trim() || (forSelf === true && profile?.phone)) &&
+      (!stdNeed('idDoc') || idNumber.trim()) &&
       (forSelf !== false || (phone.trim() && email.trim()))
   );
   const generalSummary = [
+    group && picked && category ? tx(category.name) : '',
     `${firstEn} ${lastEn}`.trim(),
     ageCheck?.group ? txf('รุ่น {0}', formatAgeGroupLabel(ageCheck.group)) : '',
     phone ? displayPhone(phone) : '',
@@ -1569,7 +1629,8 @@ export function RegistrationLabView({
             </span>
             <span>
               <IconMapPin size={14} />
-              {tx(event.venue)} · {tx(event.province)}
+              {event.venue ? `${tx(event.venue)} · ` : ''}
+              {tx(event.province)}
             </span>
           </p>
         </div>
@@ -1601,20 +1662,35 @@ export function RegistrationLabView({
               sees the reason inside their window */}
           {/* a step of the organizer's own (no system part): its title and description */}
           {page && !page.blocks?.length && (
-            <div className="reg-lab-title">
-              <h2>{tx(page.title)}</h2>
-              {page.description && <p>{tx(page.description)}</p>}
+            <div className="reg-lab-title" data-form-key={`step:${page.id}`}>
+              {/* the organizer's form editor edits these in place (30 Nov 2026) */}
+              <h2 data-form-edit={`step-title:${page.id}`} data-edit-value={page.title}>
+                {tx(page.title)}
+              </h2>
+              {page.description && (
+                <p data-form-edit={`step-desc:${page.id}`} data-edit-value={page.description} data-edit-mode="multi">
+                  {tx(page.description)}
+                </p>
+              )}
+            </div>
+          )}
+
+          {page && live.distanceMovedFrom === page.id && (
+            <div className="reg-lab-title" data-form-key="block:category">
+              <p>
+                {tx('นักวิ่งเลือกระยะในหน้าต่างของผู้สมัครแต่ละคน ขั้นนี้จึงไม่แสดงกับนักวิ่ง เว้นแต่มีคำถามอื่นอยู่ในขั้นนี้')}
+              </p>
             </div>
           )}
 
           {/* ---------- PART: distance ---------- */}
           {has('category') && (
             <>
-              <div className="reg-lab-title">
+              <div className="reg-lab-title" data-form-key="block:category">
                 <h2>{tx('เลือกประเภทการสมัคร')}</h2>
                 <p>{tx('เลือกระยะและประเภทผู้สมัคร ราคาและจำนวนที่ว่างแสดงในแต่ละตัวเลือก')}</p>
               </div>
-              <div className="reg-lab-choices" role="radiogroup" aria-label={tx('เลือกประเภทการสมัคร')} {...zoneMark('cat')}>
+              <div className="reg-lab-choices" role="radiogroup" aria-label={tx('เลือกประเภทการสมัคร')} {...zoneMark('cat')} data-form-key="block:category">
                 {options.map((opt) => {
                   const cat = event.categories.find((c) => c.id === opt.catId) ?? event.categories[0];
                   const t = cat ? getCurrentTier(cat) : null;
@@ -1651,11 +1727,11 @@ export function RegistrationLabView({
           {/* ---------- PART: the people of a group order (28 Nov 2026) ---------- */}
           {has('participant') && group && (
             <>
-              <div className="reg-lab-title">
+              <div className="reg-lab-title" data-form-key="block:participant">
                 <h2>{tx('ผู้สมัครและระยะ')}</h2>
                 <p>{tx('เพิ่มผู้สมัครได้หลายคนในคำสั่งซื้อเดียว แต่ละคนเลือกระยะของตัวเอง แล้วชำระเงินครั้งเดียว')}</p>
               </div>
-              {people.length === 0 ? (
+              {canvas ? null : people.length === 0 ? (
                 <div className="reg-pw-start">
                   <button type="button" disabled={selfBlocked} onClick={() => openPerson('self')}>
                     <span className="reg-pw-start-ico" aria-hidden="true">
@@ -1765,10 +1841,11 @@ export function RegistrationLabView({
           )}
 
           {/* ---------- PART: runner details (a group order: inside the person window) ---------- */}
-          {has('participant') && category && (!group || windowOpen) && (
+          {has('participant') && category && (!group || windowOpen || canvas) && (
             <PersonWindow
-              open={!!group}
-              title={txf('ผู้สมัครคนที่ {0}', editing !== null && editing >= 0 ? editing + 1 : people.length + 1)}
+              open={!!group && !canvas}
+              // who the card is for, not its number (30 Nov 2026, user request)
+              title={tx(forSelf === true ? 'สมัครให้ตนเอง' : 'สมัครให้ผู้อื่น')}
               banner={
                 stepError ? (
                   <div className="error-callout" role="alert">
@@ -1791,7 +1868,7 @@ export function RegistrationLabView({
             >
             <>
               {!group && (
-              <div className="reg-lab-title">
+              <div className="reg-lab-title" data-form-key="block:participant">
                 {/* the distance is named only once picked (the organizer may ask the runner first, 27 Nov 2026) */}
                 <h2>{picked ? txf('ข้อมูลผู้เข้าแข่งขัน · {0}', tx(category.name)) : tx('ข้อมูลผู้เข้าแข่งขัน')}</h2>
                 <p>{tx('ช่องที่มี * จำเป็นต้องกรอก ข้อมูลอื่นช่วยให้ผู้จัดติดต่อและจัดรุ่นอายุได้ถูกต้อง')}</p>
@@ -1799,6 +1876,8 @@ export function RegistrationLabView({
               )}
 
               {group ? (
+                // "yourself" needs no list (30 Nov 2026, user request): the card is the account's own
+                forSelf === true ? null : (
                 <section className="reg-lab-section reg-pw-who" aria-label={tx('ผู้สมัครและระยะ')}>
                   <div className="form-row reg-lab-friend-pick reg-lab-zone" {...zoneMark(forSelf === false ? 'friend' : 'who')}>
                     <label htmlFor="lab-who-pick">
@@ -1807,38 +1886,14 @@ export function RegistrationLabView({
                     <SelectMenu
                       id="lab-who-pick"
                       value={whoValue}
-                      placeholder={tx(showSelf ? 'เลือกตัวฉัน เพื่อน หรือเพิ่มคนใหม่' : 'เลือกเพื่อนที่บันทึกไว้ หรือเพิ่มคนใหม่')}
+                      placeholder={tx('เลือกเพื่อนที่บันทึกไว้ หรือเพิ่มคนใหม่')}
                       onChange={pickWho}
                       options={whoOptions}
                     />
                     {step2NoticeEl}
                   </div>
-                  <div className="form-row reg-lab-friend-pick reg-lab-zone" {...zoneMark('cat')}>
-                    <label htmlFor="lab-card-dist">
-                      <RequiredFieldText text={tx('ระยะ *')} />
-                    </label>
-                    <SelectMenu
-                      id="lab-card-dist"
-                      value={optionId}
-                      placeholder={tx('เลือกระยะ')}
-                      onChange={(v) => setOptionId(v)}
-                      options={options.map((o) => {
-                        const c = event.categories.find((x) => x.id === o.catId);
-                        const t = c ? getCurrentTier(c) : null;
-                        const q = t ? calculateFeeQuote(t.priceSatang, event.feeBearerPolicy) : null;
-                        const left = c ? openSeatsFor(c) : 0;
-                        return {
-                          value: o.optionId,
-                          label: tx(o.label),
-                          hint: [tx(o.subLabel), q ? formatThb(q.runnerNetPaySatang, true) : '', left <= 0 ? tx('เต็มแล้ว') : '']
-                            .filter(Boolean)
-                            .join(' · '),
-                          disabled: left <= 0,
-                        };
-                      })}
-                    />
-                  </div>
                 </section>
+                )
               ) : (
               <section className="reg-lab-section" aria-labelledby="lab-who" {...zoneMark('who')}>
                 <h3 id="lab-who">{tx('ใครเป็นผู้เข้าแข่งขัน')}</h3>
@@ -1920,156 +1975,48 @@ export function RegistrationLabView({
                   <RegGroup
                     key={`general-${personId}-${answersOwner}`}
                     gid="general"
+                    // the standard set: a click on the group picks it in the editor (30 Nov 2026)
+                    formKey="block:participant"
                     icon={<IconUsers size={18} />}
                     title="ข้อมูลทั่วไป"
                     summary={generalSummary}
                     done={generalDone}
                     todo="ยังไม่ครบ"
                   >
-                  <section className="reg-lab-section" aria-labelledby="lab-names">
-                    <h3 id="lab-names">{tx('ชื่อผู้เข้าแข่งขัน')}</h3>
-                    <div className="reg-lab-fields">
-                      <div className="form-row">
-                        <label htmlFor="lab-fen"><RequiredFieldText text="First Name (EN) *" /></label>
-                        <input id="lab-fen" type="text" required value={firstEn} onChange={(e) => setFirstEn(sanitizeEnglishNameInput(e.target.value))} placeholder="e.g. Kanpitcha" />
-                      </div>
-                      <div className="form-row">
-                        <label htmlFor="lab-len"><RequiredFieldText text="Last Name (EN) *" /></label>
-                        <input id="lab-len" type="text" required value={lastEn} onChange={(e) => setLastEn(sanitizeEnglishNameInput(e.target.value))} placeholder="e.g. Wattanakul" />
-                      </div>
-                      <div className="form-row">
-                        <label htmlFor="lab-fth">{tx('ชื่อจริง (ภาษาไทย)')}</label>
-                        <input id="lab-fth" type="text" value={firstTh} onChange={(e) => setFirstTh(sanitizeThaiNameInput(e.target.value))} placeholder={tx('เช่น กานต์พิชชา')} />
-                      </div>
-                      <div className="form-row">
-                        <label htmlFor="lab-lth">{tx('นามสกุล (ภาษาไทย)')}</label>
-                        <input id="lab-lth" type="text" value={lastTh} onChange={(e) => setLastTh(sanitizeThaiNameInput(e.target.value))} placeholder={tx('เช่น วัฒนากูล')} />
-                      </div>
-                      <div className="form-row">
-                        <label htmlFor="lab-nth">{tx('ชื่อเล่น')}</label>
-                        <input id="lab-nth" type="text" value={nickTh} onChange={(e) => setNickTh(sanitizeThaiNameInput(e.target.value))} placeholder={tx('เช่น กานต์')} />
-                      </div>
-                      <div className="form-row">
-                        <label htmlFor="lab-nen">Nickname (EN)</label>
-                        <input id="lab-nen" type="text" value={nickEn} onChange={(e) => setNickEn(sanitizeEnglishNameInput(e.target.value))} placeholder="e.g. Kan" />
-                      </div>
-                    </div>
-                  </section>
-
-                  <section className="reg-lab-section" aria-labelledby="lab-personal">
-                    <h3 id="lab-personal">{tx('ข้อมูลส่วนตัวและเอกสารยืนยันตัวตน')}</h3>
-                    <div className="reg-lab-fields">
-                      <div className="form-row">
-                        <label htmlFor="lab-dob">
-                          {dobRequired ? <RequiredFieldText text={tx('วันเกิด *')} /> : tx('วันเกิด')}
-                        </label>
-                        <DateOfBirthInput
-                          id="lab-dob"
-                          valueIso={dob}
-                          onChangeIso={setDob}
-                          required={dobRequired}
-                          // a full date that fails the age rule is marked at once
-                          invalid={Boolean(dob && ageCheck && !ageCheck.eligible)}
-                          ariaDescribedBy="lab-dob-age"
-                        />
-                      </div>
-                      <fieldset className="form-row runner-gender-field">
-                        <legend>{tx('เพศ')}</legend>
-                        <div className="runner-gender-options">
-                          {/* two choices only (user request 24 Nov 2026); nothing picked = not given */}
-                          {(['ชาย', 'หญิง'] as const).map((opt) => (
-                            <label key={opt}>
-                              <input
-                                type="radio"
-                                name="lab-gender"
-                                value={opt}
-                                checked={gender === opt}
-                                onChange={() => setGender(opt as Gender)}
-                              />
-                              <span>{tx(opt)}</span>
-                            </label>
-                          ))}
-                        </div>
-                      </fieldset>
-                      {ageHint}
-                      {forSelf === false ? (
-                        <>
-                          {/* the friend's own phone and email, never the account owner's */}
-                          <div className="form-row">
-                            <label htmlFor="lab-phone">
-                              <RequiredFieldText text={tx('เบอร์โทรศัพท์ของเพื่อน *')} />
-                            </label>
-                            <PhoneInput
-                              id="lab-phone"
-                              value={phone}
-                              onChange={setPhone}
-                              required
-                              ariaDescribedBy={shownFriendProblems.phone ? 'lab-phone-err' : undefined}
-                            />
-                            {shownFriendProblems.phone && (
-                              <span id="lab-phone-err" className="field-error" role="alert">
-                                {tx(shownFriendProblems.phone)}
-                              </span>
-                            )}
-                          </div>
-                          <div className="form-row">
-                            <label htmlFor="lab-email">
-                              <RequiredFieldText text={tx('อีเมลของเพื่อน *')} />
-                            </label>
-                            <input
-                              id="lab-email"
-                              type="email"
-                              inputMode="email"
-                              autoComplete="off"
-                              required
-                              value={email}
-                              placeholder="name@example.com"
-                              aria-invalid={shownFriendProblems.email ? true : undefined}
-                              aria-describedby={shownFriendProblems.email ? 'lab-email-err' : undefined}
-                              onChange={(e) => setEmail(e.target.value)}
-                            />
-                            {shownFriendProblems.email && (
-                              <span id="lab-email-err" className="field-error" role="alert">
-                                {tx(shownFriendProblems.email)}
-                              </span>
-                            )}
-                          </div>
-                        </>
-                      ) : (
-                        <div className="form-row reg-lab-full">
-                          <label htmlFor="lab-phone">{tx('เบอร์โทรศัพท์ผู้เข้าแข่งขัน')}</label>
-                          <PhoneInput id="lab-phone" value={phone} onChange={setPhone} />
-                        </div>
-                      )}
-                      <div className="form-row">
-                        <label htmlFor="lab-idtype">{tx('ประเภทเอกสาร')}</label>
-                        <SelectMenu
-                          id="lab-idtype"
-                          value={idType}
-                          onChange={(v) => setIdType(v as IdType)}
-                          options={[
-                            { value: 'thai_id', label: tx('บัตรประจำตัวประชาชน 13 หลัก') },
-                            { value: 'passport', label: tx('หนังสือเดินทาง (Passport)') },
-                          ]}
-                        />
-                      </div>
-                      <div className="form-row">
-                        <label htmlFor="lab-idnum">
-                          {idType === 'thai_id' ? tx('เลขบัตรประจำตัวประชาชน') : tx('เลขหนังสือเดินทาง')}
-                        </label>
-                        <IdNumberInput
-                          id="lab-idnum"
-                          idType={idType}
-                          className="mono-code"
-                          value={idNumber}
-                          onValueChange={setIdNumber}
-                          placeholder={idType === 'thai_id' ? 'X-XXXX-XXXXX-XX-X' : 'Passport No.'}
-                        />
-                      </div>
-                    </div>
-                  </section>
-
-                  <section className="reg-lab-section" aria-labelledby="lab-emergency">
+                  {/* a group order: the distance is part of each person's general details
+                      (30 Nov 2026, user request), the first thing in the group */}
+                  {group && (
+                  <div className="form-row reg-lab-friend-pick reg-lab-zone reg-lab-dist" {...zoneMark('cat')} data-form-key="block:category">
+                    <label htmlFor="lab-card-dist">
+                      <RequiredFieldText text={tx('ระยะ *')} />
+                    </label>
+                    <SelectMenu
+                      id="lab-card-dist"
+                      value={optionId}
+                      placeholder={tx('เลือกระยะ')}
+                      onChange={(v) => setOptionId(v)}
+                      options={options.map((o) => {
+                        const c = event.categories.find((x) => x.id === o.catId);
+                        const t = c ? getCurrentTier(c) : null;
+                        const q = t ? calculateFeeQuote(t.priceSatang, event.feeBearerPolicy) : null;
+                        const left = c ? openSeatsFor(c) : 0;
+                        return {
+                          value: o.optionId,
+                          label: tx(o.label),
+                          hint: [tx(o.subLabel), q ? formatThb(q.runnerNetPaySatang, true) : '', left <= 0 ? tx('เต็มแล้ว') : '']
+                            .filter(Boolean)
+                            .join(' · '),
+                          disabled: left <= 0,
+                        };
+                      })}
+                    />
+                  </div>
+                  )}
+                  {(() => {
+                    // the person card in the organizer's order (30 Nov 2026, "เรียงลำดับช่องในชุดมาตรฐาน"):
+                    // places of the same kind next to each other share a heading, each heading shows once
+                    const emergencyEl = (
+                  <section key="emergency" className="reg-lab-section" aria-labelledby="lab-emergency">
                     <h3 id="lab-emergency">{tx('ผู้ติดต่อฉุกเฉิน')}</h3>
                     {forSelf === true && contacts.length > 0 && (
                       <>
@@ -2184,6 +2131,214 @@ export function RegistrationLabView({
                       </div>
                     )}
                   </section>
+                    );
+                    const unitOf = (k: StandardOrderKey): ReactNode => {
+                      switch (k) {
+                        case 'nameEn':
+                          return (
+                            <div key={k} className="reg-lab-full reg-lab-unit">
+                              <div className="form-row">
+                                <label htmlFor="lab-fen"><RequiredFieldText text="First Name (EN) *" /></label>
+                                <input id="lab-fen" type="text" required value={firstEn} onChange={(e) => setFirstEn(sanitizeEnglishNameInput(e.target.value))} placeholder="e.g. Kanpitcha" />
+                              </div>
+                              <div className="form-row">
+                                <label htmlFor="lab-len"><RequiredFieldText text="Last Name (EN) *" /></label>
+                                <input id="lab-len" type="text" required value={lastEn} onChange={(e) => setLastEn(sanitizeEnglishNameInput(e.target.value))} placeholder="e.g. Wattanakul" />
+                              </div>
+                            </div>
+                          );
+                        case 'nameTh':
+                          return stdOn('nameTh') ? (
+                            <div key={k} className="reg-lab-full reg-lab-unit">
+                              <div className="form-row">
+                                <label htmlFor="lab-fth">{reqLabel('ชื่อจริง (ภาษาไทย)', stdNeed('nameTh'))}</label>
+                                <input id="lab-fth" type="text" required={stdNeed('nameTh')} value={firstTh} onChange={(e) => setFirstTh(sanitizeThaiNameInput(e.target.value))} placeholder={tx('เช่น กานต์พิชชา')} />
+                              </div>
+                              <div className="form-row">
+                                <label htmlFor="lab-lth">{reqLabel('นามสกุล (ภาษาไทย)', stdNeed('nameTh'))}</label>
+                                <input id="lab-lth" type="text" required={stdNeed('nameTh')} value={lastTh} onChange={(e) => setLastTh(sanitizeThaiNameInput(e.target.value))} placeholder={tx('เช่น วัฒนากูล')} />
+                              </div>
+                            </div>
+                          ) : null;
+                        case 'nickname':
+                          return stdOn('nickname') ? (
+                            <div key={k} className="reg-lab-full reg-lab-unit">
+                              <div className="form-row">
+                                <label htmlFor="lab-nth">{reqLabel('ชื่อเล่น', stdNeed('nickname'))}</label>
+                                <input id="lab-nth" type="text" required={stdNeed('nickname')} value={nickTh} onChange={(e) => setNickTh(sanitizeThaiNameInput(e.target.value))} placeholder={tx('เช่น กานต์')} />
+                              </div>
+                              <div className="form-row">
+                                <label htmlFor="lab-nen">Nickname (EN)</label>
+                                <input id="lab-nen" type="text" value={nickEn} onChange={(e) => setNickEn(sanitizeEnglishNameInput(e.target.value))} placeholder="e.g. Kan" />
+                              </div>
+                            </div>
+                          ) : null;
+                        case 'dob':
+                          return stdOn('dob') ? (
+                            <div key={k} className="form-row">
+                              <label htmlFor="lab-dob">
+                                {dobRequired ? <RequiredFieldText text={tx('วันเกิด *')} /> : tx('วันเกิด')}
+                              </label>
+                              <DateOfBirthInput
+                                id="lab-dob"
+                                valueIso={dob}
+                                onChangeIso={setDob}
+                                required={dobRequired}
+                                // a full date that fails the age rule is marked at once
+                                invalid={Boolean(dob && ageCheck && !ageCheck.eligible)}
+                                ariaDescribedBy="lab-dob-age"
+                              />
+                            </div>
+                          ) : null;
+                        case 'gender':
+                          return stdOn('gender') ? (
+                            <fieldset key={k} className="form-row runner-gender-field">
+                              <legend>{reqLabel('เพศ', stdNeed('gender'))}</legend>
+                              <div className="runner-gender-options">
+                                {/* two choices only (user request 24 Nov 2026); nothing picked = not given */}
+                                {(['ชาย', 'หญิง'] as const).map((opt) => (
+                                  <label key={opt}>
+                                    <input
+                                      type="radio"
+                                      name="lab-gender"
+                                      value={opt}
+                                      required={stdNeed('gender')}
+                                      checked={gender === opt}
+                                      onChange={() => setGender(opt as Gender)}
+                                    />
+                                    <span>{tx(opt)}</span>
+                                  </label>
+                                ))}
+                              </div>
+                            </fieldset>
+                          ) : null;
+                        case 'phone':
+                          return forSelf === false ? (
+                            <div key={k} className="reg-lab-full reg-lab-unit">
+                              {/* the friend's own phone and email, never the account owner's */}
+                              <div className="form-row">
+                                <label htmlFor="lab-phone">
+                                  <RequiredFieldText text={tx('เบอร์โทรศัพท์ของเพื่อน *')} />
+                                </label>
+                                <PhoneInput
+                                  id="lab-phone"
+                                  value={phone}
+                                  onChange={setPhone}
+                                  required
+                                  ariaDescribedBy={shownFriendProblems.phone ? 'lab-phone-err' : undefined}
+                                />
+                                {shownFriendProblems.phone && (
+                                  <span id="lab-phone-err" className="field-error" role="alert">
+                                    {tx(shownFriendProblems.phone)}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="form-row">
+                                <label htmlFor="lab-email">
+                                  <RequiredFieldText text={tx('อีเมลของเพื่อน *')} />
+                                </label>
+                                <input
+                                  id="lab-email"
+                                  type="email"
+                                  inputMode="email"
+                                  autoComplete="off"
+                                  required
+                                  value={email}
+                                  placeholder="name@example.com"
+                                  aria-invalid={shownFriendProblems.email ? true : undefined}
+                                  aria-describedby={shownFriendProblems.email ? 'lab-email-err' : undefined}
+                                  onChange={(e) => setEmail(e.target.value)}
+                                />
+                                {shownFriendProblems.email && (
+                                  <span id="lab-email-err" className="field-error" role="alert">
+                                    {tx(shownFriendProblems.email)}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          ) : (
+                            <div key={k} className="form-row reg-lab-full">
+                              <label htmlFor="lab-phone">{reqLabel('เบอร์โทรศัพท์ผู้เข้าแข่งขัน', stdNeed('phone'))}</label>
+                              <PhoneInput id="lab-phone" value={phone} onChange={setPhone} required={stdNeed('phone')} />
+                            </div>
+                          );
+                        case 'idDoc':
+                          return stdOn('idDoc') ? (
+                            <div key={k} className="reg-lab-full reg-lab-unit">
+                              <div className="form-row">
+                                <label htmlFor="lab-idtype">{tx('ประเภทเอกสาร')}</label>
+                                <SelectMenu
+                                  id="lab-idtype"
+                                  value={idType}
+                                  onChange={(v) => setIdType(v as IdType)}
+                                  options={[
+                                    { value: 'thai_id', label: tx('บัตรประจำตัวประชาชน 13 หลัก') },
+                                    { value: 'passport', label: tx('หนังสือเดินทาง (Passport)') },
+                                  ]}
+                                />
+                              </div>
+                              <div className="form-row">
+                                <label htmlFor="lab-idnum">
+                                  {reqLabel(idType === 'thai_id' ? 'เลขบัตรประจำตัวประชาชน' : 'เลขหนังสือเดินทาง', stdNeed('idDoc'))}
+                                </label>
+                                <IdNumberInput
+                                  id="lab-idnum"
+                                  idType={idType}
+                                  className="mono-code"
+                                  value={idNumber}
+                                  required={stdNeed('idDoc')}
+                                  onValueChange={setIdNumber}
+                                  placeholder={idType === 'thai_id' ? 'X-XXXX-XXXXX-XX-X' : 'Passport No.'}
+                                />
+                              </div>
+                            </div>
+                          ) : null;
+                        case 'emergency':
+                          return emergencyEl;
+                      }
+                    };
+                    const units = standardOrderOf(event.formStandardFields)
+                      .map((k) => ({ k, el: unitOf(k), kind: STANDARD_ORDER.find((o) => o.key === k)!.kind }))
+                      .filter((u) => u.el);
+                    const runs: { kind: (typeof units)[number]['kind']; units: typeof units }[] = [];
+                    for (const u of units) {
+                      const last = runs[runs.length - 1];
+                      if (last && last.kind === u.kind) last.units.push(u);
+                      else runs.push({ kind: u.kind, units: [u] });
+                    }
+                    const heads = { names: ['lab-names', 'ชื่อผู้เข้าแข่งขัน'], personal: ['lab-personal', 'ข้อมูลส่วนตัวและเอกสารยืนยันตัวตน'] } as const;
+                    const headed = new Set<string>();
+                    // date of birth and gender sit side by side; the age line follows the pair the date is in
+                    const half = (k: StandardOrderKey) => k === 'dob' || k === 'gender';
+                    return runs.map((run, ri) => {
+                      if (run.kind === 'emergency') return run.units.map((u) => u.el);
+                      const [hid, title] = heads[run.kind];
+                      const first = !headed.has(run.kind);
+                      headed.add(run.kind);
+                      const children: ReactNode[] = [];
+                      let agePending = false;
+                      run.units.forEach((u, i) => {
+                        children.push(u.el);
+                        if (u.k === 'dob') agePending = true;
+                        const next = run.units[i + 1];
+                        if (agePending && half(u.k) && !(next && half(next.k))) {
+                          children.push(<Fragment key="age">{ageHint}</Fragment>);
+                          agePending = false;
+                        }
+                      });
+                      return (
+                        <section
+                          key={`${run.kind}-${ri}`}
+                          className="reg-lab-section"
+                          aria-labelledby={first ? hid : undefined}
+                          aria-label={first ? undefined : tx(title)}
+                        >
+                          {first && <h3 id={hid}>{tx(title)}</h3>}
+                          <div className="reg-lab-fields">{children}</div>
+                        </section>
+                      );
+                    });
+                  })()}
                   </RegGroup>
 
                   {extraFields.length > 0 && (
@@ -2218,6 +2373,47 @@ export function RegistrationLabView({
                     </RegGroup>
                   )}
 
+                  {/* the organizer's pages, asked of each person in their own card (30 Nov 2026,
+                      user decision "ถามรายคน"); a page with nothing to ask this person is left out */}
+                  {group &&
+                    personPages(live.flow, category.code).map((pg) => {
+                      const ctx = { raceDistance: category.code, shirtSize };
+                      const asked = placedFields.filter((f) => f.stepKey === pg.id && !isContentField(f) && fieldShown(f, answers, ctx));
+                      if (!asked.length) return null;
+                      const answered = asked.filter((f) => isAnswered(answers[f.id])).length;
+                      return (
+                        <RegGroup
+                          key={`page-${pg.id}-${personId}-${answersOwner}`}
+                          gid={`page-${pg.id}`}
+                          icon={<IconLedger size={18} />}
+                          title={pg.title}
+                          summary={txf('ตอบแล้ว {0} จาก {1} ข้อ', answered, asked.length)}
+                          done={asked.every((f) => !f.required || isAnswered(answers[f.id]))}
+                          todo="ยังไม่ครบ"
+                        >
+                          <section className="reg-lab-section reg-lab-custom">
+                            {pg.description && <p className="reg-lab-hint">{tx(pg.description)}</p>}
+                            <RunnerCustomFieldsInputs
+                              fields={placedFields}
+                              answers={answers}
+                              onAnswerChange={(id, v) => {
+                                live.clearError(id);
+                                setStepError(null);
+                                setAnswers({ ...answers, [id]: v });
+                              }}
+                              raceDistanceCode={category.code}
+                              shirtSize={shirtSize}
+                              publishedFormVersion={event.publishedFormVersion}
+                              steps={live.flow}
+                              stepId={pg.id}
+                              errors={live.errors}
+                              heading={null}
+                            />
+                          </section>
+                        </RegGroup>
+                      );
+                    })}
+
                   <RegGroup
                     key={`souvenir-${personId}-${answersOwner}`}
                     gid="souvenir"
@@ -2228,7 +2424,7 @@ export function RegistrationLabView({
                     todo="ยังไม่เลือกไซส์เสื้อ"
                   >
                     {/* no hint lines under the headings of the form (28 Nov 2026, user request) */}
-              <h3 className="reg-lab-shirt-h" id="lab-race-shirt-h">
+              <h3 className="reg-lab-shirt-h" id="lab-race-shirt-h" data-form-key="block:shirts">
                 <RequiredFieldText text={tx('เสื้อแข่ง *')} />
               </h3>
               {forSelf && profile?.preferredShirtSize && (
@@ -2239,7 +2435,9 @@ export function RegistrationLabView({
                   </span>
                 </p>
               )}
-              <div className="reg-lab-zone" {...zoneMark('shirt')}>
+              {/* the editor's canvas: the gallery keeps working (slide styles, pick a size) and a
+                  click picks the shirt block for the panel (30 Nov 2026, user request) */}
+              <div className="reg-lab-zone" {...zoneMark('shirt')} data-form-key="block:shirts" data-form-pass="">
               <ShirtGallery
                 styles={galleryStyles}
                 styleId={shirtStyle}
@@ -2273,7 +2471,7 @@ export function RegistrationLabView({
                 </section>
               )}
               {hasFinisher && (
-                <section className="reg-lab-section reg-lab-finisher" id="lab-finisher" aria-labelledby="lab-finisher-h">
+                <section className="reg-lab-section reg-lab-finisher" id="lab-finisher" aria-labelledby="lab-finisher-h" data-form-key="block:shirts" data-form-pass="">
                   <h3 id="lab-finisher-h">
                     {tx('เสื้อ Finisher (ไม่บังคับ)')}
                   </h3>
@@ -2354,22 +2552,26 @@ export function RegistrationLabView({
           {/* ---------- PART: souvenirs ---------- */}
           {has('souvenir') && hasSouvenirs && (
             <>
-              <div className="reg-lab-title">
+              <div className="reg-lab-title" data-form-key="block:souvenir">
                 <h2>{tx('ของที่ระลึก (ไม่บังคับ)')}</h2>
                 <p>{tx('สั่งเสื้อหรือเหรียญที่ระลึกเพิ่มพร้อมใบสมัคร ชำระรวมกับค่าสมัคร')}</p>
               </div>
-              <SouvenirPicker products={event.products} value={addonItems} onChange={setAddonItems} />
+              {/* the editor's canvas lets the shop work like the real form (open a shelf, browse,
+                  pick sizes) while a click still picks the souvenir block (30 Nov 2026, user request) */}
+              <div data-form-key="block:souvenir" data-form-pass="">
+                <SouvenirPicker products={event.products} value={addonItems} onChange={setAddonItems} showStock={event.showProductStock !== false} />
+              </div>
             </>
           )}
 
           {/* ---------- PART: delivery and address ---------- */}
           {has('delivery') && (
             <>
-              <div className="reg-lab-title">
+              <div className="reg-lab-title" data-form-key="block:delivery">
                 <h2>{tx('วิธีรับอุปกรณ์ (Race Kit)')}</h2>
                 <p>{tx('รับเองที่หน้างานไม่มีค่าใช้จ่าย หรือให้จัดส่งตามเงื่อนไขของผู้จัด')}</p>
               </div>
-              <div className="reg-lab-choices" role="radiogroup" aria-label={tx('วิธีรับอุปกรณ์ (Race Kit)')} {...zoneMark('kit')}>
+              <div className="reg-lab-choices" role="radiogroup" aria-label={tx('วิธีรับอุปกรณ์ (Race Kit)')} {...zoneMark('kit')} data-form-key="block:delivery">
                 <label className={`reg-category-radio-card ${delivery === 'expo_pickup' ? 'selected' : ''}`}>
                   <input type="radio" name="lab-kit" checked={delivery === 'expo_pickup'} onChange={() => setDelivery('expo_pickup')} />
                   <span className="custom-radio-circle" aria-hidden="true" />
@@ -2377,7 +2579,8 @@ export function RegistrationLabView({
                     <strong>{tx('รับ Race Kit ด้วยตนเองที่หน้างาน (QR Check-in)')}</strong>
                     <span className="muted-inline">
                       {tx('กำหนดการรับอุปกรณ์: ')}
-                      {tx(event.kitPickupWindow)} {tx(' ณ')} {tx(event.venue)}
+                      {event.kitPickupWindow ? tx(event.kitPickupWindow) : tx('ผู้จัดจะแจ้งวันและเวลา')}
+                      {event.venue ? ` ${tx('ณ')} ${tx(event.venue)}` : ''}
                     </span>
                     <span className="reg-tag-row">
                       <NoteTag tone="ok">{tx('ไม่มีค่าจัดส่ง')}</NoteTag>
@@ -2579,7 +2782,14 @@ export function RegistrationLabView({
                 const val = answers[f.id] ?? f.defaultValue;
                 return {
                   label: tx(f.label),
-                  value: typeof val === 'boolean' ? (val ? tx('ใช่') : tx('ไม่ใช่')) : tx(answerText(f, val).trim()),
+                  value:
+                            typeof val === 'boolean'
+                              ? val
+                                ? tx('ใช่')
+                                : tx('ไม่ใช่')
+                              : f.profileKey === 'nationality'
+                                ? nationalityLabel(String(val ?? ''))
+                                : tx(answerText(f, val).trim()),
                 };
               });
             /* the order sheet (28 Nov 2026, user pick "B"): people, souvenirs, kit, totals, pay */
@@ -2690,7 +2900,7 @@ export function RegistrationLabView({
             const reviewTotal = peopleSatang + addonSatang + shipQuote.totalSatang;
             return (
               <>
-                <div className="reg-lab-title">
+                <div className="reg-lab-title" data-form-key="block:review">
                   <h2>{tx('ตรวจข้อมูลก่อนชำระเงิน')}</h2>
                   <p>{tx('ตรวจทุกส่วนให้ถูกต้อง ถ้าต้องการเปลี่ยน กด "แก้ไข" เพื่อกลับไปขั้นนั้น')}</p>
                 </div>
@@ -2781,7 +2991,7 @@ export function RegistrationLabView({
             const shipSatang = regs.reduce((sum, r) => sum + kitShip(r), 0);
             return (
               <>
-                <div className="reg-lab-title">
+                <div className="reg-lab-title" data-form-key="block:pay">
                   <h2>{tx('ชำระเงินและยืนยันการสมัคร')}</h2>
                   <p>{tx('บันทึกใบสมัครไว้แล้ว ชำระเงินเพื่อยืนยันสิทธิ์')}</p>
                 </div>

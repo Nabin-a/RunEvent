@@ -32,6 +32,8 @@ interface Props {
     priceBaht: number;
     stockOrCeiling: number;
   }) => void;
+  /** the one "แสดงจำนวนคงเหลือ" switch (30 Nov 2026, moved here from the form editor: easier to find) */
+  onSetShowStock?: (on: boolean) => Promise<{ ok: boolean; error?: string }>;
 }
 
 const STATE_META: Record<StateKey, { label: string; icon: string; tone: string }> = {
@@ -63,7 +65,17 @@ const CAT_ICON: Record<string, string> = {
   อุปกรณ์เสริม: 'hat-cowboy',
 };
 
-export const EventShopView: React.FC<Props> = ({ event, orders, canEdit, canViewFinance, onAddProduct }) => {
+export const EventShopView: React.FC<Props> = ({ event, orders, canEdit, canViewFinance, onAddProduct, onSetShowStock }) => {
+  const stockShown = event.showProductStock !== false;
+  const [stockBusy, setStockBusy] = useState(false);
+  const [stockMsg, setStockMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const setStock = async (on: boolean) => {
+    if (!onSetShowStock) return;
+    setStockBusy(true);
+    const res = await onSetShowStock(on);
+    setStockBusy(false);
+    setStockMsg(res.ok ? { ok: true, text: tx(on ? 'นักวิ่งเห็นจำนวนคงเหลือแล้ว' : 'ซ่อนจำนวนคงเหลือทุกจุดแล้ว') } : { ok: false, text: res.error ?? tx('บันทึกไม่สำเร็จ') });
+  };
   const [stateFilter, setStateFilter] = useState<StateKey | 'all'>('all');
   const [showAll, setShowAll] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -138,6 +150,35 @@ export const EventShopView: React.FC<Props> = ({ event, orders, canEdit, canView
           )}
         </div>
       </header>
+
+      {/* what runners see of the stock: one switch for every place (30 Nov 2026, user request) */}
+      <section className="sh-panel sh-stock" aria-labelledby="sh-stock-h">
+        <div className="sh-stock-copy">
+          <h2 id="sh-stock-h">{tx('จำนวนคงเหลือที่นักวิ่งเห็น')}</h2>
+          <p className="sh-sub">
+            {tx(
+              stockShown
+                ? 'แสดงอยู่: ของที่ระลึกในฟอร์มสมัครและหน้าร้าน ("เหลือ N ชิ้น") และตารางไซส์เสื้อในหน้ารายละเอียดงาน ("ว่าง N ตัว")'
+                : 'ซ่อนอยู่: นักวิ่งเห็นแค่ "พร้อมส่ง" หรือ "หมดแล้ว" และตารางไซส์เสื้อไม่มีคอลัมน์คงเหลือ'
+            )}
+          </p>
+          {stockMsg && (
+            <p className={stockMsg.ok ? 'sh-sub' : 'field-error'} role="status">
+              {stockMsg.text}
+            </p>
+          )}
+        </div>
+        <label className="sh-switch">
+          <input
+            type="checkbox"
+            role="switch"
+            checked={stockShown}
+            disabled={!canEdit || stockBusy || !onSetShowStock}
+            onChange={(e) => void setStock(e.target.checked)}
+          />
+          <span>{tx(stockShown ? 'แสดง' : 'ซ่อน')}</span>
+        </label>
+      </section>
 
       {adding && canEdit && (
         <form

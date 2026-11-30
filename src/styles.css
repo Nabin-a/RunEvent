@@ -11492,6 +11492,15 @@ button.mstep-list-btn:hover {
   grid-column: 1 / -1;
 }
 
+/* one place of the person card that holds a pair (first + last name, ID type + number): it keeps
+   its pair on one row wherever the organizer moved it (30 Nov 2026) */
+.reg-lab-unit {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.1rem 1rem;
+  align-items: start;
+}
+
 .reg-lab-fields .reg-age-hint {
   margin: -0.6rem 0 0;
 }
@@ -11903,6 +11912,7 @@ button.mstep-list-btn:hover {
   }
 
   .reg-lab-fields,
+  .reg-lab-unit,
   .reg-lab-pair-cards {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -19509,3 +19519,87 @@ body:has(.app-root.is-public) {
     font-size: 1.5rem;
   }
 }
+
+/* a text list row's grip: drag the row into another order, like the editor's side menu (30 Nov 2026) */
+.pe-text-list li { position: relative; }
+.pe-text-list li.is-dragging { z-index: 2; background: var(--bg-surface); box-shadow: 0 6px 16px rgb(0 0 0 / 0.12); border-radius: 6px; }
+.pe-text-list-grip { flex: 0 0 auto; display: grid; place-items: center; width: 1.1rem; min-height: 2rem; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--ink-placeholder); font-size: 0.75rem; cursor: grab; touch-action: none; }
+.pe-text-list-grip:hover { color: var(--ink-secondary); background: var(--bg-subtle); }
+.pe-text-list-grip:active { cursor: grabbing; }
+.pe-text-list-grip:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+.pe-text-list-grip.is-block { align-self: flex-start; min-height: 1.4rem; width: 1.6rem; }
+
+/* the style tiles start level with the big shirt picture (30 Nov 2026, user request): no heading
+   above the row, a little room only for the selected tile's ring; "ทรงเสื้อ · N ทรง" sits under
+   the row with the dots */
+.pg-rail .pg-rail-track,
+.pg-rail-drag.can-drag .pg-rail-track {
+  padding-top: 0.15rem;
+}
+@media (min-width: 40.01rem) {
+  .pg-rail { margin-top: -0.15rem; }
+}
+.pg-rail-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 0.35rem;
+}
+.pg-rail-foot .pg-rail-label {
+  display: inline-flex;
+  gap: 0.35rem;
+  width: auto;
+  margin: 0;
+  font-size: 0.8125rem;
+}
+.pg-rail-foot .pg-rail-dots {
+  display: inline-flex;
+  margin: 0;
+}
+
+/* the shirt preview's side switch (30 Nov 2026): touch screens and narrow windows, where a mouse
+   over the picture cannot show the back; two plain halves, the picked one filled */
+.pg-side {
+  display: inline-flex;
+  padding: 0.2rem;
+  border: 1px solid var(--line-medium);
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface);
+}
+.pg-side button {
+  min-height: 2.25rem;
+  padding: 0 0.6rem;
+  white-space: nowrap;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--ink-secondary);
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.pg-side button[aria-pressed='true'] {
+  background: var(--ink-primary);
+  color: var(--bg-surface);
+}
+.pg-side button:focus-visible {
+  outline: 2px solid var(--focus-ring, var(--ink-primary));
+  outline-offset: 2px;
+}
+@media (hover: hover) and (min-width: 48rem) {
+  .pg-side { display: none; }
+}
+/* phones: the picture, its name and the side switch stacked in the middle of the card, so the
+   switch always has room and the picture is large enough to see the print */
+@media (max-width: 40rem) {
+  .pg .pg-hero { flex-direction: column; align-items: center; gap: 0.6rem; padding: 0.8rem; text-align: center; }
+  .pg .pg-hero .pg-hero-photo { height: 10rem; max-width: 80%; }
+  .pg .pg-hero figcaption { justify-items: center; gap: 0.5rem; }
+}
+
+/* a dropdown option already taken (a friend already on the order): a check before it, greyed and
+   not pickable (30 Nov 2026) */
+.kr-menu-item.is-checked { position: relative; padding-left: 2rem; }
+.kr-menu-item .kr-menu-check { position: absolute; left: 0.7rem; top: 0.75rem; color: var(--forest, currentColor); }

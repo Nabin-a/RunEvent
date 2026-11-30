@@ -50,6 +50,8 @@ export function ProductPhoto({
   alt = '',
   flip = 'hover',
   onError,
+  backShown = false,
+  onTouchSide,
 }: {
   src: string;
   className?: string;
@@ -57,6 +59,10 @@ export function ProductPhoto({
   alt?: string;
   flip?: PhotoFlip;
   onError?: () => void;
+  /** the back chosen outside the photo (the shirt preview's "ด้านหน้า | ด้านหลัง", 30 Nov 2026) */
+  backShown?: boolean;
+  /** touch screens (no hover): a tap turns the shirt, a sideways swipe picks a side */
+  onTouchSide?: (side: 'front' | 'back' | 'toggle') => void;
 }) {
   const back = flip === 'none' ? undefined : backPhotoOf(src);
   const [hover, setHover] = useState(false);
@@ -71,7 +77,8 @@ export function ProductPhoto({
     if (back) new Image().src = back;
   }, [src, back]);
 
-  const showBack = !!back && (hover || pinned);
+  const showBack = !!back && (hover || pinned || backShown);
+  const touch = useRef<{ x: number; y: number } | null>(null);
   const enter = (e: React.PointerEvent) => {
     if (back && e.pointerType === 'mouse') setHover(true);
   };
@@ -94,6 +101,19 @@ export function ProductPhoto({
       onError={onError}
       onPointerEnter={enter}
       onPointerLeave={leave}
+      onPointerDown={(e) => {
+        touch.current = back && onTouchSide && e.pointerType !== 'mouse' ? { x: e.clientX, y: e.clientY } : null;
+      }}
+      onPointerUp={(e) => {
+        const t = touch.current;
+        touch.current = null;
+        if (!t || !onTouchSide) return;
+        const dx = e.clientX - t.x;
+        const dy = e.clientY - t.y;
+        if (Math.abs(dx) > 30 && Math.abs(dx) > Math.abs(dy)) onTouchSide(dx < 0 ? 'back' : 'front');
+        else if (Math.hypot(dx, dy) < 10) onTouchSide('toggle');
+      }}
+      style={back && onTouchSide ? { touchAction: 'pan-y' } : undefined}
     />
   );
   if (!back || flip !== 'button') return img;

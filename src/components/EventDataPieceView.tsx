@@ -66,7 +66,7 @@ export function EventDataPieceView({ item, ctx, preview }: { item: EventPageItem
                         {o.showAge !== false && ctx.formatAge(cat) && <span className="muted-inline"> · {ctx.formatAge(cat)}</span>}
                       </td>
                       <td className="mono-num">{txf('{0} น.', cat.startTimeLocal)}</td>
-                      <td className="mono-num">{txf('{0} ชม.', cat.cutoffHours)}</td>
+                      <td className="mono-num">{cat.cutoffHours > 0 ? txf('{0} ชม.', cat.cutoffHours) : '–'}</td>
                       <td className="num-col mono-num">
                         <strong>{formatThb(quote.runnerNetPaySatang, true)}</strong>
                         <span className="muted-inline"> ({tx(tier.label)})</span>
@@ -97,7 +97,9 @@ export function EventDataPieceView({ item, ctx, preview }: { item: EventPageItem
                   <strong className="mono-num text-vermilion data-cat-price">{formatThb(quote.runnerNetPaySatang, true)}</strong>
                 </div>
                 <p className="muted-inline">
-                  {txf('ปล่อยตัว {0} น. · Cut-off {1} ชม.', cat.startTimeLocal, cat.cutoffHours)}
+                  {cat.cutoffHours > 0
+                    ? txf('ปล่อยตัว {0} น. · Cut-off {1} ชม.', cat.startTimeLocal, cat.cutoffHours)
+                    : txf('ปล่อยตัว {0} น.', cat.startTimeLocal)}
                   {o.showAge !== false && ctx.formatAge(cat) ? ` · ${ctx.formatAge(cat)}` : ''}
                 </p>
                 {o.showAllTiers !== false && cat.priceTiers.length > 1 && (
@@ -155,7 +157,9 @@ export function EventDataPieceView({ item, ctx, preview }: { item: EventPageItem
           </button>
         </div>
       );
-    case 'sizechart':
+    case 'sizechart': {
+      // the event's "แสดงจำนวนคงเหลือ" switch turns the column off on every block (30 Nov 2026)
+      const stockOn = o.showStock !== false && ev.showProductStock !== false;
       return (
         <div className="table-scroll data-piece">
           <table className="ops-table">
@@ -164,7 +168,7 @@ export function EventDataPieceView({ item, ctx, preview }: { item: EventPageItem
                 <th>{tx('ไซส์')}</th>
                 <th>{tx('รอบอก (นิ้ว)')}</th>
                 <th>{tx('ความยาว (นิ้ว)')}</th>
-                {o.showStock !== false && <th className="num-col">{tx('คงเหลือ')}</th>}
+                {stockOn && <th className="num-col">{tx('คงเหลือ')}</th>}
               </tr>
             </thead>
             <tbody>
@@ -178,9 +182,7 @@ export function EventDataPieceView({ item, ctx, preview }: { item: EventPageItem
                     </td>
                     <td className="mono-num">{tx(spec.chestInch)}</td>
                     <td className="mono-num">{tx(spec.lengthInch)}</td>
-                    {o.showStock !== false && (
-                      <td className="num-col mono-num">{left > 0 ? txf('ว่าง {0} ตัว', left) : tx('หมดแล้ว')}</td>
-                    )}
+                    {stockOn && <td className="num-col mono-num">{left > 0 ? txf('ว่าง {0} ตัว', left) : tx('หมดแล้ว')}</td>}
                   </tr>
                 );
               })}
@@ -188,6 +190,7 @@ export function EventDataPieceView({ item, ctx, preview }: { item: EventPageItem
           </table>
         </div>
       );
+    }
     case 'venue':
       return (
         <dl className="data-piece data-facts">
@@ -196,7 +199,8 @@ export function EventDataPieceView({ item, ctx, preview }: { item: EventPageItem
               <FaIcon name="location-dot" /> {tx('สถานที่จัดงาน')}
             </dt>
             <dd>
-              {tx(ev.venue)} · {tx('จ.')}
+              {ev.venue ? `${tx(ev.venue)} · ` : ''}
+              {tx('จ.')}
               {tx(ev.province)}
             </dd>
           </div>
@@ -244,7 +248,7 @@ export function EventDataPieceView({ item, ctx, preview }: { item: EventPageItem
             <dt>
               <FaIcon name="box-open" /> {tx('รับ Race Kit')}
             </dt>
-            <dd>{tx(ev.kitPickupWindow)}</dd>
+            <dd>{ev.kitPickupWindow ? tx(ev.kitPickupWindow) : tx('ผู้จัดจะแจ้งวันและเวลา')}</dd>
           </div>
           {!!ev.kitShippingFeeSatang && (
             <div>

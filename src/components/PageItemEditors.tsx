@@ -1,4 +1,7 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
+import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
 import type {
   EventCoreText,
   EventCustomBlock,
@@ -192,7 +195,7 @@ const CORE_DATA_ROWS: Partial<Record<EventDetailBlockId, { label: string; menu: 
   categories: [{ label: 'ระยะ ราคา เวลาปล่อยตัว ที่นั่ง เกณฑ์อายุ', menu: 'ระยะ โควตา & คำถามสมัคร', section: 'evt_pricing_quota' }],
   racepack: [{ label: 'ตารางไซส์และสต็อกเสื้อ', menu: 'ระยะ โควตา & คำถามสมัคร', section: 'evt_pricing_quota' }],
   venue: [
-    { label: 'สถานที่ จังหวัด ภาค เวอร์ชันกติกา', menu: 'ข้อมูลงาน', section: 'evt_overview', note: 'ตั้งไว้ตอนสร้างงาน ยังไม่มีหน้าจอแก้' },
+    { label: 'ชื่องาน วันงาน สถานที่ จังหวัด', menu: 'ข้อมูลงาน', section: 'evt_info' },
     { label: 'ชื่อผู้จัดและอีเมลติดต่อ', menu: 'ทีมและตั้งค่าองค์กร', section: 'org_team_settings' },
   ],
   merch: [{ label: 'สินค้าที่ระลึก', menu: 'ร้านค้า & สินค้าของงานนี้', section: 'evt_storefront' }],
@@ -487,8 +490,21 @@ export function CardIconPicker({
   );
 }
 
+/** one row of a TextList: draggable by its grip (30 Nov 2026) */
+function SortableTextRow({ id, label, inline, children }: { id: string; label: string; inline: boolean; children: React.ReactNode }) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
+  return (
+    <li ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }} className={isDragging ? 'is-dragging' : undefined}>
+      <button type="button" className={`pe-text-list-grip${inline ? '' : ' is-block'}`} aria-label={label} title={label} {...attributes} {...listeners}>
+        <FaIcon name="grip-vertical" />
+      </button>
+      {children}
+    </li>
+  );
+}
+
 /**
- * A short editable list of text rows (add, remove, move up/down).
+ * A short editable list of text rows (add, remove, move up/down, drag).
  * `inline`: one single-line field per row, drawn on one line with a bullet or number; Enter adds a
  * row below (text after the caret moves with it), Backspace in an empty row removes it, and
  * pasting several lines makes several rows.
@@ -576,21 +592,55 @@ export function TextList<R extends Record<string, string>>({
     if (inline) focusRow.current = rows.length;
     onChange([...rows, { ...blank }]);
   };
+  // two rows that just traded places slide into them (30 Nov 2026, user request: an animation when
+  // a choice moves up or down); the rows are keyed by place, so each one plays the move of the
+  // text it now holds, from where that text was. The focus stays on the moved row's button.
+  const swapped = useRef<{ from: number; to: number; tops: number[]; dir: number } | null>(null);
+  useLayoutEffect(() => {
+    const sw = swapped.current;
+    if (!sw) return;
+    swapped.current = null;
+    const items = listRef.current?.querySelectorAll<HTMLLIElement>(':scope > li');
+    if (!items) return;
+    const a = items[sw.from];
+    const b = items[sw.to];
+    b?.querySelector<HTMLButtonElement>(sw.dir < 0 ? '.pe-text-list-up' : '.pe-text-list-down')?.focus();
+    if (!a || !b || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const opts: KeyframeAnimationOptions = { duration: 220, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' };
+    // the text now in row `to` was in row `from`, and the other way round
+    b.animate([{ transform: `translateY(${sw.tops[sw.from] - b.getBoundingClientRect().top}px)` }, { transform: 'none' }], opts);
+    a.animate([{ transform: `translateY(${sw.tops[sw.to] - a.getBoundingClientRect().top}px)` }, { transform: 'none' }], opts);
+  });
   const move = (i: number, d: number) => {
     const j = i + d;
     if (j < 0 || j >= rows.length) return;
+    const items = listRef.current?.querySelectorAll<HTMLLIElement>(':scope > li');
+    swapped.current = { from: i, to: j, dir: d, tops: items ? [...items].map((li) => li.getBoundingClientRect().top) : [] };
     const next = [...rows];
     [next[i], next[j]] = [next[j], next[i]];
     onChange(next);
+  };
+  // rows can be dragged into another order like the editor's side menu (30 Nov 2026, user request):
+  // the grip by mouse or finger (a 4px move starts it), Space + arrows by keyboard
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
+  const ids = rows.map((_, i) => `row-${i}`);
+  const onDragEnd = (e: DragEndEvent) => {
+    if (!e.over || e.active.id === e.over.id) return;
+    const from = ids.indexOf(String(e.active.id));
+    const to = ids.indexOf(String(e.over.id));
+    if (from < 0 || to < 0) return;
+    onChange(arrayMove(rows, from, to));
   };
   return (
     <fieldset className={`pe-text-list${inline ? ' is-inline' : ''}`}>
       <legend>
         {title} <span className="muted-inline">({rows.length}/{max})</span>
       </legend>
+      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+      <SortableContext items={ids} strategy={verticalListSortingStrategy}>
       <ol ref={listRef}>
         {rows.map((r, i) => (
-          <li key={i}>
+          <SortableTextRow key={i} id={ids[i]} label={txf('ลากเพื่อย้าย {0} ข้อที่ {1} (หรือ Space แล้วลูกศร)', title, i + 1)} inline={!!inline}>
             {inline && (
               <span className="pe-text-list-marker" aria-hidden="true">
                 {inline.marker === 'number' ? `${i + 1}.` : '•'}
@@ -635,19 +685,21 @@ export function TextList<R extends Record<string, string>>({
             )}
             {renderExtra?.(r, i)}
             <span className="pe-text-list-actions">
-              <button type="button" className="pe-icon-btn" aria-label={txf('เลื่อน {0} ข้อที่ {1} ขึ้น', title, i + 1)} aria-disabled={i === 0 || undefined} onClick={() => move(i, -1)}>
+              <button type="button" className="pe-icon-btn pe-text-list-up" aria-label={txf('เลื่อน {0} ข้อที่ {1} ขึ้น', title, i + 1)} aria-disabled={i === 0 || undefined} onClick={() => move(i, -1)}>
                 <FaIcon name="arrow-up" />
               </button>
-              <button type="button" className="pe-icon-btn" aria-label={txf('เลื่อน {0} ข้อที่ {1} ลง', title, i + 1)} aria-disabled={i === rows.length - 1 || undefined} onClick={() => move(i, 1)}>
+              <button type="button" className="pe-icon-btn pe-text-list-down" aria-label={txf('เลื่อน {0} ข้อที่ {1} ลง', title, i + 1)} aria-disabled={i === rows.length - 1 || undefined} onClick={() => move(i, 1)}>
                 <FaIcon name="arrow-down" />
               </button>
               <button type="button" className="pe-icon-btn is-danger" aria-label={txf('ลบ {0} ข้อที่ {1}', title, i + 1)} onClick={() => onChange(rows.filter((_, j) => j !== i))}>
                 <FaIcon name="trash-can" />
               </button>
             </span>
-          </li>
+          </SortableTextRow>
         ))}
       </ol>
+      </SortableContext>
+      </DndContext>
       <button type="button" className="btn-ghost-sm" disabled={rows.length >= max} onClick={addRow}>
         <FaIcon name="plus" />
         <span>{addLabel ?? txf('เพิ่ม{0}', title)}</span>
@@ -950,9 +1002,17 @@ function DataFields({
       )}
       {item.source === 'sizechart' && (
         <label className="pe-check">
-          <input type="checkbox" checked={o.showStock !== false} onChange={(e) => set({ showStock: e.target.checked })} />
+          <input
+            type="checkbox"
+            checked={o.showStock !== false && event.showProductStock !== false}
+            disabled={event.showProductStock === false}
+            onChange={(e) => set({ showStock: e.target.checked })}
+          />
           <span>{tx('แสดงสต็อกคงเหลือ')}</span>
         </label>
+      )}
+      {item.source === 'sizechart' && event.showProductStock === false && (
+        <p className="pe-hint">{tx('ปิดการแสดงจำนวนคงเหลือทั้งงานอยู่ เปิดได้ที่ร้านค้าของงาน')}</p>
       )}
       {item.source === 'venue' && (
         <label className="pe-check">

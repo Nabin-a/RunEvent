@@ -50,10 +50,13 @@ export function SouvenirPicker({
   products,
   value,
   onChange,
+  showStock = true,
 }: {
   products: EventProduct[];
   value: CartLine[];
   onChange: (next: CartLine[]) => void;
+  /** "เหลือ N ชิ้น" on each card (the organizer's switch, 30 Nov 2026) */
+  showStock?: boolean;
 }) {
   // cards per page follow the grid's columns, measured on this box
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -175,7 +178,10 @@ export function SouvenirPicker({
           <strong className="sv-name">{name}</strong>
           <span className="sv-card-line">
             <span className="mono-num sv-price">{formatThb(p.priceSatang, true)}</span>
-            <span className="sv-meta">{p.saleMode === 'preorder' ? tx('พรีออเดอร์') : tx('พร้อมส่ง')}</span>
+            <span className="sv-meta">
+              {p.saleMode === 'preorder' ? tx('พรีออเดอร์') : tx('พร้อมส่ง')}
+              {showStock && left > 0 && <> · {txf('เหลือ {0} ชิ้น', left)}</>}
+            </span>
           </span>
         </div>
 

@@ -82,7 +82,7 @@ function resolveFallbackApiOrigin(): string {
 }
 
 export async function apiRequest(
-  method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
+  method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE',
   path: string,
   body?: unknown
 ): Promise<ApiSnapshotResponse> {

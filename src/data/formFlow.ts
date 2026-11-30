@@ -10,22 +10,29 @@ import type {
 import { CORE_STEP, FORM_LIMITS, fieldShown, isContentField, type AnswerContext, type AnsweredIndex } from './registrationForm';
 
 /**
- * The order of the registration steps (27 Nov 2026, docs/registration-form-editor-plan.md section 9).
+ * The order of the registration steps.
  *
- * The organizer may add, remove, rename and reorder every step except payment, which always comes
- * last and is not part of this list. The system parts of the form (distance, runner details, shirt,
- * souvenirs, delivery, summary) each sit in exactly one step; they can move to another step but
- * never be removed, because the server needs them to price the entry, hold the seat and the shirt,
- * make the BIB and insure the runner. Steps that use the picked distance come after it.
+ * Since 30 Nov 2026 (user decision "ทำแบบ B", output/form-block-panel-mockup): the organizer shapes
+ * only the sign-up details. The form always runs
+ *
+ *   ข้อมูลผู้สมัคร (distance + runner details) → the organizer's own pages → ของที่ระลึก →
+ *   ที่อยู่ (kit delivery) → สรุป → ชำระเงิน
+ *
+ * The organizer may rename the details step, add / rename / reorder / hide / remove their own pages
+ * (which follow the details step), and put questions in the details step or their pages. The system
+ * steps after them keep their place and name; souvenirs show only while something is for sale.
+ * (27–30 Nov 2026 every step could move or go; flows saved then are brought back to this order by
+ * `skeletonFlow`, questions kept.)
  *
  * Shared by the editor, the runner's form and the server, like registrationForm.ts.
- * Events saved before this change have no `formFlow`: their order is built from
- * `formCustomSteps`, the same order the runner's form uses today.
  */
 
 export const FLOW_LIMITS = {
-  /** every step, payment not counted (user decision 27 Nov 2026) */
+  /** every step, payment not counted (user decision 27 Nov 2026); hidden pages count here */
   steps: 10,
+  /** the organizer's own pages runners see (hidden ones not counted), the one limit for pages
+   *  since 30 Nov 2026 (user decision: 2) */
+  ownPages: FORM_LIMITS.steps,
   /** people one registration order may hold: the organizer picks 1–20, 10 when not set (28 Nov 2026) */
   entriesDefault: 10,
   entriesMax: 20,
@@ -60,24 +67,25 @@ export const CORE_BLOCKS: CoreBlockDef[] = [
 const BLOCK_KEYS = new Set<FormCoreBlock>(CORE_BLOCKS.map((b) => b.key));
 export const coreBlockOf = (key: FormCoreBlock) => CORE_BLOCKS.find((b) => b.key === key) as CoreBlockDef;
 
-/** ids of the steps every form started with; the runner details step keeps the id questions used */
+/** ids of the system steps; the details step keeps the id questions always used */
 export const DEFAULT_STEP_IDS = {
-  category: 'start',
+  category: CORE_STEP,
   participant: CORE_STEP,
   souvenir: 'souvenir',
   delivery: 'address',
   review: 'review',
 } as const satisfies Record<FormCoreBlock, string>;
+/** every id a system step has had ('start' held the distance until 30 Nov 2026) */
+const SYSTEM_IDS = new Set<string>(['start', CORE_STEP, 'souvenir', 'address', 'review']);
 
-const DEFAULT_TITLES: Record<FormCoreBlock, string> = {
-  category: 'เริ่ม',
-  participant: 'ข้อมูล',
+const DEFAULT_TITLES: Record<Exclude<FormCoreBlock, 'category'>, string> = {
+  participant: 'ข้อมูลผู้สมัคร',
   souvenir: 'ของที่ระลึก',
   delivery: 'ที่อยู่',
   review: 'สรุป',
 };
 
-const systemStep = (block: FormCoreBlock): FormStepDef => ({
+const systemStep = (block: Exclude<FormCoreBlock, 'category' | 'participant'>): FormStepDef => ({
   id: DEFAULT_STEP_IDS[block],
   title: DEFAULT_TITLES[block],
   blocks: [block],
@@ -91,16 +99,114 @@ const ownStep = (s: OrganizerFormStep): FormStepDef => ({
   ...(s.hidden ? { hidden: true } : {}),
 });
 
-/** the default order: start, details (with the shirt), the organizer's steps, souvenirs, address, summary */
-export function defaultFlow(customSteps: OrganizerFormStep[] = []): FormStepDef[] {
+/** a step the organizer shapes: the details step, or one of their own pages */
+export const isEditableStep = (s: FormStepDef | undefined) => !!s && (s.id === CORE_STEP || !s.blocks?.length);
+/** a step that belongs to the system and keeps its place (souvenirs, address, summary) */
+export const isSystemStep = (s: FormStepDef | undefined) => !!s && !isEditableStep(s);
+/** one of the organizer's own pages (no system part) */
+export const isOwnPage = (s: FormStepDef | undefined) => !!s && !s.blocks?.length && !SYSTEM_IDS.has(s.id);
+/** the organizer's pages runners see (not hidden) */
+export const shownOwnPages = (flow: FormStepDef[]) => flow.filter((s) => isOwnPage(s) && !s.hidden);
+
+/**
+ * Too many pages for runners (30 Nov 2026): kept apart from `flowProblem`, which only checks the
+ * order (a live form with more pages from before keeps working; it cannot be saved until a page
+ * is hidden or removed).
+ */
+export function ownPagesProblem(flow: FormStepDef[]): string | null {
+  return shownOwnPages(flow).length > FLOW_LIMITS.ownPages
+    ? `หน้าของผู้จัดที่แสดงกับนักวิ่งมีได้ไม่เกิน ${FLOW_LIMITS.ownPages} หน้า ซ่อนหรือลบหน้าที่ไม่จำเป็นก่อน`
+    : null;
+}
+
+/**
+ * The organizer's pages turned into sections of the details step (30 Nov 2026, user decision "ก":
+ * no more pages; "ข้อมูลเพิ่มเติม" with headings instead). Each page with questions becomes a
+ * heading (its title), a note (its description) and its questions, after the details step's own
+ * questions; a page for some distances gives them to its heading and to the questions that had
+ * none; a hidden page's questions are retired (hidden), as they were not asked. Nothing is lost:
+ * the questions keep their ids, so answers given stay theirs.
+ */
+export function pagesToSections<T extends { fields: CustomRegistrationField[]; flow: FormStepDef[] }>(form: T): T {
+  const pages = form.flow.filter(isOwnPage);
+  if (!pages.length) return form;
+  const pageOf = (f: CustomRegistrationField) => pages.find((p) => p.id === flowStepOf(f, form.flow));
+  const taken = new Set(form.fields.map((f) => f.id));
+  const newId = (want: string) => {
+    let id = want.slice(0, 56);
+    for (let n = 2; taken.has(id); n++) id = `${want.slice(0, 52)}-${n}`;
+    taken.add(id);
+    return id;
+  };
+  const moved: CustomRegistrationField[] = [];
+  for (const p of pages) {
+    const qs = form.fields.filter((f) => pageOf(f) === p);
+    if (!qs.length) continue;
+    const codes = p.categoryCodes?.length ? [...p.categoryCodes] : undefined;
+    const shared = { stepKey: CORE_STEP, required: false, isSensitive: false, ...(codes ? { categoryCodes: codes } : {}), ...(p.hidden ? { hidden: true } : {}) };
+    moved.push({ id: newId(`sec-${p.id}`), type: 'heading', label: p.title, ...shared });
+    if (p.description) moved.push({ id: newId(`sec-${p.id}-note`), type: 'note', label: p.description, ...shared });
+    for (const f of qs) {
+      moved.push({
+        ...f,
+        stepKey: CORE_STEP,
+        ...(codes && !f.categoryCodes?.length ? { categoryCodes: codes } : {}),
+        ...(p.hidden ? { hidden: true } : {}),
+      });
+    }
+  }
+  return { ...form, fields: [...form.fields.filter((f) => !pageOf(f)), ...moved], flow: form.flow.filter((s) => !isOwnPage(s)) };
+}
+
+/**
+ * The organizer's pages this person is asked, in order: shown, and for their distance
+ * (30 Nov 2026, user decision "ถามรายคน": a group order asks each person in their own card).
+ */
+export const personPages = (flow: FormStepDef[], raceDistance: string | undefined) =>
+  shownOwnPages(flow).filter((s) => !s.categoryCodes?.length || s.categoryCodes.includes(raceDistance ?? ''));
+
+/**
+ * The questions a runner is actually asked: not on a hidden page, nor on a page for another
+ * distance (the browser and the server check the same set, 30 Nov 2026).
+ */
+export function askedFields<F extends CustomRegistrationField>(fields: F[], flow: FormStepDef[] | undefined, raceDistance: string | undefined): F[] {
+  if (!flow?.length) return fields;
+  return fields.filter((f) => {
+    const st = flow.find((s) => s.id === flowStepOf(f, flow));
+    if (!st) return true;
+    if (st.hidden) return false;
+    return !st.categoryCodes?.length || st.categoryCodes.includes(raceDistance ?? '');
+  });
+}
+
+/**
+ * Any saved order in the shape above: the details step first (keeping the name the organizer
+ * gave it), then the organizer's own pages in their order (any system part they held is dropped),
+ * then souvenirs, address and summary. No page of the organizer is removed.
+ */
+export function skeletonFlow(flow: FormStepDef[]): FormStepDef[] {
+  const info = flow.find((s) => s.id === CORE_STEP);
+  const own = flow
+    .filter((s) => s && !SYSTEM_IDS.has(s.id))
+    .map(({ blocks: _parts, ...rest }) => rest as FormStepDef);
   return [
-    systemStep('category'),
-    systemStep('participant'),
-    ...customSteps.map(ownStep),
+    {
+      id: CORE_STEP,
+      title: info?.title?.trim() || DEFAULT_TITLES.participant,
+      ...(info?.description ? { description: info.description } : {}),
+      blocks: ['category', 'participant'],
+      ...(info?.lock ? { lock: info.lock } : {}),
+    },
+    ...own,
     systemStep('souvenir'),
     systemStep('delivery'),
     systemStep('review'),
   ];
+}
+
+/** the default order: details, the organizer's pages, souvenirs, address, summary */
+export function defaultFlow(customSteps: OrganizerFormStep[] = []): FormStepDef[] {
+  return skeletonFlow(customSteps.map(ownStep));
 }
 
 /**
@@ -138,7 +244,7 @@ export function withoutRetiredBlocks(
 /** the event's steps in order (payment not included) */
 export function formFlowOf(ev: Pick<RaceEvent, 'formFlow' | 'formCustomSteps' | 'customFields'>): FormStepDef[] {
   if (Array.isArray(ev.formFlow) && ev.formFlow.length > 0) {
-    const flow = withoutRetiredBlocks(ev.formFlow, ev.customFields ?? []);
+    const flow = skeletonFlow(withoutRetiredBlocks(ev.formFlow, ev.customFields ?? []));
     if (flowProblem(flow) === null) return flow;
   }
   return defaultFlow(ev.formCustomSteps ?? []);
@@ -161,11 +267,12 @@ export function customStepsOf(flow: FormStepDef[]): OrganizerFormStep[] {
 export const stepWithBlock = (flow: FormStepDef[], block: FormCoreBlock) => flow.find((s) => s.blocks?.includes(block));
 
 /**
- * Which step a question lives in. A question whose step was removed, or that never had one,
- * belongs with the runner details (where questions always lived before 24 Nov 2026).
+ * Which step a question lives in: the details step or one of the organizer's pages. A question
+ * whose step is gone, never had one, or sat in a system step (allowed 27–30 Nov 2026) belongs
+ * with the runner details.
  */
 export function flowStepOf(field: Pick<CustomRegistrationField, 'stepKey'>, flow: FormStepDef[]): string {
-  if (field.stepKey && flow.some((s) => s.id === field.stepKey)) return field.stepKey;
+  if (field.stepKey && isEditableStep(flow.find((s) => s.id === field.stepKey))) return field.stepKey;
   return stepWithBlock(flow, 'participant')?.id ?? CORE_STEP;
 }
 
@@ -192,50 +299,34 @@ export function runnerFlow(
 
 /** null when the order is usable, otherwise what is wrong (for the organizer) */
 export function flowProblem(flow: FormStepDef[]): string | null {
-  if (flow.length === 0) return 'ฟอร์มต้องมีอย่างน้อย 1 ขั้น';
   if (flow.length > FLOW_LIMITS.steps) return `ฟอร์มมีได้ไม่เกิน ${FLOW_LIMITS.steps} ขั้น (ไม่นับขั้นชำระเงิน)`;
-  // where each system part sits: step index, then its place in the step
-  const at = new Map<FormCoreBlock, [number, number]>();
-  for (const [i, s] of flow.entries()) {
-    for (const [j, b] of (s.blocks ?? []).entries()) {
-      if (!BLOCK_KEYS.has(b)) return 'ส่วนของระบบในขั้นตอนไม่ถูกต้อง';
-      if (at.has(b)) return `"${coreBlockOf(b).label}" อยู่ได้ที่เดียว`;
-      at.set(b, [i, j]);
-    }
+  const first = flow[0];
+  if (!first || first.id !== CORE_STEP || (first.blocks ?? []).join() !== 'category,participant')
+    return 'ขั้นข้อมูลผู้สมัครเป็นของระบบ ต้องอยู่ขั้นแรก';
+  if (first.hidden || first.categoryCodes?.length) return 'ขั้นข้อมูลผู้สมัครต้องแสดงกับนักวิ่งทุกคน';
+  const tail = flow.slice(-3);
+  const want: [string, FormCoreBlock][] = [
+    ['souvenir', 'souvenir'],
+    ['address', 'delivery'],
+    ['review', 'review'],
+  ];
+  for (const [i, [id, block]] of want.entries()) {
+    const s = tail[i];
+    if (!s || s.id !== id || (s.blocks ?? []).join() !== block || s.hidden || s.categoryCodes?.length)
+      return 'ของที่ระลึก ที่อยู่ สรุป และชำระเงิน เป็นขั้นของระบบ เรียงท้ายฟอร์มเสมอ';
   }
-  for (const def of CORE_BLOCKS) {
-    if (!at.has(def.key)) return `"${def.label}" เป็นส่วนของระบบ ลบไม่ได้ ย้ายไปไว้ในขั้นอื่นแทน`;
-  }
-  for (const def of CORE_BLOCKS) {
-    const [si, bi] = at.get(def.key) as [number, number];
-    for (const need of def.after) {
-      const [ni, nj] = at.get(need) as [number, number];
-      if (ni > si || (ni === si && nj > bi)) {
-        return `"${def.label}" ใช้ระยะที่เลือก ต้องอยู่หลัง "${coreBlockOf(need).label}"`;
-      }
-    }
-  }
-  for (const s of flow) {
-    if (!s.blocks?.length) continue;
-    // every runner must pass the system parts
-    if (s.hidden) return `ขั้น "${s.title}" มีส่วนของระบบ ซ่อนไม่ได้`;
-    if (s.categoryCodes?.length) return `ขั้น "${s.title}" มีส่วนของระบบ ต้องแสดงกับทุกระยะ`;
+  for (const s of flow.slice(1, -3)) {
+    if (s.blocks?.length || SYSTEM_IDS.has(s.id)) return 'หน้าของผู้จัดอยู่ระหว่างขั้นข้อมูลผู้สมัครกับขั้นของที่ระลึก';
   }
   return null;
 }
 
-/**
- * Notes that do not stop publishing: a summary placed before a priced part shows the runner a
- * total that is not final yet.
- */
-export function flowWarnings(flow: FormStepDef[]): string[] {
-  const idx = (b: FormCoreBlock) => flow.findIndex((s) => s.blocks?.includes(b));
-  const review = idx('review');
-  const out: string[] = [];
-  for (const b of ['souvenir', 'delivery'] as FormCoreBlock[]) {
-    if (idx(b) > review) out.push(`"${coreBlockOf(b).label}" อยู่หลังสรุป ยอดที่นักวิ่งเห็นในสรุปจะยังไม่รวมส่วนนี้`);
-  }
-  return out;
+/** is a part in the form and shown (a part in a hidden step counts as taken out) */
+export const blockShown = (flow: FormStepDef[], block: FormCoreBlock) => flow.some((s) => !s.hidden && s.blocks?.includes(block));
+
+/** Notes that do not stop publishing (none since the system steps keep their place, 30 Nov 2026) */
+export function flowWarnings(_flow: FormStepDef[]): string[] {
+  return [];
 }
 
 const ID_RE = /^[A-Za-z0-9_-]{1,60}$/;
@@ -252,13 +343,15 @@ const text = (v: unknown, max: number) =>
 
 /**
  * The step order the organizer wants to save, checked against what is live: shape and limits,
- * system parts each placed once and after what they depend on, and steps holding answered
- * questions kept (they may be hidden instead).
+ * the system steps put in their place, and pages holding answered questions kept (they may be
+ * hidden instead).
  */
 export function normalizeFormFlow(
   raw: unknown,
   prev: { flow: FormStepDef[]; fields: CustomRegistrationField[] },
-  answered: AnsweredIndex
+  answered: AnsweredIndex,
+  /** the questions the saved form keeps: a page may go when its answered questions moved elsewhere */
+  keptFieldIds?: Set<string>
 ): { ok: true; value: FormStepDef[] } | { ok: false; error: string } {
   if (!Array.isArray(raw)) return { ok: false, error: 'ข้อมูลขั้นตอนไม่ถูกต้อง' };
   // a draft made before 28 Nov 2026 may still carry the old shirt part
@@ -288,13 +381,15 @@ export function normalizeFormFlow(
       ...(lock ? { lock } : {}),
     });
   }
-  const problem = flowProblem(flow);
+  // the system steps keep their place and name whatever the draft says (30 Nov 2026)
+  const fixed = skeletonFlow(flow);
+  const problem = flowProblem(fixed) ?? ownPagesProblem(fixed);
   if (problem) return { ok: false, error: problem };
-  // a step holding questions runners answered stays (it may be hidden)
+  // a page holding questions runners answered stays (it may be hidden)
   for (const s of prev.flow) {
-    if (flow.some((x) => x.id === s.id)) continue;
-    const holds = prev.fields.some((f) => flowStepOf(f, prev.flow) === s.id && answered.fieldIds.has(f.id));
+    if (SYSTEM_IDS.has(s.id) || fixed.some((x) => x.id === s.id)) continue;
+    const holds = prev.fields.some((f) => flowStepOf(f, prev.flow) === s.id && answered.fieldIds.has(f.id) && !keptFieldIds?.has(f.id));
     if (holds) return { ok: false, error: `ขั้น "${s.title}" มีคำถามที่คนตอบแล้ว ลบไม่ได้ ใช้ "ซ่อน" แทน` };
   }
-  return { ok: true, value: flow };
+  return { ok: true, value: fixed };
 }

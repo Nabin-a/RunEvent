@@ -879,3 +879,564 @@
 }
 .orgnav-rail.is-mini .orgnav-item > i { margin-top: 0; }
 .orgnav-rail.is-mini .orgnav-group + .orgnav-group { border-top: 1px solid var(--shell-border); padding-top: 0.3rem; margin-top: 0.3rem; }
+
+/* The event's left bar as the editor's layers (30 Nov 2026, user request): page blocks and
+   numbered form steps; a click opens the editor on that layer */
+.orgnav-item.is-layer {
+  align-items: center;
+  min-height: 36px;
+}
+
+.orgnav-item.is-layer > i {
+  margin-top: 0;
+}
+
+.orgnav-layer-num {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 1.3rem;
+  height: 1.3rem;
+  border-radius: 50%;
+  background: var(--shell-navy-elevated);
+  border: 1px solid var(--shell-border);
+  color: var(--shell-text);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.orgnav-item.is-hidden-layer .orgnav-item-label {
+  color: var(--shell-text-muted);
+}
+
+.orgnav-layer-hidden {
+  margin-left: auto;
+  color: var(--shell-text-muted);
+}
+
+.orgnav-sheet .orgnav-layer-num {
+  background: var(--bg-subtle);
+  border-color: var(--line-medium);
+  color: var(--ink-primary);
+}
+
+/* The editor's live layer menu in the left bar (drag to reorder, add block / step), 30 Nov 2026.
+   Same look as the bar's own menu (user: "หน้าตาไม่เหมือนกัน" — it must match the first layer bar):
+   dark ground, group headings like .orgnav-group-toggle, rows like .orgnav-item, mint for the
+   selected row, numbered steps like .orgnav-layer-num. Only the drag grip, the move buttons and the
+   add buttons are extra. */
+.orgnav-layer-slot {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.orgnav-layer-slot .st-tree {
+  position: static;
+  max-height: none;
+  height: auto;
+  overflow: visible;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--shell-text);
+}
+
+.orgnav-layer-slot .st-group + .st-group {
+  margin-top: 0.15rem;
+}
+
+/* group heading = .orgnav-group-toggle */
+.orgnav-layer-slot .st-group-head {
+  gap: 0.45rem;
+  min-height: 36px;
+  margin-top: 0.25rem;
+  padding: 0.35rem 0.55rem;
+  border-radius: var(--radius-sm);
+  color: var(--shell-text-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.orgnav-layer-slot .st-group-head:hover {
+  background: var(--shell-navy-elevated);
+  color: var(--shell-text);
+}
+
+.orgnav-layer-slot .st-group-head small {
+  display: none;
+}
+
+.orgnav-layer-slot .st-group-ico,
+.orgnav-layer-slot .st-group-head.is-current .st-group-ico {
+  width: auto;
+  height: auto;
+  background: none;
+  color: inherit;
+}
+
+.orgnav-layer-slot .st-chev {
+  color: inherit;
+}
+
+.orgnav-layer-slot .st-group-body {
+  margin: 0;
+  padding: 0.1rem 0 0.2rem;
+  border: 0;
+}
+
+/* rows = .orgnav-item */
+.orgnav-layer-slot .st-row {
+  gap: 0.15rem;
+  min-height: 36px;
+  padding: 0 0.15rem 0 0;
+  border-radius: var(--radius-sm);
+  color: var(--shell-text);
+}
+
+.orgnav-layer-slot .st-row:hover {
+  background: var(--shell-navy-elevated);
+}
+
+.orgnav-layer-slot .st-row-main {
+  gap: 0.6rem;
+  padding: 0.3rem 0.2rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.orgnav-layer-slot .st-ico {
+  color: var(--shell-text-muted);
+}
+
+.orgnav-layer-slot .st-row.is-selected {
+  background: var(--mint);
+  color: var(--brand-hover);
+  font-weight: 700;
+}
+
+.orgnav-layer-slot .st-row.is-selected .st-ico,
+.orgnav-layer-slot .st-row.is-selected .st-flag,
+.orgnav-layer-slot .st-row.is-selected .st-caret,
+.orgnav-layer-slot .st-row.is-selected .st-grip,
+.orgnav-layer-slot .st-row.is-selected .st-move .pe-icon-btn {
+  color: var(--brand-hover);
+}
+
+.orgnav-layer-slot .st-row.is-hidden .st-name {
+  color: var(--shell-text-muted);
+}
+
+/* numbered steps = .orgnav-layer-num */
+.orgnav-layer-slot .st-num {
+  width: 1.3rem;
+  height: 1.3rem;
+  border: 1px solid var(--shell-border);
+  background: var(--shell-navy-elevated);
+  color: var(--shell-text);
+  font-size: 0.75rem;
+}
+
+.orgnav-layer-slot .st-row.is-selected .st-num {
+  background: var(--brand-hover);
+  border-color: var(--brand-hover);
+  color: var(--mint);
+}
+
+/* the grip shows on hover / focus, like a menu row that can be picked up */
+.orgnav-layer-slot .st-grip {
+  width: 18px;
+  color: var(--shell-text-muted);
+  opacity: 0;
+}
+
+.orgnav-layer-slot .st-row:hover .st-grip,
+.orgnav-layer-slot .st-row:focus-within .st-grip,
+.orgnav-layer-slot .st-row.is-selected .st-grip {
+  opacity: 1;
+}
+
+.orgnav-layer-slot .st-flag,
+.orgnav-layer-slot .st-caret {
+  color: var(--shell-text-muted);
+}
+
+.orgnav-layer-slot .st-move .pe-icon-btn {
+  border-color: transparent;
+  background: transparent;
+  color: var(--shell-text-muted);
+}
+
+.orgnav-layer-slot .st-move .pe-icon-btn:hover:not(:disabled) {
+  background: var(--shell-navy);
+  color: var(--shell-text);
+}
+
+.orgnav-layer-slot .st-sub {
+  margin-left: 2.4rem;
+}
+
+.orgnav-layer-slot .st-sub li,
+.orgnav-layer-slot .st-sub li button {
+  color: var(--shell-text-muted);
+}
+
+.orgnav-layer-slot .st-sub li.is-selected,
+.orgnav-layer-slot .st-sub li.is-selected button {
+  color: var(--mint);
+}
+
+/* add block / add step */
+.orgnav-layer-slot .st-add {
+  min-height: 36px;
+  border: 1px dashed var(--shell-border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--shell-text);
+  font-size: 0.8125rem;
+}
+
+.orgnav-layer-slot .st-add:hover:not(:disabled) {
+  border-color: var(--mint);
+  background: var(--shell-navy-elevated);
+}
+
+.orgnav-layer-slot .st-group-head:focus-visible,
+.orgnav-layer-slot .st-row-main:focus-visible,
+.orgnav-layer-slot .st-grip:focus-visible,
+.orgnav-layer-slot .st-add:focus-visible,
+.orgnav-layer-slot .pe-icon-btn:focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: 2px;
+}
+
+/* Same look as the first layer bar (30 Nov 2026, user: "ให้ใช้แบบนี้แต่สามารถแต่งได้"): rows sit
+   exactly like .orgnav-item (icon, then name); the drag handle floats in the bar's left margin and
+   shows on hover / keyboard focus; no move arrows, carets or flags on the rows; "เพิ่มบล็อก" /
+   "เพิ่มขั้นตอน" read as two more menu rows. */
+.orgnav-layer-slot .st-row-wrap {
+  position: relative;
+}
+
+.orgnav-layer-slot .st-row {
+  position: relative;
+  min-height: 40px;
+  padding: 0;
+}
+
+.orgnav-layer-slot .st-row-main {
+  gap: 0.6rem;
+  padding: 0.3rem 0.55rem;
+  min-height: 40px;
+}
+
+.orgnav-layer-slot .st-grip {
+  position: absolute;
+  left: -0.6rem;
+  top: 0;
+  bottom: 0;
+  width: 0.6rem;
+  height: auto;
+  border-radius: 3px;
+  font-size: 0.6rem;
+  z-index: 1;
+}
+
+.orgnav-layer-slot .st-grip.is-off {
+  display: none;
+}
+
+.orgnav-layer-slot .st-row.is-selected .st-grip {
+  color: var(--shell-text-muted);
+}
+
+.orgnav-layer-slot .st-grip:focus-visible {
+  opacity: 1;
+}
+
+.orgnav-layer-slot .st-move,
+.orgnav-layer-slot .st-caret,
+.orgnav-layer-slot .st-flag,
+.orgnav-layer-slot .st-sub {
+  display: none !important;
+}
+
+.orgnav-layer-slot .st-ico {
+  width: 1rem;
+  text-align: center;
+}
+
+.orgnav-layer-slot .st-name {
+  white-space: normal;
+}
+
+/* while a row is being dragged, it reads as picked up */
+.orgnav-layer-slot .st-row-wrap.is-dragging .st-row {
+  background: var(--shell-navy-elevated);
+  outline: 1px dashed var(--mint);
+}
+
+.orgnav-layer-slot .st-add {
+  justify-content: flex-start;
+  gap: 0.6rem;
+  min-height: 40px;
+  margin-top: 0.1rem;
+  padding: 0.3rem 0.55rem;
+  border: 0;
+  background: transparent;
+  color: var(--shell-text-muted);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.orgnav-layer-slot .st-add:hover:not(:disabled) {
+  border: 0;
+  background: var(--shell-navy-elevated);
+  color: var(--shell-text);
+}
+
+.orgnav-layer-slot .st-add:disabled {
+  opacity: 0.5;
+}
+
+/* the bar folded to icons hides the layer menu (the editor keeps working) */
+.orgnav-rail.is-layers.is-mini .orgnav-layer-slot,
+.orgnav-rail.is-layers.is-mini .orgnav-event-card {
+  display: none;
+}
+
+.orgnav-layer-slot .st-row-main.is-movable:active {
+  cursor: grabbing;
+}
+
+/* ------------------------------------------------------------------ */
+/* One bar on organizer pages (option A approved 30 Nov 2026):          */
+/* logo · organization / event · organization tabs · search · account  */
+/* ------------------------------------------------------------------ */
+.orgbar-slot {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  margin-left: clamp(0.75rem, 2vw, 1.75rem);
+}
+
+.orgbar {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.orgbar-picks {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.orgbar .orgnav-org {
+  min-width: 0;
+}
+
+/* the pickers say what they are by icon and label for screen readers; the bar stays one line */
+.orgbar .orgnav-org-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.orgbar .orgnav-org .kr-select {
+  width: clamp(10rem, 16vw, 15rem);
+}
+
+.orgbar-sep {
+  color: var(--ink-placeholder);
+  font-size: 1.1rem;
+}
+
+.orgbar .orgnav-tabs {
+  gap: 0.25rem;
+  padding: 0;
+  background: none;
+  border: 0;
+}
+
+.orgbar .orgnav-tabs-caption,
+.orgbar .orgnav-tab-count {
+  display: none;
+}
+
+.orgbar .orgnav-tab {
+  padding: 0.45rem 0.7rem;
+  border: 0;
+  border-radius: var(--radius-sm);
+}
+
+.orgbar .orgnav-tab:hover {
+  background: var(--bg-subtle);
+}
+
+.orgbar .orgnav-tab.is-active {
+  background: var(--bg-selected);
+  color: var(--ink-primary);
+  font-weight: 700;
+}
+
+.orgbar .orgnav-search {
+  margin-left: auto;
+  max-width: 20rem;
+}
+
+.orgbar-phone-pick,
+.orgbar-search-btn {
+  display: none;
+}
+
+/* the account button shows the picture only; name and settings are in its menu */
+.global-topbar.is-organizer .btn-account-pill-name {
+  display: none;
+}
+
+.global-topbar.is-organizer .mobile-hamburger-btn {
+  display: none;
+}
+
+/* account menu on organizer pages: role, language / theme, the runner site */
+.profile-menu-role {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0.2rem 0.65rem 0.4rem;
+  padding: 0.3rem 0.6rem;
+  border-radius: var(--radius-pill);
+  background: var(--bg-selected);
+  color: var(--forest-ink);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.profile-menu-setting {
+  justify-content: space-between;
+}
+
+@media (max-width: 64rem) and (min-width: 48.01rem) {
+  /* medium screens: the event picker shrinks first, the search becomes a button */
+  .orgbar .orgnav-org .kr-select {
+    width: clamp(8rem, 14vw, 12rem);
+  }
+}
+
+@media (max-width: 48rem) {
+  .orgbar-slot {
+    margin-left: 0.4rem;
+  }
+
+  .orgbar-picks,
+  .orgbar .orgnav-tabs,
+  .orgbar .orgnav-search {
+    display: none;
+  }
+
+  .orgbar-phone-pick {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    min-width: 0;
+    min-height: 44px;
+    padding: 0 0.5rem;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--ink-primary);
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .orgbar-phone-pick span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .orgbar-search-btn {
+    display: inline-grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    margin-left: auto;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--ink-primary);
+    cursor: pointer;
+  }
+
+  /* the search field opens as a row under the header */
+  .orgbar.is-search-open .orgnav-search {
+    display: flex;
+    position: absolute;
+    top: calc(100% + 0.6rem);
+    left: -3.2rem;
+    right: -3.6rem;
+    max-width: none;
+    margin: 0;
+    z-index: 40;
+    box-shadow: var(--shadow-popover);
+  }
+}
+
+.orgbar .orgnav-tabs {
+  flex: none;
+  overflow: visible;
+}
+
+/* the site header is slate with light text on organizer pages: the bar's own text follows it */
+.orgbar .orgnav-org > i,
+.orgbar .orgnav-org > svg,
+.orgbar .orgnav-org strong {
+  color: var(--shell-text);
+}
+
+.orgbar-sep {
+  color: var(--shell-text-muted);
+}
+
+.orgbar .orgnav-tab {
+  color: var(--shell-text-muted);
+}
+
+.orgbar .orgnav-tab:hover {
+  background: var(--shell-navy-elevated);
+  color: var(--shell-text);
+}
+
+.orgbar .orgnav-tab.is-active {
+  background: var(--mint);
+  color: var(--brand-hover);
+}
+
+.orgbar .orgnav-tab:focus-visible,
+.orgbar-phone-pick:focus-visible,
+.orgbar-search-btn:focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: 2px;
+}
+
+.orgbar-phone-pick,
+.orgbar-search-btn {
+  color: inherit;
+}
+
+@media (max-width: 48rem) {
+  /* phones: the rabbit mark alone, so the event name gets the room */
+  .global-topbar.is-organizer .brand-name {
+    display: none;
+  }
+}

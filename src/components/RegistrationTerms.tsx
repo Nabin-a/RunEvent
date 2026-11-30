@@ -137,12 +137,18 @@ function RulesText({ event, organization }: { event: RaceEvent; organization?: O
       <ul>
         {event.categories.map((c) => (
           <li key={c.id}>
-            {txf('{0}: ปล่อยตัว {1} น. · ต้องเข้าเส้นชัยภายใน {2} ชั่วโมง', tx(c.name), c.startTimeLocal, c.cutoffHours)}
+            {c.cutoffHours > 0
+              ? txf('{0}: ปล่อยตัว {1} น. · ต้องเข้าเส้นชัยภายใน {2} ชั่วโมง', tx(c.name), c.startTimeLocal, c.cutoffHours)
+              : txf('{0}: ปล่อยตัว {1} น.', tx(c.name), c.startTimeLocal)}
           </li>
         ))}
       </ul>
       <h4>{tx('การรับอุปกรณ์')}</h4>
-      <p>{txf('รับ Race Kit ตามช่วงเวลา: {0} แสดง QR Token ของใบสมัครเพื่อรับ', tx(event.kitPickupWindow))}</p>
+      <p>
+        {event.kitPickupWindow
+          ? txf('รับ Race Kit ตามช่วงเวลา: {0} แสดง QR Token ของใบสมัครเพื่อรับ', tx(event.kitPickupWindow))
+          : tx('ผู้จัดจะแจ้งวันและเวลารับ Race Kit แสดง QR Token ของใบสมัครเพื่อรับ')}
+      </p>
       <h4>{tx('ความปลอดภัย')}</h4>
       <ul>
         <li>{tx('ผู้สมัครรับรองว่ามีสุขภาพพร้อมสำหรับระยะที่สมัคร และให้ข้อมูลผู้ติดต่อฉุกเฉินที่ติดต่อได้จริง')}</li>
@@ -170,7 +176,6 @@ function PaymentText({ event }: { event: RaceEvent }) {
       <h4>{tx('การชำระเงิน')}</h4>
       <ul>
         <li>{tx('สิทธิ์สมัครยืนยันเมื่อผู้ให้บริการรับชำระยืนยันยอดแล้ว ไม่ใช้หน้ายืนยันของเบราว์เซอร์เป็นหลักฐาน')}</li>
-        <li>{tx('ระบบนี้ยังไม่มีการตัดเงินจริง')}</li>
       </ul>
       <h4>{tx('การคืนเงิน')}</h4>
       <ul>

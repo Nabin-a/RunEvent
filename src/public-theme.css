@@ -3742,3 +3742,60 @@ body:has(.auth-page-shell.is-scene) .minimal-footer {
     height: 2rem;
   }
 }
+
+/* The organizer's registration-form editor uses this real sign-up page as its canvas
+   (30 Nov 2026): marked parts outline on hover and when picked, like the event page editor;
+   marked text shows it can be edited in place (double-click) */
+.form-edit-mode [data-form-key] {
+  border-radius: 10px;
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  cursor: pointer;
+  transition: outline-color 0.12s ease;
+}
+
+/* only the innermost block under the pointer is outlined (a field inside the runner card does not
+   outline the card too); solid, not dashed, and close to the block (30 Nov 2026, user request
+   "แก้ไข highlight ของ block") */
+.form-edit-mode [data-form-key]:hover:not(:has([data-form-key]:hover)) {
+  outline-color: var(--kr-mint-hover);
+}
+
+.form-edit-mode [data-form-key].is-form-picked,
+.form-edit-mode [data-form-key].is-form-picked:hover {
+  outline: 2px solid var(--kr-slate);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .form-edit-mode [data-form-key] {
+    transition: none;
+  }
+}
+
+.form-edit-mode [data-form-edit]:hover {
+  background: color-mix(in srgb, var(--kr-mint) 30%, transparent);
+  border-radius: 4px;
+  cursor: text;
+}
+
+/* empty text (a question just added): a faint word where it will go */
+.form-edit-mode [data-form-edit]:empty::before {
+  content: attr(data-edit-empty);
+  opacity: 0.5;
+}
+
+/* the editor's canvas: a question or a choice being dragged follows the pointer; the part it would
+   land before / after shows a bar on that side (30 Nov 2026) */
+.form-edit-mode [data-form-drag] { touch-action: none; }
+.form-edit-mode .is-form-dragging { position: relative; z-index: 20; opacity: 0.85; pointer-events: none; box-shadow: 0 10px 24px rgb(0 0 0 / 0.16); background: var(--kr-surface, #fff); border-radius: 10px; }
+.form-edit-mode.is-form-drag-on, .form-edit-mode.is-form-drag-on * { cursor: grabbing !important; user-select: none; }
+.form-edit-mode .form-drop-before { box-shadow: 0 -3px 0 0 var(--kr-slate); }
+.form-edit-mode .form-drop-after { box-shadow: 0 3px 0 0 var(--kr-slate); }
+
+/* the page editor's preview: a block or piece being dragged follows the pointer; the part it would
+   land before / after shows a bar on that side (30 Nov 2026) */
+[data-page-key], [data-page-item] { touch-action: pan-y; }
+.is-page-dragging { position: relative; z-index: 30; opacity: 0.85; pointer-events: none; box-shadow: 0 12px 28px rgb(0 0 0 / 0.18); border-radius: 12px; }
+.is-page-drag-on, .is-page-drag-on * { cursor: grabbing !important; user-select: none; }
+.page-drop-before { box-shadow: 0 -3px 0 0 var(--kr-slate); }
+.page-drop-after { box-shadow: 0 3px 0 0 var(--kr-slate); }

@@ -610,7 +610,7 @@ export const EventHomeView: React.FC<Props> = ({
         <div>
           <h1>{tx('หน้าหลักของงาน')}</h1>
           <p className="eh-sub">
-            <FaIcon name="calendar" /> {fmtDate(stage.raceMs, true)} · {tx(event.venue)} {tx(event.province)}
+            <FaIcon name="calendar" /> {fmtDate(stage.raceMs, true)} · {event.venue ? `${tx(event.venue)} ` : ''}{tx(event.province)}
             {stage.daysToRace > 0 && ` · ${txf('อีก {0} วันถึงวันงาน', stage.daysToRace)}`}
           </p>
         </div>

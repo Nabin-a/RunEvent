@@ -1,4 +1,4 @@
-import type { ConditionalRule, CustomFieldType, CustomRegistrationField, OrganizerFormStep } from '../types';
+import type { ConditionalRule, CustomFieldType, CustomRegistrationField, OrganizerFormStep, ProfileBlockKey, RunnerProfileData, StandardFieldKey, StandardFieldMode, StandardFields, StandardOrderKey } from '../types';
 
 /**
  * Registration form built by the organizer (24 Nov 2026, docs/registration-form-editor-plan.md):
@@ -15,7 +15,10 @@ export const CORE_STEP = 'core';
 
 export const FORM_LIMITS = {
   fields: 40,
-  steps: 3,
+  /** the organizer's own pages: none since 30 Nov 2026 (user decision "ก": questions go in the
+   *  details step, grouped by headings). Pages saved before become headed sections
+   *  (`pagesToSections` in formFlow.ts). FLOW_LIMITS.ownPages. */
+  steps: 0,
   label: 200,
   description: 500,
   placeholder: 120,
@@ -43,6 +46,143 @@ export const QUESTION_KINDS: { type: CustomFieldType; label: string; icon: strin
   { type: 'heading', label: 'หัวข้อย่อย', icon: 'heading', group: 'content' },
   { type: 'note', label: 'ข้อความอธิบาย', icon: 'paragraph', group: 'content' },
 ];
+
+/**
+ * The standard set (30 Nov 2026, user decision "ทำแบบ B"): what every sign-up form asks, filled in
+ * from the runner's profile. These live in the runner card itself; the editor lists them as the
+ * blocks of the standard set (not removable yet).
+ */
+export const STANDARD_PROFILE_SET: { label: string; icon: string }[] = [
+  { label: 'ระยะ', icon: 'route' },
+  { label: 'ชื่อ-นามสกุล (ไทย/อังกฤษ)', icon: 'id-card' },
+  { label: 'ชื่อเล่น', icon: 'comment' },
+  { label: 'วันเกิด', icon: 'cake-candles' },
+  { label: 'เพศ', icon: 'venus-mars' },
+  { label: 'เบอร์โทร', icon: 'phone' },
+  { label: 'เอกสารยืนยันตัวตน', icon: 'address-card' },
+  { label: 'ผู้ติดต่อฉุกเฉิน', icon: 'kit-medical' },
+  { label: 'เสื้อตามสิทธิ์', icon: 'shirt' },
+];
+
+/**
+ * The standard set's fields the organizer may switch (30 Nov 2026, user decision "ทำแบบ B" +
+ * "ทำต่อ"). The rest of the set is always asked and required: distance, the English name,
+ * the emergency contact and the shirt (LOCKED_STANDARD). The date of birth cannot be hidden or
+ * made optional while a distance has an age rule; the phone cannot be hidden (a friend's own
+ * phone is always asked).
+ */
+export const STANDARD_FIELDS: { key: StandardFieldKey; label: string; icon: string; modes: StandardFieldMode[] }[] = [
+  { key: 'nameTh', label: 'ชื่อ-นามสกุล (ไทย)', icon: 'signature', modes: ['off', 'optional', 'required'] },
+  { key: 'nickname', label: 'ชื่อเล่น', icon: 'comment', modes: ['off', 'optional', 'required'] },
+  { key: 'dob', label: 'วันเกิด', icon: 'cake-candles', modes: ['off', 'optional', 'required'] },
+  { key: 'gender', label: 'เพศ', icon: 'venus-mars', modes: ['off', 'optional', 'required'] },
+  { key: 'phone', label: 'เบอร์โทร', icon: 'phone', modes: ['optional', 'required'] },
+  { key: 'idDoc', label: 'เอกสารยืนยันตัวตน', icon: 'address-card', modes: ['off', 'optional', 'required'] },
+];
+export const LOCKED_STANDARD: { label: string; icon: string }[] = [
+  { label: 'ระยะ', icon: 'route' },
+  { label: 'ชื่อ-นามสกุล (อังกฤษ)', icon: 'id-card' },
+  { label: 'ผู้ติดต่อฉุกเฉิน', icon: 'kit-medical' },
+  { label: 'เสื้อตามสิทธิ์', icon: 'shirt' },
+];
+
+/**
+ * The person card's places the organizer may move (30 Nov 2026, "เรียงลำดับช่องในชุดมาตรฐาน"), in the
+ * default order. The distance stays first and the shirt keeps its own step. `kind` groups the card
+ * under its headings: names, personal details, emergency contact.
+ */
+export const STANDARD_ORDER: { key: StandardOrderKey; label: string; icon: string; kind: 'names' | 'personal' | 'emergency' }[] = [
+  { key: 'nameEn', label: 'ชื่อ-นามสกุล (อังกฤษ)', icon: 'id-card', kind: 'names' },
+  { key: 'nameTh', label: 'ชื่อ-นามสกุล (ไทย)', icon: 'signature', kind: 'names' },
+  { key: 'nickname', label: 'ชื่อเล่น', icon: 'comment', kind: 'names' },
+  { key: 'dob', label: 'วันเกิด', icon: 'cake-candles', kind: 'personal' },
+  { key: 'gender', label: 'เพศ', icon: 'venus-mars', kind: 'personal' },
+  { key: 'phone', label: 'เบอร์โทร', icon: 'phone', kind: 'personal' },
+  { key: 'idDoc', label: 'เอกสารยืนยันตัวตน', icon: 'address-card', kind: 'personal' },
+  { key: 'emergency', label: 'ผู้ติดต่อฉุกเฉิน', icon: 'kit-medical', kind: 'emergency' },
+];
+
+/** the card's order: the saved one with unknown places dropped and missing ones added in default order */
+export function standardOrderOf(std: StandardFields | undefined): StandardOrderKey[] {
+  const known = STANDARD_ORDER.map((o) => o.key);
+  const raw: unknown = std?.order;
+  const saved = (Array.isArray(raw) ? (raw as StandardOrderKey[]) : []).filter((k, i, a) => known.includes(k) && a.indexOf(k) === i);
+  return [...saved, ...known.filter((k) => !saved.includes(k))];
+}
+
+/** how a standard field is asked; `ageRule`: some distance needs the date of birth */
+export function standardModeOf(std: StandardFields | undefined, key: StandardFieldKey, opts: { ageRule?: boolean } = {}): StandardFieldMode {
+  if (key === 'dob' && opts.ageRule) return 'required';
+  const def = STANDARD_FIELDS.find((f) => f.key === key);
+  const v = std?.[key];
+  return v && def?.modes.includes(v) ? v : 'optional';
+}
+
+/** the switches as saved: known keys and modes only, "optional" (the default) left out */
+export function normalizeStandard(raw: unknown): StandardFields {
+  const out: StandardFields = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const def of STANDARD_FIELDS) {
+    const v = (raw as Record<string, unknown>)[def.key];
+    if (typeof v === 'string' && v !== 'optional' && def.modes.includes(v as StandardFieldMode)) out[def.key] = v as StandardFieldMode;
+  }
+  // the card's order, kept only when it differs from the default
+  const order = standardOrderOf(raw as StandardFields);
+  if (order.some((k, i) => k !== STANDARD_ORDER[i].key)) out.order = order;
+  return out;
+}
+
+/** the first required standard field a person lacks, or null (the browser and the server) */
+export function standardProblem(
+  std: StandardFields | undefined,
+  p: { nameTh?: string; nickname?: string; dob?: string; gender?: string; phone?: string; idNumber?: string },
+  opts: { ageRule?: boolean } = {}
+): string | null {
+  const need = (k: StandardFieldKey) => standardModeOf(std, k, opts) === 'required';
+  const blank = (v?: string) => !String(v ?? '').trim();
+  if (need('nameTh') && blank(p.nameTh)) return 'กรุณากรอกชื่อ-นามสกุลภาษาไทย';
+  if (need('nickname') && blank(p.nickname)) return 'กรุณากรอกชื่อเล่น';
+  if (need('dob') && blank(p.dob)) return 'กรุณากรอกวันเกิด';
+  if (need('gender') && (blank(p.gender) || p.gender === 'ไม่ระบุ')) return 'กรุณาเลือกเพศ';
+  if (need('phone') && blank(p.phone)) return 'กรุณากรอกเบอร์โทรศัพท์ผู้เข้าแข่งขัน';
+  if (need('idDoc') && blank(p.idNumber)) return 'กรุณากรอกเลขเอกสารยืนยันตัวตน';
+  return null;
+}
+
+/**
+ * Profile blocks the organizer may add: a question that fills itself in from the runner's profile
+ * when they register themself (they can still change it). For a friend it starts empty.
+ */
+export const PROFILE_BLOCKS: {
+  key: ProfileBlockKey;
+  label: string;
+  icon: string;
+  field: Pick<CustomRegistrationField, 'type' | 'label' | 'options'>;
+  valueOf: (p: RunnerProfileData) => string | undefined;
+}[] = [
+  { key: 'nationality', label: 'สัญชาติ', icon: 'earth-asia', field: { type: 'text', label: 'สัญชาติ' }, valueOf: (p) => p.nationality },
+  { key: 'province', label: 'จังหวัดที่อยู่', icon: 'map-location-dot', field: { type: 'text', label: 'จังหวัดที่อยู่' }, valueOf: (p) => p.province },
+  {
+    key: 'homeAddress',
+    label: 'ที่อยู่',
+    icon: 'house',
+    field: { type: 'textarea', label: 'ที่อยู่' },
+    valueOf: (p) =>
+      [p.address, p.subdistrict && `ต.${p.subdistrict}`, p.district && `อ.${p.district}`, p.province && `จ.${p.province}`, p.postalCode]
+        .filter(Boolean)
+        .join(' ') || undefined,
+  },
+  {
+    key: 'runningExperience',
+    label: 'ประสบการณ์วิ่ง',
+    icon: 'person-running',
+    field: { type: 'radio', label: 'ประสบการณ์วิ่ง', options: ['มือใหม่', 'ปานกลาง', 'มีประสบการณ์'] },
+    valueOf: (p) =>
+      p.runningExperience === 'Beginner' ? 'มือใหม่' : p.runningExperience === 'Intermediate' ? 'ปานกลาง' : p.runningExperience === 'Advanced' ? 'มีประสบการณ์' : undefined,
+  },
+  { key: 'runningGoal', label: 'เป้าหมายการวิ่ง', icon: 'bullseye', field: { type: 'text', label: 'เป้าหมายการวิ่ง' }, valueOf: (p) => p.runningGoal },
+];
+export const profileBlockOf = (key: string | undefined) => PROFILE_BLOCKS.find((b) => b.key === key);
 
 /** every type the form may hold (older template fields keep their types) */
 const ALL_TYPES = new Set<CustomFieldType>([
@@ -329,6 +469,9 @@ export function normalizeForm(
       isSensitive: content ? false : f?.isSensitive === true,
       policy: before?.policy ?? 'CUSTOMIZABLE',
     };
+    // a profile block keeps which profile data it fills in from
+    if (!content && profileBlockOf(f?.profileKey as string | undefined)) out.profileKey = f.profileKey as ProfileBlockKey;
+    else delete out.profileKey;
     const description = clean(f?.descriptionTh, FORM_LIMITS.description).trim();
     if (description && !content) out.descriptionTh = description;
     else delete out.descriptionTh;

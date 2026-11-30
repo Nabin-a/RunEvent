@@ -1,0 +1,703 @@
+/* Create event / "ข้อมูลงาน" form (28 Nov 2026, approved mockup output/create-event-mockup) */
+
+.ef-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 17rem;
+  gap: 1rem;
+  align-items: start;
+}
+
+.ef-form {
+  gap: 0;
+}
+
+.ef-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+}
+
+.ef-head h2 {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.ef-sub {
+  margin: 0.15rem 0 0;
+  font-size: 0.8125rem;
+  color: var(--ink-secondary);
+}
+
+.ef-badge {
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--radius-pill);
+  padding: 0.15rem 0.65rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+}
+
+.ef-badge.is-amber {
+  background: var(--amber-soft);
+  color: var(--amber-ink);
+}
+
+.ef-warn {
+  display: flex;
+  gap: 0.55rem;
+  align-items: flex-start;
+  margin: 0.85rem 0 0;
+  padding: 0.65rem 0.8rem;
+  border-radius: var(--radius-md);
+  background: var(--amber-soft);
+  color: var(--amber-ink);
+  font-size: 0.8125rem;
+}
+
+.ef-sec {
+  border-top: 1px solid var(--line-light);
+  margin-top: 1rem;
+  padding-top: 0.9rem;
+}
+
+.ef-sec-title {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 0.65rem;
+  font-size: 0.9375rem;
+}
+
+.ef-sec-title b {
+  display: inline-grid;
+  place-items: center;
+  width: 1.45rem;
+  height: 1.45rem;
+  border-radius: 50%;
+  background: var(--bg-subtle);
+  font-size: 0.75rem;
+  color: var(--ink-secondary);
+}
+
+.ef-sec-sub {
+  margin: -0.35rem 0 0.6rem;
+}
+
+.ef-opt {
+  font-weight: 400;
+  font-size: 0.75rem;
+  color: var(--ink-secondary);
+}
+
+.ef-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem 1rem;
+}
+
+.ef-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.ef-field.is-full {
+  grid-column: 1 / -1;
+}
+
+.ef-field > label,
+.ef-lab,
+.ef-typeahead .form-row > label {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.ef-typeahead .form-row {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.ef-in {
+  height: 2.625rem;
+  width: 100%;
+  min-width: 0;
+  padding: 0 0.7rem;
+  border: 1px solid var(--line-medium);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  font: inherit;
+}
+
+.ef-in::placeholder {
+  color: var(--ink-placeholder);
+}
+
+.ef-in[readonly] {
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+}
+
+.ef-in[aria-invalid='true'],
+.ef-typeahead input[aria-invalid='true'] {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 1px var(--danger);
+}
+
+.ef-in:focus-visible,
+.ef-chip:focus-visible,
+.ef-start button:focus-visible,
+.ef-del:focus-visible,
+.ef-add:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.ef-hint {
+  font-size: 0.75rem;
+  color: var(--ink-secondary);
+}
+
+.ef-msg {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--danger-ink);
+}
+
+.ef-msg::before {
+  content: '!';
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 50%;
+  background: var(--danger);
+  color: var(--on-accent);
+  font-size: 0.75rem;
+}
+
+.ef-lock {
+  font-size: 0.75rem;
+  color: var(--amber-ink);
+}
+
+/* start from */
+.ef-start {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+
+.ef-start button {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  text-align: left;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--line-medium);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.ef-start button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.ef-start button strong {
+  display: block;
+  font-size: 0.9rem;
+}
+
+.ef-start button span span {
+  font-size: 0.75rem;
+  color: var(--ink-secondary);
+}
+
+.ef-dot {
+  flex: none;
+  width: 1.1rem;
+  height: 1.1rem;
+  margin-top: 0.15rem;
+  border-radius: 50%;
+  border: 2px solid var(--line-medium);
+}
+
+.ef-start button[aria-checked='true'] {
+  border-color: var(--brand);
+  background: var(--bg-selected);
+  box-shadow: inset 0 0 0 1px var(--brand);
+}
+
+.ef-start button[aria-checked='true'] .ef-dot {
+  border: 5px solid var(--brand);
+}
+
+.ef-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin-top: 0.7rem;
+  padding: 0.75rem 0.8rem;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+}
+
+.ef-copy-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.9rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.8125rem;
+  color: var(--ink-secondary);
+}
+
+.ef-copy-list li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.ef-copy-list li .fa-icon,
+.ef-copy-list li svg {
+  color: var(--forest);
+}
+
+.ef-copy-list li.is-no .fa-icon,
+.ef-copy-list li.is-no svg {
+  color: var(--ink-secondary);
+}
+
+/* race type chips */
+.ef-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.ef-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 2.25rem;
+  padding: 0.35rem 0.85rem;
+  border: 1px solid var(--line-medium);
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
+  font: inherit;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.ef-chip[aria-checked='true'] {
+  background: var(--bg-selected);
+  border-color: var(--mint-strong);
+  color: var(--ink-primary);
+  font-weight: 600;
+}
+
+.ef-chips:has([aria-invalid='true']) .ef-chip {
+  border-color: var(--danger);
+}
+
+/* distances */
+.ef-dist {
+  border: 1px solid var(--line-light);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.ef-dist-head,
+.ef-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) 6.5rem 8rem 7.5rem 2.4rem;
+  gap: 0.6rem;
+  align-items: center;
+  padding: 0.5rem 0.7rem;
+}
+
+.ef-dist-head {
+  background: var(--bg-subtle);
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.ef-row + .ef-row,
+.ef-dist-head + .ef-row,
+.ef-dist-head + .ef-dist-empty {
+  border-top: 1px solid var(--line-light);
+}
+
+.ef-row .ef-in {
+  height: 2.4rem;
+}
+
+.ef-c-lab {
+  display: none;
+  margin-bottom: 0.15rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.ef-money {
+  position: relative;
+  display: block;
+}
+
+.ef-money::before {
+  content: '฿';
+  position: absolute;
+  left: 0.65rem;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--ink-secondary);
+  font-size: 0.875rem;
+  pointer-events: none;
+}
+
+.ef-money .ef-in {
+  padding-left: 1.6rem;
+}
+
+.ef-del {
+  display: inline-grid;
+  place-items: center;
+  width: 2.4rem;
+  height: 2.4rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--ink-secondary);
+  cursor: pointer;
+}
+
+.ef-del:hover:not(:disabled) {
+  background: var(--danger-soft);
+  color: var(--danger-ink);
+}
+
+.ef-del:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.ef-row-msg,
+.ef-taken {
+  grid-column: 1 / -1;
+  margin-top: -0.2rem;
+}
+
+.ef-taken {
+  font-size: 0.75rem;
+  color: var(--ink-secondary);
+}
+
+.ef-dist-empty {
+  margin: 0;
+  padding: 0.9rem;
+  text-align: center;
+  font-size: 0.875rem;
+  color: var(--ink-secondary);
+}
+
+.ef-add {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  width: 100%;
+  min-height: 2.75rem;
+  border: 0;
+  border-top: 1px dashed var(--line-medium);
+  background: var(--bg-surface);
+  color: var(--brand);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ef-add:hover {
+  background: var(--bg-subtle);
+}
+
+.ef-fee {
+  margin: 0.5rem 0 0;
+  font-size: 0.75rem;
+  color: var(--ink-secondary);
+}
+
+.ef-check {
+  display: flex;
+  gap: 0.55rem;
+  align-items: flex-start;
+  font-size: 0.875rem;
+}
+
+.ef-check input {
+  width: 1.1rem;
+  height: 1.1rem;
+  margin-top: 0.2rem;
+  accent-color: var(--brand);
+}
+
+/* confirm moving a race that has sign-ups */
+.ef-confirm {
+  margin-top: 1rem;
+  padding: 0.85rem 0.9rem;
+  border: 1px solid var(--amber-border);
+  border-radius: var(--radius-md);
+  background: var(--amber-soft);
+}
+
+.ef-confirm h3 {
+  margin: 0 0 0.3rem;
+  font-size: 0.9375rem;
+  color: var(--amber-ink);
+}
+
+.ef-confirm p {
+  margin: 0 0 0.7rem;
+  font-size: 0.8125rem;
+  color: var(--ink-primary);
+}
+
+/* footer */
+.ef-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+  margin-top: 1rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--line-light);
+}
+
+.ef-sum {
+  font-size: 0.8125rem;
+  color: var(--ink-secondary);
+  min-width: 0;
+  flex: 1 1 14rem;
+}
+
+.ef-sum-bad {
+  color: var(--danger-ink);
+  font-weight: 600;
+}
+
+.ef-sum-ok {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--forest-ink);
+  font-weight: 600;
+}
+
+.ef-btns {
+  display: flex;
+  gap: 0.5rem;
+}
+
+/* aside */
+.ef-aside {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  position: sticky;
+  top: 1rem;
+}
+
+.ef-aside h3 {
+  margin: 0;
+  font-size: 0.9375rem;
+}
+
+.ef-next {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: ef;
+}
+
+.ef-next li {
+  display: flex;
+  gap: 0.55rem;
+  font-size: 0.8125rem;
+  color: var(--ink-secondary);
+}
+
+.ef-next li::before {
+  counter-increment: ef;
+  content: counter(ef);
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 1.35rem;
+  height: 1.35rem;
+  border-radius: 50%;
+  background: var(--bg-subtle);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.ef-next li strong {
+  display: block;
+  color: var(--ink-primary);
+  font-size: 0.875rem;
+}
+
+.ef-note {
+  margin: 0;
+  padding: 0.7rem 0.8rem;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  font-size: 0.8125rem;
+  color: var(--ink-secondary);
+}
+
+@media (max-width: 64rem) {
+  .ef-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ef-aside {
+    position: static;
+  }
+}
+
+@media (max-width: 40rem) {
+  .ef-grid,
+  .ef-start {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ef-dist-head {
+    display: none;
+  }
+
+  .ef-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 2.4rem;
+    row-gap: 0.45rem;
+    column-gap: 0.5rem;
+  }
+
+  .ef-c-name {
+    grid-column: 1 / 3;
+  }
+
+  .ef-c-del {
+    grid-column: 3;
+    grid-row: 1;
+    align-self: end;
+  }
+
+  .ef-c-km {
+    grid-column: 1;
+  }
+
+  .ef-c-price {
+    grid-column: 2;
+  }
+
+  .ef-c-quota {
+    grid-column: 1;
+  }
+
+  .ef-c-lab {
+    display: block;
+  }
+
+  .ef-sum-list {
+    display: none;
+  }
+
+  /* above the organizer's bottom menu bar (52px buttons + padding) */
+  .ef-foot {
+    position: sticky;
+    bottom: calc(4.1rem + env(safe-area-inset-bottom));
+    z-index: 2;
+    margin: 1rem -1rem -0.9rem;
+    padding: 0.7rem 1rem 0.9rem;
+    background: var(--bg-surface);
+    box-shadow: 0 -6px 16px -12px rgba(30, 41, 59, 0.4);
+  }
+
+  .ef-btns {
+    width: 100%;
+  }
+
+  .ef-btns .oe-btn {
+    flex: 1;
+    justify-content: center;
+  }
+}
+
+/* "สร้างงานใหม่" as a dialog (30 Nov 2026, user request): the system's runner-modal shell, wider,
+   with the form scrolling inside and the summary + buttons fixed at the bottom */
+.runner-modal-dialog.ef-modal {
+  width: min(56rem, 100%);
+  max-height: min(52rem, calc(100dvh - 2.5rem));
+}
+
+.ef-modal .ef-modal-title {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.ef-modal .ef-modal-body > .ef-sec:first-child {
+  border-top: 0;
+  margin-top: 0;
+  padding-top: 0;
+}
+
+.ef-modal .ef-foot {
+  position: static;
+  flex-shrink: 0;
+  margin: 0;
+  padding: 0.85rem 1.25rem;
+  border-top: 1px solid var(--line-light);
+  background: var(--bg-subtle);
+  box-shadow: none;
+}
+
+@media (max-width: 40rem) {
+  .runner-modal-dialog.ef-modal {
+    max-height: calc(100dvh - 1.2rem);
+  }
+
+  .ef-modal .runner-modal-header,
+  .ef-modal .ef-modal-body {
+    padding-left: 0.9rem;
+    padding-right: 0.9rem;
+  }
+
+  .ef-modal .ef-foot {
+    position: static;
+    margin: 0;
+    padding: 0.7rem 0.9rem calc(0.8rem + env(safe-area-inset-bottom));
+  }
+}
