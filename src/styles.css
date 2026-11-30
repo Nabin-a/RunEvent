@@ -14743,11 +14743,27 @@ body:has(.app-root.is-public) {
 }
 
 @media (max-width: 48rem) {
-  /* bottom sheet: the add-to-cart button stays in reach while the details scroll */
-  .sf-dialog-body > .btn-full {
+  /* bottom sheet (30 Nov 2026, user request "แก้ display mobile screen หน้าต่างสินค้าในร้านค้า"):
+     the add-to-cart button sits in a solid bar pinned to the sheet's foot, so nothing shows around it
+     while the details scroll; the bar keeps clear of the phone's home indicator */
+  .sf-dialog-body {
+    padding-bottom: 0;
+  }
+  .sf-dialog-foot {
     position: sticky;
-    bottom: 0.75rem;
-    box-shadow: var(--shadow-popover);
+    bottom: 0;
+    z-index: 1;
+    margin: 0.25rem -1.25rem 0;
+    padding: 0.75rem 1.25rem calc(0.75rem + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--line-subtle, var(--line-medium));
+    background: var(--bg-surface);
+  }
+  /* the close button stays readable over the picture */
+  .sf-dialog-close {
+    position: sticky;
+    top: 0.75rem;
+    margin: 0.75rem 0.75rem -3rem auto;
+    grid-row: 1;
   }
 }
 

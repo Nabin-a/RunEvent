@@ -774,14 +774,17 @@ function ProductDialog({
             </div>
           </dl>
 
-          <button
-            type="button"
-            className="btn-primary btn-full"
-            disabled={room <= 0}
-            onClick={() => onAdd(size, qty)}
-          >
-            {room <= 0 ? tx('เพิ่มไม่ได้แล้ว') : txf('ใส่ตะกร้า · {0}', formatThb(p.priceSatang * qty, true))}
-          </button>
+          {/* the add-to-cart bar (30 Nov 2026, phones): a solid strip pinned to the sheet's foot */}
+          <div className="sf-dialog-foot">
+            <button
+              type="button"
+              className="btn-primary btn-full"
+              disabled={room <= 0}
+              onClick={() => onAdd(size, qty)}
+            >
+              {room <= 0 ? tx('เพิ่มไม่ได้แล้ว') : txf('ใส่ตะกร้า · {0}', formatThb(p.priceSatang * qty, true))}
+            </button>
+          </div>
         </div>
       </div>
     </div>,

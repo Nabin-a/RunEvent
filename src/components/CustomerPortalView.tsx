@@ -3117,22 +3117,9 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
             <span>{tx("กลับ")}</span>
           </button>
 
-          <div className="cta-inline-row">
-            {!isEditorialView && (
-              <button
-                type="button"
-                className="btn-secondary"
-                onClick={() => {
-                  setShowRegForm(false);
-                  setDetailTab('info_results');
-                }}
-              >
-                <IconArrowLeft size={14} />
-                <span>{tx("กลับไปอ่านรายละเอียดงานวิ่ง")}</span>
-              </button>
-            )}
-
-            {canManageThisEvent && (
+          {/* "กลับไปอ่านรายละเอียดงานวิ่ง" removed (30 Nov 2026, user request "เอาออก") */}
+          {canManageThisEvent && (
+            <div className="cta-inline-row">
               <button
                 type="button"
                 className="btn-secondary"
@@ -3145,8 +3132,8 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
               >
                 {tx("จัดการงานนี้ใน Organizer Dashboard")}
               </button>
-            )}
-          </div>
+            </div>
+          )}
         </div>
 
         {/* 2-COLUMN RACE.THAI.RUN STYLE LAYOUT: MAIN CONTENT LEFT + STICKY SUMMARY RIGHT */}
