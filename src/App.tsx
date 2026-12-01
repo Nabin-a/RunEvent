@@ -3822,7 +3822,9 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
                     <IconSunMoon size={15} />
                   </button>
 
-                  {currentUser ? (
+                  {/* "สมัครสมาชิกใหม่ (Register)" removed from the drawer (1 Dec 2026, user request);
+                      signing up stays on the sign-in page */}
+                  {currentUser && (
                     <button
                       type="button"
                       className="mobile-drawer-logout-btn"
@@ -3830,14 +3832,6 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
                     >
                       <IconLock size={14} />
                       <span>{tx("ออกจากระบบ")}</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="auth-register-cta-link"
-                      onClick={() => navigateLogin('signup')}
-                    >
-                      <span>{tx("สมัครสมาชิกใหม่ (Register)")}</span>
                     </button>
                   )}
                 </div>
