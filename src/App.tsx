@@ -3318,6 +3318,9 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
               </>
             )}
             {!currentUser ? (
+              // on the sign-in page the button would only point at the page itself (1 Dec 2026, user
+              // request "ซ่อนปุ่มเข้าสู่ระบบตอนอยู่หน้า login"); the form's own button is the one to press
+              surface === 'auth' ? null : (
               <button
                 type="button"
                 className="btn-primary"
@@ -3329,6 +3332,7 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
                 <IconLock size={14} />
                 <span>{tx("เข้าสู่ระบบ")}</span>
               </button>
+              )
             ) : (
               <div className="profile-menu-wrap" ref={profileMenuRef}>
                 <button

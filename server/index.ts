@@ -1904,8 +1904,18 @@ function bookOrderInTx(user: UserAccount | null, o: OrderInput): BookFail | Book
 
   // Codes are issued here, inside the locked transaction, so two orders made at the same moment
   // never get the same number. The order code is the first entry's.
+  // The next number follows the highest one issued, not the row count (1 Dec 2026, user report: after
+  // test entries were removed the count fell, the next code was already taken and booking failed
+  // with "UNIQUE constraint failed: registrations.reg_code").
   const regCount = (db.prepare('SELECT COUNT(*) AS cnt FROM registrations').get() as { cnt: number }).cnt;
-  const firstSeq = regCount + 101;
+  const topSeq = (
+    db
+      .prepare(
+        `SELECT MAX(CAST(SUBSTR(reg_code, 10) AS INTEGER)) AS top FROM registrations WHERE reg_code LIKE 'REG-2611-%'`
+      )
+      .get() as { top: number | null }
+  ).top;
+  const firstSeq = Math.max(regCount + 101, (topSeq ?? 0) + 1);
   const orderCode = `ORD-89${firstSeq}`;
   const holdUntil = o.immediate ? null : new Date(Date.now() + 15 * 60 * 1000).toISOString();
   const profile = user?.runnerProfile;
@@ -2080,7 +2090,9 @@ function runBooking(req: Request, res: Response, o: OrderInput, shape: 'single' 
     return okSnapshot(res, user?.id ?? null, { ...extra, ...(out.replayed ? { replayed: true } : {}) });
   } catch (err) {
     if (db.isTransaction) db.exec('ROLLBACK');
-    throw err;
+    // answer in JSON so the page shows a readable message, not a failed parse of an HTML error page
+    console.error(err);
+    return res.status(500).json({ ok: false, error: 'ระบบบันทึกใบสมัครไม่สำเร็จ กรุณาลองอีกครั้ง' });
   }
 }
 
