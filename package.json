@@ -12,7 +12,8 @@
     "build": "tsc -b && vite build",
     "build:admin": "vite build --config vite.admin.config.ts",
     "typecheck": "tsc --noEmit",
-    "preview": "vite preview --port 4173"
+    "preview": "vite preview --port 4173",
+    "test": "node --import tsx --test server/scope.test.ts"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

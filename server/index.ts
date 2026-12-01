@@ -40,6 +40,7 @@ import { answeredIndex, normalizeForm, validateAnswers, standardProblem } from '
 import { askedFields } from '../src/data/formFlow';
 import { formGate } from '../src/data/publishState';
 import { registerPublishingRoutes, runDuePublishes, type PublishingDeps } from './publishing';
+import { scopeSnapshot, withoutSecrets, type Viewer } from './scope';
 import { AVATAR_MAX_DATA_URL_CHARS, MAX_EMERGENCY_CONTACTS } from '../src/data/runnerProfileDefaults';
 import { firstFriendContactProblem, friendContactProblems } from '../src/utils/friendContact';
 import { cloneCustomFieldsSchema, isTotalQuotaEnabled, validateQuotaUpdate } from '../src/utils/eventConfig';
@@ -317,13 +318,29 @@ function requireSandboxTools(_req: Request, res: Response, next: () => void) {
   next();
 }
 
+/**
+ * Every handler answers with the system state as the viewer may see it (1 Dec 2026).
+ * currentUserId is always the account the response is for (after login / logout / switching it is
+ * the new one), so the viewer is taken from it rather than from the request cookie.
+ * Records in `extra` (user, reg, order, invitation …) are the caller's own and pass through,
+ * except a user record, which never carries the password hint.
+ */
 function okSnapshot(res: Response, currentUserId: string | null, extra: Record<string, unknown> = {}) {
+  const viewer: Viewer = {
+    user: currentUserId ? getUserById(currentUserId) : null,
+    adminScope: inAdminScope(),
+    sandbox: SANDBOX_TOOLS,
+  };
+  const safeExtra = { ...extra };
+  if (safeExtra.user && typeof safeExtra.user === 'object') {
+    safeExtra.user = withoutSecrets(safeExtra.user as UserAccount);
+  }
   return res.json({
     ok: true,
     currentUserId,
-    state: readSystemState(),
+    state: scopeSnapshot(readSystemState(), viewer),
     config: { sandboxTools: SANDBOX_TOOLS },
-    ...extra,
+    ...safeExtra,
   });
 }
 
@@ -436,6 +453,46 @@ app.get('/api/bootstrap', (req, res) => {
 
 /* ==================== AUTH & ACCOUNT SECURITY ==================== */
 
+/*
+ * Password guessing limit (1 Dec 2026). Failed password checks are counted per account name and
+ * per client IP over a 15-minute window; past the limit the check is refused before the password is
+ * looked at. Kept in memory: a restart clears it, which is acceptable for a single-instance build.
+ */
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_MAX_FAILS_PER_ACCOUNT = 10;
+const LOGIN_MAX_FAILS_PER_IP = 30;
+const loginFailures = new Map<string, number[]>();
+
+function recentFailures(key: string, now: number): number[] {
+  const list = (loginFailures.get(key) ?? []).filter((t) => now - t < LOGIN_WINDOW_MS);
+  if (list.length) loginFailures.set(key, list);
+  else loginFailures.delete(key);
+  return list;
+}
+
+/** null when the attempt may go ahead, otherwise the message for a 429 */
+function loginBlocked(req: Request, account: string): string | null {
+  const now = Date.now();
+  if (
+    recentFailures(`acct:${account}`, now).length >= LOGIN_MAX_FAILS_PER_ACCOUNT ||
+    recentFailures(`ip:${req.ip}`, now).length >= LOGIN_MAX_FAILS_PER_IP
+  ) {
+    return 'ลองรหัสผ่านผิดหลายครั้งเกินไป กรุณารอ 15 นาทีแล้วลองใหม่';
+  }
+  return null;
+}
+
+function noteLoginFailure(req: Request, account: string): void {
+  const now = Date.now();
+  for (const key of [`acct:${account}`, `ip:${req.ip}`]) {
+    loginFailures.set(key, [...recentFailures(key, now), now]);
+  }
+}
+
+function clearLoginFailures(account: string): void {
+  loginFailures.delete(`acct:${account}`);
+}
+
 app.post('/api/auth/login', (req, res) => {
   const identifier = String(req.body?.email ?? req.body?.username ?? '')
     .trim()
@@ -446,6 +503,8 @@ app.post('/api/auth/login', (req, res) => {
       .status(400)
       .json({ ok: false, error: 'กรุณากรอกชื่อผู้ใช้/อีเมล และรหัสผ่านให้ครบถ้วน' });
   }
+  const blocked = loginBlocked(req, identifier);
+  if (blocked) return res.status(429).json({ ok: false, error: blocked });
   const rows = db
     .prepare(
       'SELECT id, code, contact_email, has_password, password_hash FROM users'
@@ -470,6 +529,7 @@ app.post('/api/auth/login', (req, res) => {
   });
 
   if (!row || !row.has_password || !verifyPassword(password, row.password_hash)) {
+    noteLoginFailure(req, identifier);
     // Record the failed attempt on the matched account so its owner can spot it.
     if (row) {
       const target = getUserById(row.id);
@@ -496,6 +556,7 @@ app.post('/api/auth/login', (req, res) => {
     'success'
   );
   upsertUserRow(user, { preservePasswordHash: true });
+  clearLoginFailures(identifier);
   issueSession(req, res, user.id);
   return okSnapshot(res, user.id, { user });
 });
@@ -503,11 +564,14 @@ app.post('/api/auth/login', (req, res) => {
 app.post('/api/auth/verify-collision-password', (req, res) => {
   const userId = String(req.body?.userId ?? '');
   const password = String(req.body?.password ?? '');
+  const blocked = loginBlocked(req, `id:${userId}`);
+  if (blocked) return res.status(429).json({ ok: false, error: blocked });
   const row = db
     .prepare('SELECT id, has_password, password_hash FROM users WHERE id = ?')
     .get(userId) as { id: string; has_password: number; password_hash: string | null } | undefined;
 
   if (!row || !row.has_password || !verifyPassword(password, row.password_hash)) {
+    noteLoginFailure(req, `id:${userId}`);
     return res.status(401).json({
       ok: false,
       error: 'รหัสผ่านของบัญชีเดิมไม่ถูกต้อง ไม่สามารถผูกบัญชีอัตโนมัติได้',
@@ -1952,6 +2016,15 @@ app.patch('/api/registrations/:id/shirt-size', (req, res) => {
       return res.status(404).json({ ok: false, error: 'ไม่พบใบสมัคร' });
     }
     const reg = JSON.parse(rRow.detail_json) as RegistrationRecord;
+    // only the runner's own account or the event's team may change the size (1 Dec 2026)
+    if (
+      !user ||
+      (reg.runnerUserId !== user.id &&
+        !hasOrgRole(user, reg.organizationId, ['owner', 'event_manager', 'staff'], reg.eventId))
+    ) {
+      db.exec('ROLLBACK');
+      return res.status(404).json({ ok: false, error: 'ไม่พบใบสมัคร' });
+    }
     const evRow = db
       .prepare('SELECT detail_json FROM events WHERE id = ?')
       .get(reg.eventId) as { detail_json: string };
@@ -2131,12 +2204,27 @@ function confirmOrderInTx(
   return { regs: updated, changed: true };
 }
 
+/**
+ * Who may mark an order paid in this sandbox (1 Dec 2026): the runner who booked it, the
+ * organization's owner / finance, or the Platform Owner console. Before this anyone could confirm
+ * any order and get a free entry. An entry booked while signed out has no owner and stays open to
+ * the simulated payment step (a real provider webhook will replace this).
+ */
+function mayConfirmPayment(user: UserAccount | null, regs: RegistrationRecord[]): boolean {
+  return regs.every(
+    (r) =>
+      !r.runnerUserId ||
+      r.runnerUserId === user?.id ||
+      hasOrgRole(user, r.organizationId, ['owner', 'finance'], r.eventId)
+  );
+}
+
 function runConfirm(req: Request, res: Response, find: () => RegistrationRecord[] | null, pick?: string) {
   const { user } = resolveSessionUser(req);
   db.exec('BEGIN IMMEDIATE');
   try {
     const regs = find();
-    if (!regs || regs.length === 0) {
+    if (!regs || regs.length === 0 || !mayConfirmPayment(user, regs)) {
       db.exec('ROLLBACK');
       return res.status(404).json({ ok: false, error: 'ไม่พบใบสมัคร' });
     }

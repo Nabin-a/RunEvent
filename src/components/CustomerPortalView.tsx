@@ -865,14 +865,21 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
     }
   };
 
+  /* seats taken (1 Dec 2026, viewer-scoped snapshot): the server now sends each event's count
+     (`seatsUsed`: paid + unexpired holds, the same count it guards quotas with), because a runner or
+     a visitor no longer receives other people's entries. Until the server side is merged, or for an
+     event without the count, the old count over the entries this page holds still applies. */
+  type SeatsUsed = { total: number; byCategory: Record<string, number> };
+  const seatsUsedOf = (evId: string): SeatsUsed | undefined =>
+    (events.find((e) => e.id === evId) as (RaceEvent & { seatsUsed?: SeatsUsed }) | undefined)?.seatsUsed;
+  const takesSeat = (r: RegistrationRecord) =>
+    r.registrationStatus === 'confirmed' || r.registrationStatus === 'pending_payment';
+
   const getCategoryOpenSeats = (evId: string, cat: RaceCategory) => {
-    const used = registrations.filter(
-      (r) =>
-        r.eventId === evId &&
-        r.categoryId === cat.id &&
-        (r.registrationStatus === 'confirmed' ||
-          r.registrationStatus === 'pending_payment')
-    ).length;
+    const counted = seatsUsedOf(evId);
+    const used = counted
+      ? counted.byCategory[cat.id] ?? 0
+      : registrations.filter((r) => r.eventId === evId && r.categoryId === cat.id && takesSeat(r)).length;
     return Math.max(0, cat.categoryQuota - used);
   };
 
@@ -882,12 +889,8 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
     if (!isTotalQuotaEnabled(ev)) {
       return ev.categories.reduce((sum, cat) => sum + getCategoryOpenSeats(ev.id, cat), 0);
     }
-    const used = registrations.filter(
-      (r) =>
-        r.eventId === ev.id &&
-        (r.registrationStatus === 'confirmed' ||
-          r.registrationStatus === 'pending_payment')
-    ).length;
+    const counted = seatsUsedOf(ev.id);
+    const used = counted ? counted.total : registrations.filter((r) => r.eventId === ev.id && takesSeat(r)).length;
     return Math.max(0, ev.totalEventQuota - used);
   };
 

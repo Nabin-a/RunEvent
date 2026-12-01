@@ -1788,66 +1788,31 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
     void syncApi('POST', '/api/account/revoke-sessions');
   };
 
-  const handleAcceptTeamInvitation = (
+  // The code is checked by the server (1 Dec 2026): visitors and runners no longer receive the
+  // invitation list, so there is nothing to look it up in on this side.
+  const handleAcceptTeamInvitation = async (
     code: string
-  ): { ok: boolean; message: string } => {
+  ): Promise<{ ok: boolean; message: string }> => {
     if (!currentUser) return { ok: false, message: tx("กรุณาเข้าสู่ระบบก่อน") };
-    const inv = sys.invitations.find(
-      (i) => i.inviteCode.toUpperCase() === code.toUpperCase()
-    );
-    if (!inv) {
-      return { ok: false, message: tx("ไม่พบรหัสคำเชิญนี้ในระบบ") };
+    const before = new Set(currentUser.memberships.map((m) => m.organizationId));
+    const res = await syncApi('POST', '/api/invitations/accept', { code });
+    if (!res.ok) {
+      return { ok: false, message: res.error ? tx(res.error) : tx("ไม่พบรหัสคำเชิญนี้ในระบบ") };
     }
-    if (inv.usedByUserId) {
-      return {
-        ok: false,
-        message: tx("รหัสคำเชิญนี้ถูกใช้งานไปแล้ว (คำเชิญทีมจำกัดการใช้เพียงครั้งเดียว)"),
-      };
-    }
-    const alreadyInOrg = currentUser.memberships.some(
-      (m) => m.organizationId === inv.organizationId
-    );
-    if (alreadyInOrg) {
-      return {
-        ok: false,
-        message: tx("บัญชีของคุณเป็นสมาชิกขององค์กรนี้อยู่แล้ว"),
-      };
-    }
-
-    const org = sys.organizations.find((o) => o.id === inv.organizationId);
-    setSys((prev) => ({
-      ...prev,
-      invitations: prev.invitations.map((i) =>
-        i.id === inv.id ? { ...i, usedByUserId: currentUser.code } : i
-      ),
-      users: prev.users.map((u) =>
-        u.id === currentUser.id
-          ? {
-            ...u,
-            memberships: [
-              ...u.memberships,
-              {
-                organizationId: inv.organizationId,
-                role: inv.role,
-                assignedEventIds: inv.assignedEventIds,
-              },
-            ],
-          }
-          : u
-      ),
-    }));
+    const me = res.state?.users.find((u) => u.id === currentUser.id);
+    const joined = me?.memberships.find((m) => !before.has(m.organizationId));
+    const org = res.state?.organizations.find((o) => o.id === joined?.organizationId);
     const roleTh =
-      inv.role === 'owner'
+      joined?.role === 'owner'
         ? 'เจ้าขององค์กร'
-        : inv.role === 'event_manager'
+        : joined?.role === 'event_manager'
           ? 'ผู้จัดการงานวิ่ง'
-          : inv.role === 'finance'
+          : joined?.role === 'finance'
             ? 'ฝ่ายการเงิน'
             : 'เจ้าหน้าที่หน้างาน';
-    void syncApi('POST', '/api/invitations/accept', { code });
     return {
       ok: true,
-      message: txf("เข้าร่วมทีม {0} ในบทบาท {1} สำเร็จ!", org?.nameTh ?? inv.organizationId, roleTh),
+      message: txf("เข้าร่วมทีม {0} ในบทบาท {1} สำเร็จ!", org?.nameTh ?? joined?.organizationId ?? '', roleTh),
     };
   };
 

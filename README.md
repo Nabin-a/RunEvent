@@ -108,6 +108,29 @@ npm run build
 
 พอร์ตใน compose ผูกไว้ที่ `127.0.0.1:3001` จึงเข้าได้เฉพาะ reverse proxy บนเครื่องเดียวกัน ไม่เปิดพอร์ต 3001 ออกอินเทอร์เน็ตตรง
 
+### แยกตัวสาธารณะกับตัว demo ของทีม — 1 ธันวาคม 2026 (ผู้ใช้เลือกทาง "แยก 2 ตัว")
+
+เพื่อเก็บเครื่องมือ sandbox ไว้ให้ทีมใช้ แต่ไม่ให้คนนอกเข้าถึง บน VM จึงรัน 2 container จาก image เดียวกัน:
+
+| | ตัวสาธารณะ (`runevent`) | ตัว demo ของทีม (`runevent-demo`) |
+|---|---|---|
+| sandbox | ปิด (1 ธ.ค. 2026) | เปิด (`ENABLE_SANDBOX_TOOLS=1`) |
+| ฐานข้อมูล | `backend/data/kratai.sqlite` | `backend/data-demo/kratai.sqlite` (คัดลอกจากตัวหลักด้วย `VACUUM INTO` วันที่ 1 ธ.ค. 2026 จากนั้นแยกกัน) |
+| ที่อยู่ | `https://kratai.hybrid.run` ผ่าน Cloudflare Tunnel + basic auth (ไม่เปิดพอร์ตบน host แล้ว) | `http://192.168.22.125:3002` เฉพาะในวงแลน ห้าม forward พอร์ต 3002 จากเราเตอร์ |
+
+- compose บน VM อยู่ที่ `~/Nabin-projects/run-event-project/backend/docker-compose.yml` (แก้ด้วยมือบน VM ไม่ได้มาจาก repo) สำรองก่อนแก้เป็น `docker-compose.yml.bak-20261201`
+- `runevent-demo` ใช้ `image: backend-runevent` ที่ service `runevent` build ไว้ ตอน deploy โค้ดใหม่ให้รัน `docker compose up -d --build` แล้วตรวจว่า `runevent-demo` ถูกสร้างใหม่ด้วย (ดูเวลาใน `docker ps`) ถ้าไม่ ให้สั่ง `docker compose up -d --force-recreate runevent-demo`
+- ขั้น 2 เริ่มแล้ว (1 ธ.ค. 2026): ชื่อโดเมนที่ผู้ใช้เลือกคือ `kratai.hybrid.run` (DNS ของ `hybrid.run` อยู่ที่ SiteGround) เพิ่ม vhost พอร์ต 80 ไว้ใน proxy ของ `seo-ops-web-1` ที่ `~/Nabin-projects/seo-checklist-program/certs/award-designer/kratai-hybrid-run.conf` (ต้องอยู่โฟลเดอร์นี้เพราะ `default.conf` include เฉพาะ `award-designer/*.conf`) ตอบ ACME challenge แบบ stateless ของ acme.sh และ redirect ที่เหลือไป HTTPS — ยังรอ A record `kratai` → `125.25.205.42` และการ forward พอร์ต 80/443 ที่เราเตอร์ ก่อนออก cert
+- **เปลี่ยนทาง (1 ธ.ค. 2026, ผู้ใช้เลือก Cloudflare Tunnel):** ทดสอบ Let's Encrypt staging แล้วพอร์ต 80 จากภายนอกได้ `Connection refused` และมือถือนอกเครือข่ายขึ้น unreachable (เราเตอร์ MikroTik `192.168.22.1` ถือ public IP เองผ่าน PPPoE ยังไม่มี dst-nat ที่ใช้ได้) ผู้ใช้จึงเลือก Cloudflare Tunnel แทนการ forward port เพราะไม่ต้องเปิดพอร์ตขาเข้า ไม่เปิดเว็บอื่นบน VM ออกไปด้วย และใช้ Cloudflare Access จำกัดคนเข้าได้ — ต้องย้าย nameserver ของ `hybrid.run` (registrar GoDaddy, ไม่มี DNSSEC) จาก SiteGround ไป Cloudflare โดยคัดลอก record เดิมให้ครบ; VM ต่อ Cloudflare ขาออกพอร์ต 7844 ได้แล้ว — เมื่อ tunnel ใช้งานได้ ให้ลบ vhost พอร์ต 80 `kratai-hybrid-run.conf` และ A record `kratai` → `125.25.205.42` ที่ทำไว้ตอนลองทาง forward port
+- **เปิดใช้ผ่าน Cloudflare Tunnel แล้ว (1 ธ.ค. 2026):** ผู้ใช้ย้าย nameserver `hybrid.run` ไป Cloudflare (record เดิมของเว็บ/อีเมลบน SiteGround คัดลอกครบและตั้งเป็น DNS only ทั้งหมด) และสร้าง tunnel `kratai-vm` — ผู้ใช้เลือก **basic auth แทน Cloudflare Access** เป็นประตูชั่วคราว จนกว่าแอปจะคัดข้อมูลตามสิทธิ์ผู้ดู เพื่อให้วันหน้าเปิดให้คนทั่วไปใช้ได้โดยไม่ต้องล็อกอิน Cloudflare
+  - เส้นทาง: Cloudflare → `cloudflared` (container `kratai-cloudflared`, token ใน `backend/cloudflared.env` สิทธิ์ 600) → `kratai-gate` (nginx `:8080`, basic auth, `backend/gate/`) → `runevent-fullstack:3001` — route ใน Cloudflare ต้องชี้ `http://kratai-gate:8080` ห้ามชี้ไปที่แอปตรง
+  - รหัส basic auth อยู่ใน `backend/basic-auth.txt` (สิทธิ์ 600, user `kratai`) ดูด้วย `ssh 192.168.22.125 'cat ~/Nabin-projects/run-event-project/backend/basic-auth.txt'` เปลี่ยนรหัสได้ด้วย `openssl passwd -apr1` เขียนทับ `gate/htpasswd` แล้ว `docker restart kratai-gate`
+  - service `cloudflared` อยู่ใน compose profile `tunnel` จึงต้องสั่ง `docker compose --profile tunnel up -d` ตอน deploy มิฉะนั้นท่อจะไม่ถูกสร้างใหม่
+  - ตัวสาธารณะตั้ง `COOKIE_SECURE=1`, `TRUST_PROXY=1` (gate ส่ง IP จริงจาก `Cf-Connecting-IP`) และไม่มี `ports:` แล้ว — `http://192.168.22.125:3001` ใช้ไม่ได้ ทีมใช้ตัว demo `:3002` หรือ URL สาธารณะ
+  - ตรวจจากอินเทอร์เน็ต: ไม่ใส่รหัส/รหัสผิด = 401, รหัสถูก `/` และ `/admin/` = 200, `sandboxTools: false`, `dev-switch` = 404, cookie มี `HttpOnly; SameSite=Lax; Secure`; tunnel เชื่อม 3 connection (sin/bkk)
+  - **ยังต้องทำ:** เปิด Always Use HTTPS ใน Cloudflare (ตอนนี้ `http://kratai.hybrid.run` ตอบ 401 โดยไม่ redirect ทำให้รหัส basic auth อาจถูกส่งแบบไม่เข้ารหัสถ้าพิมพ์ `http://`), ลบ A record `kratai` เก่าใน DNS Zone Editor ของ SiteGround (ไม่มีผลแล้วแต่กันสับสน)
+  - เก็บกวาดแล้ว: vhost พอร์ต 80 ใน proxy ของ seo-ops เปลี่ยนชื่อเป็น `kratai-hybrid-run.conf.disabled-20261201` (ไม่ถูก include แล้ว), ลบสถานะ cert staging ของ acme.sh, compose ก่อนแก้สำรองเป็น `docker-compose.yml.bak-20261201-before-tunnel`
+
 ### ขั้นตอน
 
 1. ติดตั้ง Docker และ Docker Compose บน VM แล้ว clone repository
@@ -145,7 +168,9 @@ npm run build
 
 ### ข้อจำกัดด้านความปลอดภัยที่ยังเหลือ
 
-- **`GET /api/bootstrap` ส่งข้อมูลทั้งระบบให้ทุกคน** รวมถึงผู้ที่ยังไม่ล็อกอิน: อีเมล เบอร์โทร เลขบัตรประชาชน ประวัติการเข้าสู่ระบบ และคำใบ้รหัสผ่านทดสอบของผู้ใช้ทุกคน รวมทั้งใบสมัคร รอบโอน และ Audit Log ทั้งหมด (endpoint อื่นที่คืน snapshot ก็เป็นแบบเดียวกัน) ต้องแก้เป็นการคัดข้อมูลตามสิทธิ์ผู้ดูฝั่งเซิร์ฟเวอร์ก่อนเปิดให้คนนอกเข้า — งานค้างใน TODO ข้อ 1.4
+- ~~`GET /api/bootstrap` ส่งข้อมูลทั้งระบบให้ทุกคน~~ **แก้แล้วบน branch `fix/viewer-scoped-snapshot` (1 ธ.ค. 2026, ยังไม่ commit / ยังไม่ deploy):** ทุก response ที่คืน snapshot ผ่าน `scopeSnapshot()` ใน `server/scope.ts` — ผู้เยี่ยมชมได้เฉพาะงานที่เปิดแล้ว (ไม่มีร่างของผู้จัด) + องค์กรผู้จัดแบบช่องสาธารณะ + ฟอร์ม, นักวิ่งได้เพิ่มเฉพาะบัญชี ใบสมัคร และคำสั่งซื้อของตัวเอง, สมาชิกองค์กรได้ข้อมูลขององค์กรตามบทบาทและงานที่ได้รับมอบหมาย (กฎเดียวกับ `hasOrgRole`), Platform Owner ในศูนย์ควบคุมได้ทั้งหมด; `demoPasswordHint` ไม่ถูกส่งให้ใครเลย; ทุกงานมี `seatsUsed` (ยืนยันแล้ว + รอชำระที่ยังไม่หมดอายุ) ให้หน้าเว็บคำนวณที่นั่งว่างโดยไม่ต้องได้ใบสมัครของคนอื่น; การรับคำเชิญเข้าทีมตรวจรหัสที่เซิร์ฟเวอร์ — เทสต์: `npm test` (11 กรณี: ผู้เยี่ยมชม, นักวิ่ง, owner, staff ที่มีงานมอบหมาย, finance, องค์กรอื่น, Platform Owner บนเว็บสาธารณะ/ในศูนย์ควบคุม, sandbox)
+- **ยังไม่ได้คัดระดับช่องข้อมูลตามบทบาท:** staff ที่เห็นใบสมัครของงานยังได้ทุกช่อง (เบอร์ เลขบัตรแบบปิดบางส่วน ผู้ติดต่อฉุกเฉิน คำตอบฟอร์ม) เหมือน owner — งานถัดไปใน TODO ข้อ 1.4
+- `confirm-payment` และ `PATCH /api/registrations/:id/shirt-size` ตรวจผู้เรียกแล้ว (เจ้าของใบสมัคร หรือทีมขององค์กรตามบทบาท) และล็อกอินผิดเกิน 10 ครั้งต่อบัญชี / 30 ครั้งต่อ IP ใน 15 นาทีจะถูกพักไว้ (เก็บในหน่วยความจำ รีสตาร์ตแล้วล้าง) — ใบสมัครที่จองตอนยังไม่ล็อกอินยังยืนยันการชำระแบบจำลองได้โดยไม่ตรวจเจ้าของ จนกว่าจะมี webhook ของผู้ให้บริการชำระเงินจริง
 - บัญชีทดสอบใช้รหัสผ่าน `demo1234` ที่อยู่ใน repository ควรเปลี่ยนหรือลบบัญชีทดสอบก่อนให้คนอื่นเข้า
 - รหัสยืนยันก่อนเปลี่ยนรหัสผ่านเป็นค่าคงที่ `123456` เพราะยังไม่มีระบบส่งอีเมลจริง
 - ประกาศความเป็นส่วนตัวเป็นฉบับร่าง และชื่อผู้ควบคุมข้อมูลเป็นข้อมูลสมมติ

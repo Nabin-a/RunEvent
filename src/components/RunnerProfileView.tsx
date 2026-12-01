@@ -154,7 +154,7 @@ export interface RunnerProfileViewProps {
   onRevokeOtherSessions: () => void;
   onRevokeSession: (sessionId: string) => Promise<{ ok: boolean; error?: string }>;
   onSetMarketingConsent: (granted: boolean) => Promise<{ ok: boolean; error?: string }>;
-  onAcceptTeamInvitation: (code: string) => { ok: boolean; message: string };
+  onAcceptTeamInvitation: (code: string) => Promise<{ ok: boolean; message: string }>;
   onApplyNewOrganizerOrg: (orgNameTh: string, province: string) => Organization;
   onEnterOrganizerOrg: (orgId: string) => void;
   onManageAccountStatus: (
@@ -2078,8 +2078,8 @@ export const RunnerProfileView: React.FC<RunnerProfileViewProps> = ({
                     <button
                       type="button"
                       className="btn-secondary"
-                      onClick={() => {
-                        const r = onAcceptTeamInvitation(inviteInput.trim());
+                      onClick={async () => {
+                        const r = await onAcceptTeamInvitation(inviteInput.trim());
                         setBanner({
                           tone: r.ok ? 'ok' : 'err',
                           text: r.message,

@@ -978,6 +978,12 @@ export interface RaceEvent {
   status: EventStatus;
   statusNote?: string;
   totalEventQuota: number;
+  /**
+   * Seats taken, filled in by the server on every snapshot (1 Dec 2026): entries that are
+   * confirmed or still holding a seat (pending_payment not yet expired). Visitors no longer
+   * receive other people's registrations, so pages read availability from here.
+   */
+  seatsUsed?: { total: number; byCategory: Record<string, number> };
   /** the most people one registration order may hold (group registration, 28 Nov 2026);
    *  unset = 10, the server never allows more than 20 */
   maxEntriesPerOrder?: number;

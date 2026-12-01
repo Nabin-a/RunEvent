@@ -2754,7 +2754,7 @@ interface AccountSecurityViewProps {
   onRevokeOtherSessions: () => void;
   onAcceptTeamInvitation: (
     inviteCode: string
-  ) => { ok: boolean; message: string };
+  ) => Promise<{ ok: boolean; message: string }>;
   onApplyNewOrganizerOrg: (
     orgNameTh: string,
     province: string
@@ -3319,8 +3319,8 @@ export const AccountSecurityView: React.FC<AccountSecurityViewProps> = ({
               <button
                 type="button"
                 className="btn-secondary"
-                onClick={() => {
-                  const res = onAcceptTeamInvitation(inviteInput.trim());
+                onClick={async () => {
+                  const res = await onAcceptTeamInvitation(inviteInput.trim());
                   setFeedback({
                     tone: res.ok ? 'ok' : 'err',
                     text: res.message,
