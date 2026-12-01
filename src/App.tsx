@@ -1495,7 +1495,7 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
     void syncApi('PATCH', `/api/events/${eventId}`, patch);
   };
 
-  const handleSubmitOrganizerOnboarding = (payload: {
+  const handleSubmitOrganizerOnboarding = async (payload: {
     firstName: string;
     lastName: string;
     email: string;
@@ -1523,120 +1523,20 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
     mainContactEmail: string;
     documents: OrganizerDocumentItem[];
     marketingConsent: boolean;
-  }): { user: UserAccount; organization: Organization } => {
-    const newOrgId = `org-onb-${Date.now()}`;
-    const refNo = `ORG-REF-2026-${8840 + sys.organizations.length + 1}`;
-    const newOrg: Organization = {
-      id: newOrgId,
-      code: `ORG-NEW-${sys.organizations.length + 10}`,
-      nameTh: payload.orgNameTh,
-      nameEn: payload.orgNameEn,
-      province: payload.province,
-      verificationStatus: 'pending_review',
-      workflowStatus: 'SUBMITTED',
-      referenceNumber: refNo,
-      orgType: payload.orgType,
-      businessRegNumber: payload.businessRegNumber,
-      website: payload.website,
-      orgPhone: payload.orgPhone,
-      officeAddress: {
-        address: payload.address,
-        province: payload.province,
-        district: payload.district,
-        subdistrict: payload.subdistrict,
-        postalCode: payload.postalCode,
-        country: 'Thailand',
-      },
-      descriptionTh: payload.descriptionTh,
-      previousEvents: payload.previousEvents,
-      facebookPage: payload.facebookPage,
-      mainContact: {
-        name: payload.mainContactName,
-        position: payload.mainContactPosition,
-        phone: payload.mainContactPhone,
-        email: payload.mainContactEmail,
-      },
-      documents: payload.documents,
-      verificationHistory: [
-        {
-          id: `vh-${Date.now()}`,
-          status: 'SUBMITTED',
-          actorName: `${payload.firstName} ${payload.lastName}`.trim(),
-          note: `ยื่นคำขอขึ้นทะเบียนผู้จัดงาน (${payload.orgType}) พร้อมเอกสาร ${payload.documents.length} รายการ`,
-          timestamp: '2026-11-18 09:32',
-        },
-      ],
-      submittedAt: '2026-11-18 09:32',
-      payoutBankSummary: 'รอ Platform Owner ตรวจสอบเอกสารนิติบุคคลและบัญชีรับเงิน',
-      payoutReady: false,
-      contactEmail: payload.orgEmail,
-    };
-
-    const existingUser =
-      currentUser ??
-      sys.users.find(
-        (u) =>
-          (u.contactEmail ?? '').toLowerCase() === payload.email.toLowerCase()
-      );
-
-    const targetUser: UserAccount = existingUser
-      ? {
-        ...existingUser,
-        memberships: [
-          ...existingUser.memberships,
-          { organizationId: newOrgId, role: 'owner' },
-        ],
-      }
-      : {
-        id: `usr-org-${Date.now()}`,
-        code: `USR-${sys.users.length + 930}`,
-        fullNameTh: `${payload.firstName} ${payload.lastName}`.trim(),
-        fullNameEn: `${payload.firstName} ${payload.lastName}`.trim(),
-        contactEmail: payload.email,
-        emailVerified: true,
-        hasPassword: true,
-        identities: [
-          {
-            id: `id-org-pw-${Date.now()}`,
-            provider: 'password',
-            providerSubject: payload.email.toLowerCase(),
-            providerEmail: payload.email.toLowerCase(),
-            linkedAt: '2026-11-18 09:32',
-          },
-        ],
-        sessions: [
-          {
-            id: `ses-org-${Date.now()}`,
-            deviceLabel: 'เบราว์เซอร์ปัจจุบัน (ขึ้นทะเบียนผู้จัด)',
-            locationHint: `${payload.province}, ไทย`,
-            lastActiveAt: 'เมื่อสักครู่',
-            isCurrentDevice: true,
-          },
-        ],
-        memberships: [{ organizationId: newOrgId, role: 'owner' }],
-        demoRoleSummary: `ผู้จัดงานใหม่ (${payload.orgNameTh})`,
-        isDemoPreset: false,
-      };
-
-    setSys((prev) => ({
-      ...prev,
-      organizations: [newOrg, ...prev.organizations],
-      users: existingUser
-        ? prev.users.map((u) => (u.id === existingUser.id ? targetUser : u))
-        : [...prev.users, targetUser],
-    }));
-
-    appendAudit(
-      newOrgId,
-      `ยื่นคำขอขึ้นทะเบียนผู้จัดงานใหม่ (${refNo})`,
-      `${payload.orgNameTh} · สถานะเริ่มต้น SUBMITTED (PENDING_REVIEW)`
-    );
-    void syncApi('POST', '/api/auth/register-organizer', {
+  }): Promise<
+    { ok: true; user: UserAccount; organization: Organization } | { ok: false; error: string }
+  > => {
+    // The server decides who the organization belongs to (the signed-in account, or a new account
+    // for an email that has none) and answers with the saved state, so the page waits for it
+    // instead of showing an organization the server may refuse (1 Dec 2026).
+    const res = await syncApi('POST', '/api/auth/register-organizer', {
       ...payload,
-      clientOrgId: newOrgId,
+      clientOrgId: `org-onb-${Date.now()}`,
     });
-
-    return { user: targetUser, organization: newOrg };
+    if (!res.ok || !res.user || !res.organization) {
+      return { ok: false, error: res.error || tx('ส่งคำขอขึ้นทะเบียนผู้จัดงานไม่สำเร็จ กรุณาลองใหม่') };
+    }
+    return { ok: true, user: res.user, organization: res.organization };
   };
 
   // Sends the typed password; the server hashes it and stamps passwordChangedAt.
@@ -2796,11 +2696,14 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
     orgId: string,
     role: OrgRole
   ): TeamInvitation => {
+    // long and random: the code alone lets a signed-in person join the team (the server replaces
+    // a code that is too short or already in use)
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    const bytes = crypto.getRandomValues(new Uint8Array(10));
+    const tail = Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('');
     const inv: TeamInvitation = {
       id: `inv-${Date.now()}`,
-      inviteCode: `INV-${role.toUpperCase().slice(0, 4)}-${Math.floor(
-        100 + Math.random() * 899
-      )}`,
+      inviteCode: `INV-${role.toUpperCase().slice(0, 4)}-${tail}`,
       organizationId: orgId,
       role,
       expiresAt: '2026-12-15',

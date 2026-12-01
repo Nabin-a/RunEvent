@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { scopeSnapshot, seatsUsedByEvent, type Viewer } from './scope';
 import type { SystemStatePayload } from './db';
-import type { OrganizationMembership, UserAccount } from '../src/types';
+import type { OrganizationMembership, RegistrationRecord, UserAccount } from '../src/types';
 
 const cast = <T>(v: unknown) => v as T;
 
@@ -200,6 +200,20 @@ test('runner: own entries (by account or contact email) and own orders, self wit
   assert.deepEqual(s.invitations, []);
   assert.deepEqual(s.payouts, []);
   assert.deepEqual(s.auditLogs, []);
+});
+
+test("a contact email does not open another account's entries", () => {
+  // r6 belongs to another account but carries the runner's email (an email can be typed into a
+  // profile without proof); only entries without an owner are matched by email
+  const withOther = {
+    ...full,
+    registrations: [
+      ...full.registrations,
+      cast<RegistrationRecord>(reg('r6', 'eA1', 'A', 'cancelled', 'someone-else', 'runner@example.test')),
+    ],
+  };
+  const s = scopeSnapshot(withOther, { user: runner, adminScope: false, sandbox: false });
+  assert.deepEqual(ids(s.registrations), ['r1', 'r2']);
 });
 
 test('organization owner: everything of A including drafts, nothing private of B', () => {

@@ -14,7 +14,7 @@
  *                      plus every event of an organization they belong to (by role / assigned events)
  *      users           themselves in full; team mates of their organizations in short form
  *      organizations   their own in full; organizers of visible events in public fields only
- *      registrations   their own (runner or buyer, by user id or contact email) + their org's
+ *      registrations   their own (by user id; by contact email only when no account owns it) + their org's
  *      merchOrders     their own (buyer) + their org's
  *      invitations     only for organizations they own
  *      payouts, auditLogs, productionInquiries, fieldRequests   only their organization's
@@ -161,9 +161,12 @@ export function scopeSnapshot(full: SystemStatePayload, viewer: Viewer): SystemS
   };
 
   const myEmail = me?.contactEmail?.trim().toLowerCase() || null;
+  // by contact email only for entries no account owns (older seed data): an email can be typed
+  // into a profile without proof, so it must not open another account's entries
   const isMine = (r: RegistrationRecord) =>
     Boolean(me) &&
-    (r.runnerUserId === me!.id || (myEmail !== null && r.email?.trim().toLowerCase() === myEmail));
+    (r.runnerUserId === me!.id ||
+      (!r.runnerUserId && myEmail !== null && r.email?.trim().toLowerCase() === myEmail));
 
   const events = full.events
     .filter((e) => canSee(e.organizationId, e.id) || !NOT_LIVE.has(e.status))

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express, { type Request, type Response } from 'express';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { randomInt } from 'node:crypto';
 import {
   ADMIN_API_PREFIX,
   ADMIN_SESSION_COOKIE_NAME,
@@ -175,6 +176,31 @@ const inAdminScope = () => scopeStore.getStore()?.admin === true;
 /** platform-wide powers: a Platform Owner signed in to the admin console */
 function isPlatformActor(user: UserAccount | null | undefined): user is UserAccount {
   return Boolean(user?.isPlatformAdmin) && inAdminScope();
+}
+
+/*
+ * Client-proposed ids (1 Dec 2026). Some pages name a new row themselves so they can show it before
+ * the server answers. Every save here is an upsert, so an id that already exists would overwrite
+ * someone else's organization, order or request (and, for an organization, make the caller its
+ * owner). A proposed id is kept only when it is well formed and not taken; otherwise the server
+ * picks its own.
+ */
+type FreshIdTable = 'organizations' | 'invitations' | 'merch_orders' | 'production_inquiries' | 'field_requests';
+function freshId(table: FreshIdTable, proposed: unknown, fallback: string): string {
+  const id = typeof proposed === 'string' ? proposed.trim() : '';
+  if (!id || id.length > 80 || !/^[A-Za-z0-9_-]+$/.test(id)) return fallback;
+  const taken = db.prepare(`SELECT 1 FROM ${table} WHERE id = ?`).get(id);
+  return taken ? fallback : id;
+}
+
+const ORG_ROLES: OrgRole[] = ['owner', 'event_manager', 'finance', 'staff'];
+/** INV-<role>-<10 characters>: about 50 bits, the same shape the team page makes */
+const INVITE_CODE_PATTERN = /^INV-[A-Z_]{2,4}-[A-HJ-NP-Z2-9]{10}$/;
+const INVITE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+function newInviteCode(role: OrgRole): string {
+  let tail = '';
+  for (let i = 0; i < 10; i += 1) tail += INVITE_ALPHABET[randomInt(INVITE_ALPHABET.length)];
+  return `INV-${role.toUpperCase().slice(0, 4)}-${tail}`;
 }
 
 app.use((req, res, next) => {
@@ -590,7 +616,8 @@ app.post('/api/auth/login', (req, res) => {
   return okSnapshot(res, user.id, { user });
 });
 
-app.post('/api/auth/verify-collision-password', (req, res) => {
+// part of the simulated social sign-in (an email already on another account): sandbox only
+app.post('/api/auth/verify-collision-password', requireSandboxTools, (req, res) => {
   const userId = String(req.body?.userId ?? '');
   const password = String(req.body?.password ?? '');
   const blocked = loginBlocked(req, `id:${userId}`);
@@ -635,7 +662,8 @@ app.post('/api/auth/verify-collision-password', (req, res) => {
 app.post('/api/auth/social-login', requireSandboxTools, (req, res) => {
   const userId = String(req.body?.userId ?? '');
   const found = getUserById(userId);
-  if (!found) {
+  // nothing proves who is signing in here, so only the shared demo accounts (see dev-switch)
+  if (!found || !found.isDemoPreset) {
     return res.status(404).json({ ok: false, error: 'ไม่พบบัญชีผู้ใช้' });
   }
   const provider = String(req.body?.provider ?? '').trim();
@@ -661,7 +689,9 @@ app.post('/api/auth/dev-switch', requireSandboxTools, (req, res) => {
     return okSnapshot(res, null);
   }
   const found = getUserById(userId);
-  if (!found) {
+  // The public site may run with sandbox tools on (1 Dec 2026): anyone can switch, so only to the
+  // shared demo accounts, never to an account someone signed up for themselves.
+  if (!found || !found.isDemoPreset) {
     return res.status(404).json({ ok: false, error: 'ไม่พบบัญชีทดสอบที่เลือก' });
   }
   // Simulated Google/LINE/Facebook sign-in and the Dev / Demo switcher both land here.
@@ -822,14 +852,31 @@ app.post('/api/auth/register-organizer', (req, res) => {
   const { user: sessionUser } = resolveSessionUser(req);
   const p = req.body ?? {};
   const email = String(p.email ?? '').trim().toLowerCase();
-  const password = String(p.password ?? 'demo1234');
+  const password = String(p.password ?? '');
+
+  // Signed in: the organization goes to the signed-in account. Signed out: this creates a new
+  // account, so it needs its own password, and an email that already has an account must sign in
+  // first (1 Dec 2026: before this, typing someone else's email signed you in as them).
+  if (!sessionUser) {
+    if (!email) return res.status(400).json({ ok: false, error: 'กรุณากรอกอีเมล' });
+    if (password.length < 8) {
+      return res.status(400).json({ ok: false, error: 'รหัสผ่านต้องมีความยาวอย่างน้อย 8 ตัวอักษร' });
+    }
+    const taken = db.prepare('SELECT id FROM users WHERE LOWER(contact_email) = ?').get(email);
+    if (taken) {
+      return res.status(409).json({
+        ok: false,
+        error: 'อีเมลนี้มีบัญชีอยู่แล้ว กรุณาเข้าสู่ระบบด้วยบัญชีนั้นก่อน แล้วจึงขึ้นทะเบียนผู้จัดงาน',
+      });
+    }
+  }
 
   const orgCount = (
     db.prepare('SELECT COUNT(*) AS cnt FROM organizations').get() as { cnt: number }
   ).cnt;
   const userCount = (db.prepare('SELECT COUNT(*) AS cnt FROM users').get() as { cnt: number }).cnt;
 
-  const newOrgId = String(p.clientOrgId || `org-onb-${Date.now()}`);
+  const newOrgId = freshId('organizations', p.clientOrgId, `org-onb-${Date.now()}`);
   const refNo = `ORG-REF-2026-${8840 + orgCount + 1}`;
   const newOrg: Organization = {
     id: newOrgId,
@@ -877,13 +924,7 @@ app.post('/api/auth/register-organizer', (req, res) => {
     contactEmail: String(p.orgEmail || email),
   };
 
-  const existingByEmailRow = email
-    ? (db
-        .prepare('SELECT id FROM users WHERE LOWER(contact_email) = ?')
-        .get(email) as { id: string } | undefined)
-    : undefined;
-  const existingUser =
-    sessionUser ?? (existingByEmailRow ? getUserById(existingByEmailRow.id) : null);
+  const existingUser = sessionUser;
 
   let targetUser: UserAccount;
   db.exec('BEGIN IMMEDIATE');
@@ -931,7 +972,7 @@ app.post('/api/auth/register-organizer', (req, res) => {
         isDemoPreset: false,
       };
       upsertUserRow(targetUser, {
-        passwordPlain: password.length >= 8 ? password : 'demo1234',
+        passwordPlain: password,
         sortOrder: userCount + 10,
       });
     }
@@ -1122,7 +1163,8 @@ app.post('/api/account/verify-email', (req, res) => {
   if (dup) {
     return res.status(409).json({ ok: false, error: 'อีเมลนี้ถูกผูกกับบัญชีอื่นในระบบแล้ว' });
   }
-  const updated: UserAccount = { ...user, contactEmail: email, emailVerified: true };
+  // without a code the email is saved but not marked verified
+  const updated: UserAccount = { ...user, contactEmail: email, emailVerified: otp !== undefined };
   upsertUserRow(updated, { preservePasswordHash: true });
   recordAudit(updated, 'PLATFORM-HQ', `ยืนยันอีเมลติดต่อ (${updated.code})`, email);
   return okSnapshot(res, updated.id, { user: updated });
@@ -1345,8 +1387,11 @@ app.get('/api/account/export', (req, res) => {
   if (!user) return res.status(401).json({ ok: false, error: 'กรุณาเข้าสู่ระบบก่อน' });
   const state = readSystemState();
   const email = (user.contactEmail ?? '').toLowerCase();
+  // by email only for entries no account owns: an email can be typed into a profile without proof
   const registrations = state.registrations.filter(
-    (r) => r.runnerUserId === user.id || (email !== '' && r.email.toLowerCase() === email)
+    (r) =>
+      r.runnerUserId === user.id ||
+      (!r.runnerUserId && email !== '' && (r.email ?? '').toLowerCase() === email)
   );
   const { demoPasswordHint: _hint, ...safeUser } = user;
   recordAudit(user, 'PLATFORM-HQ', `ดาวน์โหลดสำเนาข้อมูลส่วนบุคคล (${user.code})`, 'export');
@@ -1384,10 +1429,18 @@ app.post('/api/invitations/accept', (req, res) => {
   const { user } = resolveSessionUser(req);
   if (!user) return res.status(401).json({ ok: false, error: 'กรุณาเข้าสู่ระบบก่อน' });
   const code = String(req.body?.code ?? '').trim().toUpperCase();
+  // wrong codes count like wrong passwords, so codes cannot be tried one after another
+  const guessKey = `invite:${user.id}`;
+  if (loginBlocked(req, guessKey)) {
+    return res
+      .status(429)
+      .json({ ok: false, error: 'กรอกรหัสคำเชิญผิดหลายครั้งเกินไป กรุณารอ 15 นาทีแล้วลองใหม่' });
+  }
   const invRow = db
     .prepare('SELECT * FROM invitations WHERE UPPER(invite_code) = ?')
     .get(code) as Record<string, unknown> | undefined;
   if (!invRow) {
+    noteLoginFailure(req, guessKey);
     return res.status(404).json({ ok: false, error: 'ไม่พบรหัสคำเชิญนี้ในระบบ' });
   }
   if (invRow.used_by_user_id) {
@@ -1433,16 +1486,23 @@ app.post('/api/invitations/accept', (req, res) => {
 app.post('/api/invitations', (req, res) => {
   const { user } = resolveSessionUser(req);
   const orgId = String(req.body?.orgId ?? '');
-  const role = (req.body?.role ?? 'staff') as OrgRole;
+  const role = String(req.body?.role ?? 'staff') as OrgRole;
   if (!hasOrgRole(user, orgId, ['owner'])) {
     return res.status(403).json({ ok: false, error: 'เฉพาะเจ้าขององค์กรจึงออกรหัสคำเชิญได้' });
   }
+  if (!ORG_ROLES.includes(role)) {
+    return res.status(400).json({ ok: false, error: 'บทบาทไม่ถูกต้อง' });
+  }
+  // The code is the only thing standing between a signed-in stranger and the team, so it must not
+  // be guessable (it used to be one of ~900): the page proposes a long random one, and anything
+  // shorter or already in use is replaced here.
+  const proposedCode = String(req.body?.inviteCode ?? '').trim().toUpperCase();
+  const codeFree =
+    INVITE_CODE_PATTERN.test(proposedCode) &&
+    !db.prepare('SELECT 1 FROM invitations WHERE UPPER(invite_code) = ?').get(proposedCode);
   const inv: TeamInvitation = {
-    id: String(req.body?.id || `inv-${Date.now()}`),
-    inviteCode: String(
-      req.body?.inviteCode ||
-        `INV-${role.toUpperCase().slice(0, 4)}-${Math.floor(100 + Math.random() * 899)}`
-    ),
+    id: freshId('invitations', req.body?.id, `inv-${Date.now()}`),
+    inviteCode: codeFree ? proposedCode : newInviteCode(role),
     organizationId: orgId,
     role,
     expiresAt: '2026-12-15',
@@ -1463,7 +1523,7 @@ app.post('/api/organizations', (req, res) => {
     db.prepare('SELECT COUNT(*) AS cnt FROM organizations').get() as { cnt: number }
   ).cnt;
   const newOrg: Organization = {
-    id: String(req.body?.id || `org-custom-${Date.now()}`),
+    id: freshId('organizations', req.body?.id, `org-custom-${Date.now()}`),
     code: `ORG-NEW-0${orgCount + 1}`,
     nameTh: orgNameTh.includes('(รอตรวจสอบผู้จัด)')
       ? orgNameTh
@@ -1999,6 +2059,9 @@ function orderTermsProblem(payload: Record<string, unknown>): string | null {
 
 function runBooking(req: Request, res: Response, o: OrderInput, shape: 'single' | 'order') {
   const { user } = resolveSessionUser(req);
+  // The page already asks for sign-in before registering. An entry without an owner could be paid
+  // for, cancelled or read back by anyone who guesses its id or sequential order code (1 Dec 2026).
+  if (!user) return res.status(401).json({ ok: false, error: 'กรุณาเข้าสู่ระบบก่อนสมัครวิ่ง' });
   db.exec('BEGIN IMMEDIATE');
   try {
     // seats held by unpaid entries whose time is up are free again before counting
@@ -2023,6 +2086,9 @@ function runBooking(req: Request, res: Response, o: OrderInput, shape: 'single' 
 
 // one person (the form used before group registration): an order of one
 app.post('/api/registrations', (req, res) => {
+  if (!resolveSessionUser(req).user) {
+    return res.status(401).json({ ok: false, error: 'กรุณาเข้าสู่ระบบก่อนสมัครวิ่ง' });
+  }
   const payload = (req.body ?? {}) as Record<string, unknown>;
   const terms = orderTermsProblem(payload);
   if (terms) return res.status(400).json({ ok: false, error: terms });
@@ -2031,6 +2097,9 @@ app.post('/api/registrations', (req, res) => {
 
 // several people in one order (28 Nov 2026): `entries` holds one object per person
 app.post('/api/registration-orders', (req, res) => {
+  if (!resolveSessionUser(req).user) {
+    return res.status(401).json({ ok: false, error: 'กรุณาเข้าสู่ระบบก่อนสมัครวิ่ง' });
+  }
   const payload = (req.body ?? {}) as Record<string, unknown>;
   const terms = orderTermsProblem(payload);
   if (terms) return res.status(400).json({ ok: false, error: terms });
@@ -2253,11 +2322,12 @@ function confirmOrderInTx(
  * any order and get a free entry. An entry booked while signed out has no owner and stays open to
  * the simulated payment step (a real provider webhook will replace this).
  */
+/** the entry's own account, or the organizer's owner / finance; entries without an owner (older
+ * seed data) only the organizer */
 function mayConfirmPayment(user: UserAccount | null, regs: RegistrationRecord[]): boolean {
   return regs.every(
     (r) =>
-      !r.runnerUserId ||
-      r.runnerUserId === user?.id ||
+      (Boolean(r.runnerUserId) && r.runnerUserId === user?.id) ||
       hasOrgRole(user, r.organizationId, ['owner', 'finance'], r.eventId)
   );
 }
@@ -2567,7 +2637,7 @@ app.post('/api/merch-orders', (req, res) => {
     const shipFee = deliveryMethod === 'postal_shipping' ? prd.shippingFeeSatang : 0;
 
     const newOrder: MerchOrderRecord = {
-      id: String(payload.id || `mord-${Date.now()}`),
+      id: freshId('merch_orders', payload.id, `mord-${Date.now()}`),
       merchOrderCode: String(payload.merchOrderCode || `SHP-2611-${mSeq}`),
       eventId: ev.id,
       organizationId: ev.organizationId,
@@ -2810,6 +2880,19 @@ app.post('/api/production-inquiries', (req, res) => {
     if (!hasOrgRole(user, String(p.orgId ?? ''), ['owner', 'event_manager'])) {
       return res.status(403).json({ ok: false, error: 'ไม่มีสิทธิ์ส่งคำขอใบเสนอราคาขององค์กรนี้' });
     }
+    // an event named on the request must be this organization's, and one the caller looks after
+    if (p.eventId) {
+      const evOrg = db.prepare('SELECT organization_id FROM events WHERE id = ?').get(String(p.eventId)) as
+        | { organization_id: string }
+        | undefined;
+      if (
+        !evOrg ||
+        evOrg.organization_id !== String(p.orgId) ||
+        !hasOrgRole(user, String(p.orgId), ['owner', 'event_manager'], String(p.eventId))
+      ) {
+        return res.status(403).json({ ok: false, error: 'ไม่มีสิทธิ์ส่งคำขอใบเสนอราคาของงานนี้' });
+      }
+    }
     const net = Math.max(
       0,
       Number(p.packageQty ?? 0) +
@@ -2818,7 +2901,7 @@ app.post('/api/production-inquiries', (req, res) => {
         Number(p.existingStockQty ?? 0)
     );
     const rfq: ProductionInquiry = {
-      id: String(p.id || `rfq-${Date.now()}`),
+      id: freshId('production_inquiries', p.id, `rfq-${Date.now()}`),
       inquiryCode: String(p.inquiryCode || `RFQ-2611-0${count + 3}`),
       organizationId: p.orgId,
       requesterName: user?.fullNameTh ?? 'ผู้จัดงาน',
@@ -2851,7 +2934,7 @@ app.post('/api/production-inquiries', (req, res) => {
 
   const qty = Math.max(1, Number(p.estimatedQty ?? 50));
   const rfq: ProductionInquiry = {
-    id: String(p.id || `rfq-club-${Date.now()}`),
+    id: freshId('production_inquiries', p.id, `rfq-club-${Date.now()}`),
     inquiryCode: String(p.inquiryCode || `RFQ-CLB-${count + 11}`),
     requesterName: String(p.requesterName ?? ''),
     requesterContact: String(p.requesterContact ?? ''),
@@ -4422,7 +4505,7 @@ app.post('/api/form-builder/field-requests', (req, res) => {
   ).cnt;
   const newReq: OrganizerFieldRequest = {
     ...payload,
-    id: String(payload.id || `freq-${Date.now()}`),
+    id: freshId('field_requests', payload.id, `freq-${Date.now()}`),
     requestCode: String(payload.requestCode || `REQ-FRM-260${cnt + 1}`),
     status: 'pending',
     createdAt: nowThaiStamp(),

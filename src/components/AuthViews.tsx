@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { startSceneRun } from './authSceneRun';
 import {
   AuthProviderType,
@@ -163,7 +163,9 @@ interface AuthScreenProps {
     mainContactEmail: string;
     documents: OrganizerDocumentItem[];
     marketingConsent: boolean;
-  }) => { user: UserAccount; organization: Organization };
+  }) => Promise<
+    { ok: true; user: UserAccount; organization: Organization } | { ok: false; error: string }
+  >;
   onNavigateExploreEvents?: () => void;
   onNavigateRunnerDashboard?: () => void;
   onNavigateOrganizerWorkspace?: (orgId: string) => void;
@@ -286,6 +288,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [consentVerification, setConsentVerification] = useState(false);
   const [consentPrivacy, setConsentPrivacy] = useState(false);
   const [draftSavedNotice, setDraftSavedNotice] = useState<string | null>(null);
+  // one request at a time: a second press while the first is on its way would file a second organization
+  const orgSubmittingRef = useRef(false);
   const [completedOrgResult, setCompletedOrgResult] = useState<{
     user: UserAccount;
     organization: Organization;
@@ -648,7 +652,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     }
   };
 
-  const handleFinalSubmitOrganizerWizard = () => {
+  const handleFinalSubmitOrganizerWizard = async () => {
     if (!consentAccurate || !consentVerification || !consentPrivacy) {
       setStatusAlert({
         tone: 'err',
@@ -676,7 +680,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       ? `${firstName.trim()} ${lastName.trim()}`.trim()
       : mainContactName.trim();
 
-    const res = onSubmitOrganizerOnboarding({
+    if (orgSubmittingRef.current) return;
+    orgSubmittingRef.current = true;
+    const res = await onSubmitOrganizerOnboarding({
       firstName: firstName.trim(),
       lastName: lastName.trim(),
       email: regEmail.trim(),
@@ -710,8 +716,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         : mainContactEmail.trim(),
       documents: uploadedDocs,
       marketingConsent: marketingOptIn,
+    }).finally(() => {
+      orgSubmittingRef.current = false;
     });
-    setCompletedOrgResult(res);
+    if (!res.ok) {
+      setStatusAlert({ tone: 'err', text: res.error });
+      return;
+    }
+    setCompletedOrgResult({ user: res.user, organization: res.organization });
     setSignupFlowMode('organizer_completed');
   };
 
