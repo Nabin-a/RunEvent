@@ -141,6 +141,34 @@ app.use(express.json({ limit: '12mb' }));
  * platform-wide powers (isPlatformActor) exist only here. On the public site a Platform Owner
  * account is an ordinary runner / organizer member.
  */
+/*
+ * Console on its own host name (1 Dec 2026). With ADMIN_HOST set (e.g. kratai-admin.hybrid.run)
+ * the built console (dist-admin) is served at the root of that host only, and /admin-api answers
+ * only there. Keeping the console on a separate origin means script on the public site can never
+ * call the console API with a Platform Owner's cookie, and the whole console host can sit behind
+ * Cloudflare Access. Without ADMIN_HOST (local dev) nothing changes.
+ */
+const ADMIN_HOST = (process.env.ADMIN_HOST || '').trim().toLowerCase();
+const ADMIN_DIST_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist-admin');
+const ADMIN_INDEX_HTML = path.join(ADMIN_DIST_DIR, 'index.html');
+if (ADMIN_HOST) {
+  const adminStatic = express.static(ADMIN_DIST_DIR, { index: false });
+  app.use((req, res, next) => {
+    const onAdminHost = req.hostname.toLowerCase() === ADMIN_HOST;
+    const wantsAdminApi = req.path === ADMIN_API_PREFIX || req.path.startsWith(`${ADMIN_API_PREFIX}/`);
+    if (wantsAdminApi) {
+      if (onAdminHost) return next();
+      return res.status(404).json({ ok: false, error: 'ไม่พบหน้าที่ต้องการ' });
+    }
+    if (!onAdminHost) return next();
+    // the console host serves the console and its API, nothing of the public site
+    if (req.path.startsWith('/api/')) return res.status(404).json({ ok: false, error: 'ไม่พบหน้าที่ต้องการ' });
+    if (req.method !== 'GET' && req.method !== 'HEAD') return res.status(404).end();
+    if (!fs.existsSync(ADMIN_INDEX_HTML)) return res.status(503).send('Console build missing');
+    adminStatic(req, res, () => res.sendFile(ADMIN_INDEX_HTML));
+  });
+}
+
 const scopeStore = new AsyncLocalStorage<{ admin: boolean }>();
 const inAdminScope = () => scopeStore.getStore()?.admin === true;
 /** platform-wide powers: a Platform Owner signed in to the admin console */
