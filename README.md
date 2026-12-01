@@ -110,13 +110,20 @@ npm run build
 
 ### แยกตัวสาธารณะกับตัว demo ของทีม — 1 ธันวาคม 2026 (ผู้ใช้เลือกทาง "แยก 2 ตัว")
 
+> **สถานะล่าสุด (1 ธ.ค. 2026 ตามคำสั่งผู้ใช้ "อยากให้บน production เป็น sandbox … หากออกแบบเรียบร้อยแล้วค่อยลงมือระบบจริงทีเดียว" และ "ไม่อยากให้มี basic auth"):** เว็บสาธารณะ `https://kratai.hybrid.run` เปิดให้ทุกคนเข้าโดยไม่มี basic auth และรันแบบ sandbox (`ENABLE_SANDBOX_TOOLS=1`) เหมือนตัว demo `:3002` และ local — มีตัวสลับบัญชี Dev / Demo, ล็อกอินโซเชียลจำลอง และปุ่มล้างข้อมูล ผู้ใช้ยืนยันว่าข้อมูลบนตัวจริงเป็นข้อมูลทดสอบทั้งหมด และจะล้างก่อนเปิดใช้จริง
+> - โค้ดระบบจริงยังอยู่ครบ (คัดข้อมูลตามสิทธิ์, ตรวจเจ้าของข้อมูล, จำกัดล็อกอินผิด) ตัวสลับและล็อกอินโซเชียลจำลองเข้าได้เฉพาะบัญชีทดสอบ (`isDemoPreset`) ไม่ถึงบัญชีที่คนสมัครเอง
+> - ผู้ใช้รับทราบว่า: ใครก็เข้าเป็นผู้จัด / Platform Owner บนเว็บหลักและกดล้างข้อมูลทั้งระบบได้ และเห็นข้อมูลที่คนแปลกหน้ากรอกในบัญชีทดสอบได้
+> - ศูนย์ควบคุม `kratai-admin.hybrid.run` ยังไม่มี route ใน Cloudflare จึงเข้าจากภายนอกไม่ได้ (ประตู basic auth ชุดคอนโซลใน `gate/nginx.conf` ยังคงไว้)
+> - สำรองก่อนเปลี่ยน: `backend/data/backup-pre-sandbox-20261201-1423.sqlite`, `docker-compose.yml.bak-pre-sandbox-20261201-1423`, `gate/nginx.conf.bak-pre-sandbox-20261201-1423`
+> - **ก่อนเปลี่ยนเป็นระบบจริง:** ล้างข้อมูล, เอา `ENABLE_SANDBOX_TOOLS=1` ออกจาก service `runevent`, แล้วทำงานที่เหลือใน [TODO ข้อ 1.11](TODO.md) / [docs/access-hardening-plan.md](docs/access-hardening-plan.md)
+
 เพื่อเก็บเครื่องมือ sandbox ไว้ให้ทีมใช้ แต่ไม่ให้คนนอกเข้าถึง บน VM จึงรัน 2 container จาก image เดียวกัน:
 
 | | ตัวสาธารณะ (`runevent`) | ตัว demo ของทีม (`runevent-demo`) |
 |---|---|---|
-| sandbox | ปิด (1 ธ.ค. 2026) | เปิด (`ENABLE_SANDBOX_TOOLS=1`) |
+| sandbox | **เปิด** ตั้งแต่ 1 ธ.ค. 2026 14:26 ตามคำสั่งผู้ใช้ (ก่อนหน้าปิด) — ดูหัวข้อถัดไป | เปิด (`ENABLE_SANDBOX_TOOLS=1`) |
 | ฐานข้อมูล | `backend/data/kratai.sqlite` | `backend/data-demo/kratai.sqlite` (คัดลอกจากตัวหลักด้วย `VACUUM INTO` วันที่ 1 ธ.ค. 2026 จากนั้นแยกกัน) |
-| ที่อยู่ | `https://kratai.hybrid.run` ผ่าน Cloudflare Tunnel + basic auth (ไม่เปิดพอร์ตบน host แล้ว) | `http://192.168.22.125:3002` เฉพาะในวงแลน ห้าม forward พอร์ต 3002 จากเราเตอร์ |
+| ที่อยู่ | `https://kratai.hybrid.run` ผ่าน Cloudflare Tunnel เปิดสาธารณะไม่มีรหัสตั้งแต่ 1 ธ.ค. 2026 (ไม่เปิดพอร์ตบน host) | `http://192.168.22.125:3002` เฉพาะในวงแลน ห้าม forward พอร์ต 3002 จากเราเตอร์ |
 
 - compose บน VM อยู่ที่ `~/Nabin-projects/run-event-project/backend/docker-compose.yml` (แก้ด้วยมือบน VM ไม่ได้มาจาก repo) สำรองก่อนแก้เป็น `docker-compose.yml.bak-20261201`
 - `runevent-demo` ใช้ `image: backend-runevent` ที่ service `runevent` build ไว้ ตอน deploy โค้ดใหม่ให้รัน `docker compose up -d --build` แล้วตรวจว่า `runevent-demo` ถูกสร้างใหม่ด้วย (ดูเวลาใน `docker ps`) ถ้าไม่ ให้สั่ง `docker compose up -d --force-recreate runevent-demo`
@@ -128,7 +135,7 @@ npm run build
   - service `cloudflared` อยู่ใน compose profile `tunnel` จึงต้องสั่ง `docker compose --profile tunnel up -d` ตอน deploy มิฉะนั้นท่อจะไม่ถูกสร้างใหม่
   - ตัวสาธารณะตั้ง `COOKIE_SECURE=1`, `TRUST_PROXY=1` (gate ส่ง IP จริงจาก `Cf-Connecting-IP`) และไม่มี `ports:` แล้ว — `http://192.168.22.125:3001` ใช้ไม่ได้ ทีมใช้ตัว demo `:3002` หรือ URL สาธารณะ
   - ตรวจจากอินเทอร์เน็ต: ไม่ใส่รหัส/รหัสผิด = 401, รหัสถูก `/` และ `/admin/` = 200, `sandboxTools: false`, `dev-switch` = 404, cookie มี `HttpOnly; SameSite=Lax; Secure`; tunnel เชื่อม 3 connection (sin/bkk)
-  - **ยังต้องทำ:** เปิด Always Use HTTPS ใน Cloudflare (ตอนนี้ `http://kratai.hybrid.run` ตอบ 401 โดยไม่ redirect ทำให้รหัส basic auth อาจถูกส่งแบบไม่เข้ารหัสถ้าพิมพ์ `http://`), ลบ A record `kratai` เก่าใน DNS Zone Editor ของ SiteGround (ไม่มีผลแล้วแต่กันสับสน)
+  - Always Use HTTPS เปิดแล้ว (ตรวจ 1 ธ.ค. 2026: `http://` ได้ 301 ไป `https://`) — **ยังต้องทำ:** ลบ A record `kratai` เก่าใน DNS Zone Editor ของ SiteGround (ไม่มีผลแล้วแต่กันสับสน)
   - เก็บกวาดแล้ว: vhost พอร์ต 80 ใน proxy ของ seo-ops เปลี่ยนชื่อเป็น `kratai-hybrid-run.conf.disabled-20261201` (ไม่ถูก include แล้ว), ลบสถานะ cert staging ของ acme.sh, compose ก่อนแก้สำรองเป็น `docker-compose.yml.bak-20261201-before-tunnel`
 
 ### ขั้นตอน
