@@ -15,6 +15,7 @@ import { FaIcon } from './FaIcon';
 import { tx, txf } from '../i18n';
 import '../event-home.css';
 import '../event-finance.css';
+import { formatBasisDate } from '../utils/age';
 
 type Ledger = 'all' | 'paid' | 'refunds' | 'requested' | 'failed' | 'pending';
 
@@ -341,7 +342,7 @@ export const EventFinanceView: React.FC<Props> = ({
                   {tx(PAYOUT_META[p.status].label)}
                 </span>
                 <span className="fin-payout-main">
-                  {p.payoutCode} · {p.scheduledDate}
+                  {p.payoutCode} · {formatBasisDate(p.scheduledDate)}
                   <span className="fin-sub fin-block">
                     {txf('รับชำระ {0} − คืน {1} − ค่าบริการ {2}', formatThb(p.grossSucceededSatang), formatThb(p.deductedRefundSatang), formatThb(p.deductedOrganizerFeeSatang))}
                   </span>

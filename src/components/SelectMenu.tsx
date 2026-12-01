@@ -119,9 +119,30 @@ export function SelectMenu({
       setPlace(null);
       return;
     }
+    /** the part of the screen the button can be seen in: the window cut by every panel around it
+     *  that scrolls or clips (a pop-up window's body, a side panel) */
+    const visibleBox = () => {
+      let top = 0;
+      let bottom = window.innerHeight;
+      for (let el = btnRef.current?.parentElement; el && el !== document.body; el = el.parentElement) {
+        const oy = getComputedStyle(el).overflowY;
+        if (oy === 'visible') continue;
+        const b = el.getBoundingClientRect();
+        top = Math.max(top, b.top);
+        bottom = Math.min(bottom, b.bottom);
+      }
+      return { top, bottom };
+    };
     const measure = () => {
       const r = btnRef.current?.getBoundingClientRect();
       if (!r) return;
+      // the button scrolled out of its panel (1 Dec 2026, user report: the list stayed over the
+      // pop-up window's title): close the list like a native select, instead of floating it there
+      const box = visibleBox();
+      if (r.bottom <= box.top + 4 || r.top >= box.bottom - 4) {
+        setOpen(false);
+        return;
+      }
       const listH = Math.min(listRef.current?.scrollHeight ?? 260, 260) + 8;
       const below = window.innerHeight - r.bottom;
       const up = below < listH && r.top > below;

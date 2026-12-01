@@ -1098,7 +1098,8 @@ export interface RegistrationRecord {
    *  souvenirs) and how many people the order holds; unset on single-person orders (28 Nov 2026) */
   orderEntryNo?: number;
   orderEntryCount?: number;
-  /** in a group order, the entry the account owner made for themself */
+  /** the entry the account owner made for themself (group orders since 28 Nov 2026, every order
+   *  since 1 Dec 2026); entries booked before that have no flag */
   orderSelfEntry?: boolean;
   participantSnapshot?: {
     firstName?: string;

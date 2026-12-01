@@ -62,6 +62,16 @@ function unmarkIfValid(el: Control) {
   if (box && !box.querySelector('[aria-invalid="true"]')) box.removeAttribute('data-invalid-msg');
 }
 
+/**
+ * Clears the red mark from fields inside `root` that are valid now although nobody typed in
+ * them: a value filled in by code (picking a saved contact or friend fills several fields)
+ * fires no input event, so the mark would stay until the next check (1 Dec 2026, user report
+ * on the emergency contact's phone).
+ */
+export function clearFixedMarksWithin(root: Element | null | undefined): void {
+  root?.querySelectorAll<Control>('input[aria-invalid="true"], select[aria-invalid="true"], textarea[aria-invalid="true"]').forEach(unmarkIfValid);
+}
+
 let batch: Control[] = [];
 let batchTimer: number | null = null;
 

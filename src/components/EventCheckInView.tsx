@@ -12,6 +12,7 @@ import { FaIcon } from './FaIcon';
 import { tx, txf } from '../i18n';
 import '../event-home.css';
 import '../event-checkin.css';
+import { formatBasisDate } from '../utils/age';
 
 type Mode = 'bib' | 'merch';
 type Feedback = { tone: 'ok' | 'err'; text: string } | null;
@@ -565,7 +566,7 @@ export const EventCheckInView: React.FC<Props> = ({
             <p className="ci-hint">{tx('นับเฉพาะผู้ยืนยันสิทธิ์ที่เลือกรับของหน้างาน')}</p>
             {hourly ? (
               <>
-                <p className="ci-caption">{txf('คนมารับรายชั่วโมง วันที่ {0}', hourly.day)}</p>
+                <p className="ci-caption">{txf('คนมารับรายชั่วโมง วันที่ {0}', formatBasisDate(hourly.day))}</p>
                 <div
                   className="ci-hours"
                   role="img"

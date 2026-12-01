@@ -1820,7 +1820,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                           onChange={(e) => setMarketingOptIn(e.target.checked)}
                         />
                         <span>
-                          {tx("[ไม่บังคับ] รับข่าวสารงานวิ่งเปิดใหม่และสิทธิพิเศษจาก กระต่าย")}
+                          {tx("รับข่าวสารงานวิ่งเปิดใหม่และสิทธิพิเศษจาก กระต่าย")}
                         </span>
                       </label>
 
@@ -2583,7 +2583,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                               onChange={(e) => setMarketingOptIn(e.target.checked)}
                             />
                             <span>
-                              {tx("[ไม่บังคับ — แยกจากความยินยอมหลัก] รับข่าวสารและสิทธิประโยชน์สำหรับผู้จัดงานจาก กระต่าย")}
+                              {tx("รับข่าวสารและสิทธิประโยชน์สำหรับผู้จัดงานจาก กระต่าย")}
                             </span>
                           </label>
                         </div>

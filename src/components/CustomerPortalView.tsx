@@ -56,6 +56,7 @@ import {
 } from './RegistrationConfirmation';
 import { QrCode } from './QrCode';
 import { displayPhone } from '../utils/phone';
+import { isOwnSelfEntry } from '../utils/selfEntry';
 import { CategoryAgeGroups, categoryHasAgeGroups } from './EventAgeGroupsSection';
 import { ProductArt, souvenirArt } from './ProductArt';
 import { pageOf, resolveBlockKey, resolveDetailLayout } from '../data/eventDetailLayout';
@@ -1109,10 +1110,15 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
     const norm = (x: string) => x.trim().toLowerCase().replace(/\s+/g, ' ');
     const en = norm(`${pr?.firstNameEn ?? ''} ${pr?.lastNameEn ?? ''}`);
     const dob = (pr?.dateOfBirth ?? '').slice(0, 10);
-    if (!selectedEvent || !currentUser || !en || !dob) return undefined;
+    if (!selectedEvent || !currentUser) return undefined;
     return myRegistrations.find((r) => {
       if (r.eventId !== selectedEvent.id) return false;
       if (r.registrationStatus !== 'confirmed' && r.registrationStatus !== 'pending_payment') return false;
+      // the entry the server marked as the account's own (1 Dec 2026, user report: a profile with
+      // no English name or date of birth could start "yourself" again after reaching payment)
+      // older entries without the mark: booked by this account with its own email or name
+      if (isOwnSelfEntry(r, currentUser)) return true;
+      if (!en || !dob) return false;
       const fromSnap = `${r.participantSnapshot?.firstNameEn ?? ''} ${r.participantSnapshot?.lastNameEn ?? ''}`.trim();
       return norm(fromSnap || r.participantNameEn || '') === en && (r.participantSnapshot?.dateOfBirth ?? '').slice(0, 10) === dob;
     })?.regCode;
@@ -3172,7 +3178,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                 <p className="kr-detail-when">
                   <span>
                     <IconCalendar size={20} />
-                    <span className="mono-num">{tx(selectedEvent.eventDate)}</span>
+                    <span className="mono-num">{formatBasisDate(selectedEvent.eventDate)}</span>
                   </span>
                   <span>
                     <IconMapPin size={20} />
@@ -3742,12 +3748,13 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
           <div className="kr-tabs" role="group" aria-label={tx("หมวดงานวิ่ง")}>
             {(
               [
-                ['all', 'งานทั้งหมด'],
-                ['open', 'กำลังเปิดรับสมัคร'],
-                ['has_shop', 'มีร้านเสื้อ/เหรียญ'],
-                ['completed', 'จบงานแล้ว / รูปภาพ'],
+                // a short label for phones, where four long ones broke unevenly (1 Dec 2026)
+                ['all', 'งานทั้งหมด', 'ทั้งหมด'],
+                ['open', 'กำลังเปิดรับสมัคร', 'เปิดรับสมัคร'],
+                ['has_shop', 'มีร้านเสื้อ/เหรียญ', 'มีร้านค้า'],
+                ['completed', 'จบงานแล้ว / รูปภาพ', 'จบงานแล้ว'],
               ] as const
-            ).map(([k, lbl]) => (
+            ).map(([k, lbl, short]) => (
               <button
                 key={k}
                 type="button"
@@ -3758,7 +3765,9 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                   jumpToResults();
                 }}
               >
-                <span>{tx(lbl)}</span> <span className="mono-num kr-tab-count">{countWith({ quick: k })}</span>
+                <span className="kr-tab-long">{tx(lbl)}</span>
+                <span className="kr-tab-short" aria-hidden="true">{tx(short)}</span>{' '}
+                <span className="mono-num kr-tab-count">{countWith({ quick: k })}</span>
               </button>
             ))}
           </div>
@@ -3829,7 +3838,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                   <h2 className="kr-card-title">{tx(ev.titleTh)}</h2>
                   <p className="kr-card-meta">
                     <IconCalendar size={15} />
-                    <span className="mono-num">{tx(ev.eventDate)}</span>
+                    <span className="mono-num">{formatBasisDate(ev.eventDate)}</span>
                   </p>
                   <p className="kr-card-meta">
                     <IconMapPin size={15} />

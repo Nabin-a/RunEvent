@@ -14,6 +14,7 @@ import { tx, txf } from '../i18n';
 import '../event-home.css';
 import '../event-finance.css';
 import '../org-finance.css';
+import { formatBasisDate } from '../utils/age';
 
 interface Props {
   orgCode: string;
@@ -271,7 +272,7 @@ export const OrgFinanceView: React.FC<Props> = ({
                     <td>
                       <strong>{tx(eventName(p.eventId))}</strong>
                       <span className="fin-sub fin-block">
-                        {tx(p.periodLabel)} · {p.scheduledDate}
+                        {tx(p.periodLabel)} · {formatBasisDate(p.scheduledDate)}
                       </span>
                     </td>
                     <td className="num">{formatThb(p.grossSucceededSatang, true)}</td>

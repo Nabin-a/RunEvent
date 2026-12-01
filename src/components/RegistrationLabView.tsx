@@ -82,6 +82,7 @@ import { displayPhone } from '../utils/phone';
 import { CORE_STEP, STANDARD_ORDER, answerText, fieldShown, isContentField, profileBlockOf, standardModeOf, standardOrderOf } from '../data/registrationForm';
 import { flowStepOf, personPages } from '../data/formFlow';
 import { firstFriendContactProblem, friendContactProblems } from '../utils/friendContact';
+import { clearFixedMarksWithin } from '../utils/formValidation';
 
 /**
  * The registration form (layout B, the only layout since 24 Nov 2026 — layout A was removed on
@@ -517,6 +518,15 @@ export function RegistrationLabView({
   const canAdd = !!group && people.length < group.max;
   const canvas = !!live.editCanvas && !!group;
   const windowRef = useRef<HTMLDivElement | null>(null);
+  // a field filled in by code (a saved contact or friend picked) loses its red mark once valid
+  // (after a tick: a phone field shows the value it was given on its own next render)
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      clearFixedMarksWithin(shellRef.current);
+      clearFixedMarksWithin(windowRef.current);
+    }, 0);
+    return () => window.clearTimeout(t);
+  });
   const [confirmDrop, setConfirmDrop] = useState<number | null>(null);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   /* the custom area (not a plain input) that holds the step's problem; outlined while the
@@ -1688,7 +1698,7 @@ export function RegistrationLabView({
             <span>{tx(organization?.nameTh ?? 'องค์กรผู้จัดงานวิ่ง กระต่าย')}</span>
             <span>
               <IconCalendar size={14} />
-              {tx(event.eventDate)}
+              {formatBasisDate(event.eventDate)}
             </span>
             <span>
               <IconMapPin size={14} />

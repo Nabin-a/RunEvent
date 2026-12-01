@@ -554,3 +554,48 @@
   align-items: center;
   gap: 0.5rem;
 }
+
+/* phones (1 Dec 2026, user report from the mobile pass): squeezed into the screen the bars were too
+   thin to read and the last race-day date ran into the edge, so here the calendar keeps about
+   4px a day and scrolls sideways (the event names stay pinned on the left); wider screens still
+   fit the whole range in the box (26 Nov 2026, user pick "ก") */
+@media (max-width: 40rem) {
+  .oe-cal-scroll {
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+  .oe-cal {
+    min-width: max(100%, calc(var(--oe-days, 120) * 4px + 6.5rem));
+  }
+}
+
+/* to-dos on phones (1 Dec 2026, mobile pass): 13 of them pushed the event list far down; the
+   first three show, a button opens the rest. Wider screens show them all and no button */
+.oe-todo-more {
+  display: none;
+}
+@media (max-width: 40rem) {
+  .oe-todo.is-short > li:nth-child(n + 4) {
+    display: none;
+  }
+  .oe-todo-more {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+    margin-top: 0.4rem;
+    padding: 0 1rem;
+    border: 1px solid var(--line-medium);
+    border-radius: var(--radius-pill);
+    background: var(--bg-surface);
+    color: var(--ink-primary);
+    font: inherit;
+    font-size: 0.875rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .oe-todo-more:focus-visible {
+    outline: 2px solid var(--focus-ring, var(--ink-primary));
+    outline-offset: 2px;
+  }
+}

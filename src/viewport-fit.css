@@ -211,3 +211,51 @@
     overflow-y: visible;
   }
 }
+
+/* ---------------------------------------------------------------------------------------------
+   Mobile pass (1 Dec 2026, user request "recheck screen mobile display ทั้ง project" → "Fix all")
+   --------------------------------------------------------------------------------------------- */
+/* directory status tabs: the short label on phones, the long one elsewhere; the long one stays
+   for screen readers on phones */
+.kr-tab-short {
+  display: none;
+}
+@media (max-width: 40rem) {
+  .kr-tab-long {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  .kr-tab-short {
+    display: inline;
+  }
+}
+
+/* event page: the cover already carries the status pill, so the line under the notice keeps
+   only its sentence on phones */
+@media (max-width: 40rem) {
+  .kr-detail-phase p > .event-phase-pill {
+    display: none;
+  }
+}
+
+/* finger-size targets (at least 44px tall) for the small links found on phones */
+@media (max-width: 48rem) {
+  .app-root .race-calendar-title,
+  .app-root .minimal-footer .footer-text-link,
+  .app-root .acct-doc-read,
+  .app-root .eh-link,
+  .app-root .fin-link,
+  .app-root .ot-copy {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  .app-root .ot-copy {
+    min-width: 44px;
+    justify-content: center;
+  }
+}

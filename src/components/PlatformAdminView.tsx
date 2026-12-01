@@ -51,6 +51,7 @@ import {
 
 import { tx, txf } from '../i18n';
 import { FEATURES } from '../config/features';
+import { formatBasisDate } from '../utils/age';
 export type PlatformSection =
   | 'plat_overview'
   | 'plat_orgs'
@@ -554,7 +555,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
                           <span className="mono-code">{tx(ev.code)}</span>)
                         </strong>
                         <p>
-                          {tx("วันจัดงาน ")} {tx(ev.eventDate)} {tx(" · จ.")}{tx(ev.province)} {tx(" · โควตา")}{' '}
+                          {tx("วันจัดงาน ")} {formatBasisDate(ev.eventDate)} {tx(" · จ.")}{tx(ev.province)} {tx(" · โควตา")}{' '}
                           {isTotalQuotaEnabled(ev) ? <>{tx(ev.totalEventQuota)} {tx(" คน")}</> : tx("ไม่จำกัดยอดรวม")}
                           {tx(" — รอ Platform Owner กดอนุมัติขึ้นหน้ารวมงานวิ่งสาธารณะ")}
                         </p>
@@ -1166,7 +1167,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
 
                     <p className="muted-block">
                       {tx("องค์กรผู้จัด: ")} <strong>{org?.nameTh ?? ev.organizationId}</strong>{' '}
-                      {tx("· วันแข่ง: ")} <span className="mono-num">{tx(ev.eventDate)}</span>{' '}
+                      {tx("· วันแข่ง: ")} <span className="mono-num">{formatBasisDate(ev.eventDate)}</span>{' '}
                       {tx("· จ.")}{tx(ev.province)} {tx(" · นโยบายค่าบริการ:")}{' '}
                       <strong>{feePolicyLabel(ev.feeBearerPolicy)}</strong> {tx(" · ผู้สมัครยืนยันแล้ว:")}{' '}
                       <strong className="mono-num">
@@ -1674,7 +1675,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
                             <strong>{org?.nameTh ?? po.organizationId}</strong>
                             <div className="muted-inline">{tx(po.periodLabel)}</div>
                           </td>
-                          <td className="mono-num">{tx(po.scheduledDate)}</td>
+                          <td className="mono-num">{formatBasisDate(po.scheduledDate)}</td>
                           <td className="num-col mono-num">
                             <strong>
                               {formatThb(po.netPayoutSatang, true)}

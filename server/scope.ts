@@ -198,9 +198,14 @@ export function scopeSnapshot(full: SystemStatePayload, viewer: Viewer): SystemS
       const ownsShared = shared.some((m) => ownerOf.has(m.organizationId));
       users.push(shortUser(u, shared, ownsShared));
     } else if (viewer.sandbox && u.isDemoPreset) {
-      // the team demo build lists the preset accounts in the Dev / Demo switcher and its
-      // simulated social sign-in picks them by linked provider
-      users.push({ ...shortUser(u, [], false), identities: u.identities });
+      // the team demo build lists the preset accounts in the Dev / Demo switcher (it labels each
+      // one by Platform Owner flag and memberships) and its simulated social sign-in picks them
+      // by linked provider
+      users.push({
+        ...shortUser(u, u.memberships, false),
+        identities: u.identities,
+        isPlatformAdmin: u.isPlatformAdmin,
+      });
     }
   }
 

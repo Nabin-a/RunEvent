@@ -3799,3 +3799,35 @@ body:has(.auth-page-shell.is-scene) .minimal-footer {
 .is-page-drag-on, .is-page-drag-on * { cursor: grabbing !important; user-select: none; }
 .page-drop-before { box-shadow: 0 -3px 0 0 var(--kr-slate); }
 .page-drop-after { box-shadow: 0 3px 0 0 var(--kr-slate); }
+
+/* history page on phones (1 Dec 2026, user report from the mobile pass): the head was three
+   columns (icon, a three-line title, the mascot) that pushed the list half a screen down, and the
+   two tab labels broke onto two lines. One column, smaller title, no icon or mascot; tab labels
+   stay on one line without their icons */
+@media (max-width: 40rem) {
+  .app-root.is-public .kr-orders-head {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.6rem;
+  }
+  .app-root.is-public .kr-orders-head .kr-orders-icon,
+  .app-root.is-public .kr-orders-head .kr-orders-mascot {
+    display: none !important;
+  }
+  .app-root.is-public .kr-orders-head h1 {
+    font-size: 1.625rem;
+    line-height: 1.25;
+  }
+  .app-root.is-public .kr-orders-head .btn-secondary {
+    justify-self: start;
+  }
+  .kr-orders-tab {
+    gap: 0.4rem;
+    min-height: 2.9rem;
+    padding: 0 0.5rem;
+    font-size: 0.9375rem;
+    white-space: nowrap;
+  }
+  .kr-orders-tab > svg {
+    display: none;
+  }
+}

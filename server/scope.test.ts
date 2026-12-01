@@ -85,7 +85,12 @@ const finance = user('finance', { memberships: [{ organizationId: 'A', role: 'fi
 const runner = user('runner', { contactEmail: 'Runner@Example.test' });
 const bOwner = user('bowner', { memberships: [{ organizationId: 'B', role: 'owner' }] });
 const platform = user('platform', { isPlatformAdmin: true });
-const preset = user('preset', { isDemoPreset: true, demoRoleSummary: 'Demo runner' });
+const preset = user('preset', {
+  isDemoPreset: true,
+  demoRoleSummary: 'Demo organizer',
+  isPlatformAdmin: true,
+  memberships: [{ organizationId: 'B', role: 'owner' }],
+});
 
 const full = cast<SystemStatePayload>({
   users: [owner, staff, finance, runner, bOwner, platform, preset],
@@ -279,6 +284,9 @@ test('sandbox build lists demo preset accounts in short form; production does no
   assert.deepEqual(ids(sb.users), ['preset']);
   assert.equal(sb.users[0].runnerProfile, undefined);
   assert.equal(sb.users[0].demoPasswordHint, undefined);
-  assert.equal(sb.users[0].demoRoleSummary, 'Demo runner');
+  assert.equal(sb.users[0].demoRoleSummary, 'Demo organizer');
+  // the switcher labels accounts by these two
+  assert.equal(sb.users[0].isPlatformAdmin, true);
+  assert.deepEqual(sb.users[0].memberships, [{ organizationId: 'B', role: 'owner' }]);
   assert.deepEqual(view(null).users, []);
 });

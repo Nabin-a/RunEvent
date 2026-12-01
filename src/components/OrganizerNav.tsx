@@ -829,6 +829,28 @@ export const OrganizerMobileNav: React.FC<
   OrgNavProps & { menuOpen: boolean; onMenuOpenChange: (open: boolean) => void }
 > = (p) => {
   const { home, groups } = useEventGroups(p);
+  /* phones (1 Dec 2026, user report: registrants, check-in and money could not be reached from a
+     phone while the event menu holds only the page and form layers): the sheet adds the event's
+     daily work under its own heading; the desktop side bar is unchanged */
+  const ops: NavItem[] =
+    p.layers && !p.isStaff
+      ? [
+          { section: 'evt_overview', label: 'หน้าหลักของงาน', desc: '', icon: 'house' },
+          { section: 'evt_participants', label: 'ผู้สมัคร', desc: '', icon: 'users' },
+          ...(p.canCheckIn ? [{ section: 'evt_checkin_bib' as OrgSection, label: 'เช็กอินหน้างาน', desc: '', icon: 'qrcode' }] : []),
+          ...(p.canViewFinance
+            ? [
+                {
+                  section: 'evt_finance' as OrgSection,
+                  label: 'รายรับและคืนเงิน',
+                  desc: '',
+                  icon: 'receipt',
+                  badge: p.refundRequestCount > 0 ? txf('{0} รอตรวจ', p.refundRequestCount) : undefined,
+                },
+              ]
+            : []),
+        ]
+      : [];
   const tabs = useOrgTabs(p);
   const sheetRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLButtonElement>(null);
@@ -1013,6 +1035,14 @@ export const OrganizerMobileNav: React.FC<
                     active={p.activeSection === home.section}
                     onClick={() => go(home.section)}
                   />
+                )}
+                {ops.length > 0 && (
+                  <div className="orgnav-sheet-group">
+                    <div className="orgnav-sheet-heading">{tx('จัดการงาน')}</div>
+                    {ops.map((it) => (
+                      <NavButton key={it.section} item={it} compact active={p.activeSection === it.section} onClick={() => go(it.section)} />
+                    ))}
+                  </div>
                 )}
                 {groups.map((g) => (
                   <div key={g.id} className="orgnav-sheet-group">

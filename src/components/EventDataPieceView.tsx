@@ -5,6 +5,7 @@ import { tx, txf } from '../i18n';
 import { calculateFeeQuote, formatThb, getCurrentTier } from '../utils/pricing';
 import { FaIcon } from './FaIcon';
 import { ProductArt, souvenirArt } from './ProductArt';
+import { formatBasisDate } from '../utils/age';
 
 /**
  * A data piece of a free block: event data shown live and read-only (data/eventDataPieces.ts).
@@ -209,7 +210,7 @@ export function EventDataPieceView({ item, ctx, preview }: { item: EventPageItem
               <dt>
                 <FaIcon name="calendar-day" /> {tx('วันงาน')}
               </dt>
-              <dd className="mono-num">{tx(ev.eventDate)}</dd>
+              <dd className="mono-num">{formatBasisDate(ev.eventDate)}</dd>
             </div>
           )}
         </dl>

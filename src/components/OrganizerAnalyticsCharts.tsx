@@ -22,6 +22,7 @@ import {
 import { EventStatusBadge } from './StatusBadges';
 
 import { tx, txf } from '../i18n';
+import { formatBasisDate } from '../utils/age';
 interface OrganizerAnalyticsChartsProps {
   scopeMode: 'organization' | 'event';
   scopeTitle: string;
@@ -1241,7 +1242,7 @@ export const OrganizerAnalyticsCharts: React.FC<
                             <strong>{tx(ev.titleTh)}</strong>
                             <div className="muted-inline">
                               <IconCalendar size={13} />{' '}
-                              <span className="mono-num">{tx(ev.eventDate)}</span> ·{' '}
+                              <span className="mono-num">{formatBasisDate(ev.eventDate)}</span> ·{' '}
                               {tx(ev.province)} {tx(" · Checklist ผ่าน")}{' '}
                               <span className="mono-num">
                                 {tx(passedChecks)}/{tx(totalChecks)}
@@ -1491,7 +1492,7 @@ export const OrganizerAnalyticsCharts: React.FC<
                       <EventStatusBadge status={row.event.status} />
                     </div>
                     <div className="muted-inline mono-num">
-                      {tx(row.event.code)} {tx(" · วันงาน")} {tx(row.event.eventDate)} {tx(" · ยืนยัน")}{' '}
+                      {tx(row.event.code)} {tx(" · วันงาน")} {formatBasisDate(row.event.eventDate)} {tx(" · ยืนยัน")}{' '}
                       {tx(row.confirmed)}
                       {row.capEnabled ? (
                         <>/{tx(row.event.totalEventQuota)} {tx(" คน")}</>

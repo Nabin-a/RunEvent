@@ -34,6 +34,7 @@ import {
 } from './db';
 import { calculateFeeQuote, getCurrentTier, quoteRegistrationShipping } from '../src/utils/pricing';
 import { PRIVACY_NOTICE_VERSION } from '../src/data/privacyNotice';
+import { isOwnSelfEntry } from '../src/utils/selfEntry';
 import { normalizeDetailPage, normalizePageContent } from '../src/data/eventDetailLayout';
 import { missingRequiredData } from '../src/data/eventPageConvert';
 import { answeredIndex, normalizeForm, validateAnswers, standardProblem } from '../src/data/registrationForm';
@@ -1644,6 +1645,7 @@ function bookOrderInTx(user: UserAccount | null, o: OrderInput): BookFail | Book
   // and expired entries do not count; holds whose time is up were freed before this runs.
   const people = new Map<string, number>();
   const holders = new Map<string, RegistrationRecord>();
+  let ownSelf: RegistrationRecord | undefined;
   for (const row of db
     .prepare(
       `SELECT detail_json FROM registrations WHERE event_id = ? AND registration_status IN ('confirmed', 'pending_payment')`
@@ -1652,6 +1654,17 @@ function bookOrderInTx(user: UserAccount | null, o: OrderInput): BookFail | Book
     const r = JSON.parse(row.detail_json) as RegistrationRecord;
     const key = personKey(r.participantSnapshot, r.participantNameEn);
     if (key && !holders.has(key)) holders.set(key, r);
+    if (isOwnSelfEntry(r, user)) ownSelf = ownSelf ?? r;
+  }
+  // "yourself" once per event (1 Dec 2026, user report): the account's own entry is known by its
+  // flag, so a second one is refused even when the name or date of birth was typed differently
+  const selfAt = o.entries.findIndex((e) => !e.forFriend);
+  if (ownSelf && selfAt >= 0) {
+    return fail(
+      409,
+      `${who(selfAt)}คุณสมัครงานนี้แล้ว (${ownSelf.regCode}${ownSelf.registrationStatus === 'pending_payment' ? ' รอชำระเงิน' : ''}) เลือก "สมัครให้ผู้อื่น" สำหรับคนอื่น`,
+      { entryIndex: selfAt, duplicate: 'event' }
+    );
   }
   for (const [i, e] of o.entries.entries()) {
     const key = personKey(e.participantSnapshot, e.participantNameEn);
@@ -1890,7 +1903,9 @@ function bookOrderInTx(user: UserAccount | null, o: OrderInput): BookFail | Book
       snapshotTotalChargedSatang: quote.runnerNetPaySatang,
       snapshotRefundedSatang: 0,
     };
-    if (many && !r.e.forFriend) reg.orderSelfEntry = true;
+    // every entry the account made for itself, single or group (1 Dec 2026): the page uses it to
+    // stop "yourself" twice even when the profile has no English name or date of birth
+    if (!r.e.forFriend) reg.orderSelfEntry = true;
     const ageSnapshot = r.dob ? buildAgeSnapshot(r.ageCheck, r.dob, createdIso) : undefined;
     if (ageSnapshot) {
       reg.ageSnapshot = ageSnapshot;

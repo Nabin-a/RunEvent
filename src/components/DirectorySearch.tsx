@@ -2,6 +2,7 @@ import React, { useId, useMemo, useState } from 'react';
 import type { RaceEvent } from '../types';
 import { IconCalendar, IconCheckCircle, IconMapPin, IconSearch } from './Icons';
 import { tx, txf } from '../i18n';
+import { formatBasisDate } from '../utils/age';
 
 /* Home page search helpers: one text predicate for the list, live suggestions
  * under the hero field, and "did you mean" terms for the empty state. */
@@ -215,7 +216,7 @@ export const HeroSearchField: React.FC<HeroSearchFieldProps> = ({
                   </span>
                   <span className="kr-sg-meta">
                     {tx('จ.')}
-                    {tx(it.event.province)} · <span className="mono-num">{tx(it.event.eventDate)}</span>
+                    {tx(it.event.province)} · <span className="mono-num">{formatBasisDate(it.event.eventDate)}</span>
                   </span>
                 </span>
                 <span className="kr-sg-hint">{tx('ดูงาน')}</span>

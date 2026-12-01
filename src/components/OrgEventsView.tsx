@@ -101,6 +101,8 @@ export const OrgEventsView: React.FC<Props> = ({
 }) => {
   const [group, setGroup] = useState<Group>('all');
   const [query, setQuery] = useState('');
+  // phones show the first few to-dos and a button for the rest (1 Dec 2026, mobile pass)
+  const [allTasks, setAllTasks] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
   const today = toDay(new Date().toISOString());
   const landing: OrgSection = isStaff ? 'evt_checkin_bib' : 'evt_overview';
@@ -204,9 +206,17 @@ export const OrgEventsView: React.FC<Props> = ({
       setLaneWidth(lane?.clientWidth ?? 0);
     };
     measure();
+    // phones scroll the calendar sideways (1 Dec 2026): start with today in view
+    if (cal && el.scrollWidth > el.clientWidth + 1) {
+      const lane = el.querySelector('.oe-cal-lane') as HTMLElement | null;
+      const laneW = lane?.clientWidth ?? 0;
+      const nameW = el.scrollWidth - laneW;
+      el.scrollLeft = Math.max(0, nameW + (laneW * (today - cal.start)) / (cal.end - cal.start) - el.clientWidth / 2);
+    }
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cal?.start, cal?.end]);
   const pxPerDay = cal && laneWidth ? laneWidth / cal.dayCount : 0;
   const density: 'day' | 'week' | 'month' = pxPerDay >= 10 ? 'day' : pxPerDay * 7 >= 22 ? 'week' : 'month';
@@ -269,7 +279,8 @@ export const OrgEventsView: React.FC<Props> = ({
             {tx('ไม่มีเรื่องค้างในทุกงานตอนนี้')}
           </p>
         ) : (
-          <ul className="eh-strips">
+          <>
+          <ul className={`eh-strips oe-todo${allTasks ? '' : ' is-short'}`}>
             {tasks.map((t) => {
               const icon = t.tone === 'urgent' ? 'triangle-exclamation' : t.tone === 'wait' ? 'hourglass-half' : 'clock';
               const tag = t.tone === 'urgent' ? 'ด่วน' : t.tone === 'wait' ? 'รอแพลตฟอร์ม' : 'ควรทำ';
@@ -295,6 +306,12 @@ export const OrgEventsView: React.FC<Props> = ({
               );
             })}
           </ul>
+          {tasks.length > 3 && (
+            <button type="button" className="oe-todo-more" aria-expanded={allTasks} onClick={() => setAllTasks((v) => !v)}>
+              {allTasks ? tx('ย่อรายการ') : txf('ดูอีก {0} เรื่อง', tasks.length - 3)}
+            </button>
+          )}
+          </>
         )}
       </section>
 
