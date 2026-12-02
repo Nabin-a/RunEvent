@@ -193,7 +193,7 @@ export function itemSummary(it: EventPageItem): string {
 /** data a built-in block shows that is edited in another menu */
 const CORE_DATA_ROWS: Partial<Record<EventDetailBlockId, { label: string; menu: string; section: string; note?: string }[]>> = {
   categories: [{ label: 'ระยะ ราคา เวลาปล่อยตัว ที่นั่ง เกณฑ์อายุ', menu: 'ระยะ โควตา & คำถามสมัคร', section: 'evt_pricing_quota' }],
-  racepack: [{ label: 'ตารางไซส์และสต็อกเสื้อ', menu: 'ระยะ โควตา & คำถามสมัคร', section: 'evt_pricing_quota' }],
+  racepack: [{ label: 'ตารางไซส์และสต็อกเสื้อ', menu: 'เสื้อและของที่ได้รับ', section: 'evt_stock' }],
   venue: [
     { label: 'ชื่องาน วันงาน สถานที่ จังหวัด', menu: 'ข้อมูลงาน', section: 'evt_info' },
     { label: 'ชื่อผู้จัดและอีเมลติดต่อ', menu: 'ทีมและตั้งค่าองค์กร', section: 'org_team_settings' },
@@ -263,6 +263,28 @@ export function CoreInspector({
       )}
       {text && onText && blockId === 'racepack' && 'items' in text && 'scope' in (text.items[0] ?? { scope: '' }) && (
         <>
+          {/* the size table's "ว่าง N ตัว" column: this block decides on its own, as a switch at the top
+              of the panel (2 Dec 2026, user requests "คุมเองได้เลย", "ทำให้เห็นเด่นชัดกว่านี้") */}
+          {(() => {
+            const rp = text as Required<EventCoreText>['racepack'];
+            const on = rp.showStock !== false;
+            return (
+              <div className={`pe-stock-toggle${on ? ' is-on' : ''}`}>
+                <label htmlFor="pe-racepack-stock">
+                  <strong>{tx('จำนวนคงเหลือในตารางไซส์เสื้อ')}</strong>
+                  <span>{tx(on ? 'แสดงอยู่ · นักวิ่งเห็น "ว่าง N ตัว" ต่อไซซ์' : 'ซ่อนอยู่ · ตารางไม่มีคอลัมน์คงเหลือ')}</span>
+                </label>
+                <input
+                  id="pe-racepack-stock"
+                  type="checkbox"
+                  role="switch"
+                  className="acct-switch"
+                  checked={on}
+                  onChange={(e) => onText({ ...rp, showStock: e.target.checked ? undefined : false })}
+                />
+              </div>
+            );
+          })()}
           <span className="pe-label">{tx('ข้อความ (แก้ได้ หรือดับเบิลคลิกในตัวอย่างหน้า)')}</span>
           <TextList
             title={tx('สิ่งที่ได้รับ')}
@@ -280,7 +302,7 @@ export function CoreInspector({
             ]}
             max={L.racepackItems}
             blank={{ title: '', detail: '', scope: '', icon: '', iconImage: '' }}
-            onChange={(rows) => onText({ items: rows.map((r) => withCardIcon({ title: r.title, detail: r.detail, scope: r.scope }, r)) })}
+            onChange={(rows) => onText({ ...text, items: rows.map((r) => withCardIcon({ title: r.title, detail: r.detail, scope: r.scope }, r)) })}
           />
         </>
       )}
@@ -1004,15 +1026,11 @@ function DataFields({
         <label className="pe-check">
           <input
             type="checkbox"
-            checked={o.showStock !== false && event.showProductStock !== false}
-            disabled={event.showProductStock === false}
+            checked={o.showStock !== false}
             onChange={(e) => set({ showStock: e.target.checked })}
           />
           <span>{tx('แสดงสต็อกคงเหลือ')}</span>
         </label>
-      )}
-      {item.source === 'sizechart' && event.showProductStock === false && (
-        <p className="pe-hint">{tx('ปิดการแสดงจำนวนคงเหลือทั้งงานอยู่ เปิดได้ที่ร้านค้าของงาน')}</p>
       )}
       {item.source === 'venue' && (
         <label className="pe-check">

@@ -54,10 +54,11 @@ export const DEMO_ORGANIZATIONS: Organization[] = [
   {
     id: 'org-korat-empty',
     code: 'ORG-NMA-03',
-    nameTh: 'โคราช ซิตี้ รัน คลับ (องค์กรใหม่รอตรวจ)',
+    nameTh: 'โคราช ซิตี้ รัน คลับ',
     nameEn: 'Korat City Run Club',
     province: 'นครราชสีมา',
-    verificationStatus: 'pending_review',
+    // no platform review of organizers for now (2 Dec 2026, user decision)
+    verificationStatus: 'verified',
     payoutBankSummary: 'ยังไม่ได้ผูกบัญชีธนาคารสำหรับรับยอดนำส่ง',
     payoutReady: false,
     contactEmail: 'hello@koratrun.demo.local',
@@ -2351,8 +2352,9 @@ const BASE_EVENTS: RaceEvent[] = [
     eventDate: '2027-01-24',
     timezone: 'Asia/Bangkok',
     raceType: 'City Fun Run',
+    // left in the old "waiting for review" state on purpose: since 2 Dec 2026 the organizer opens it
+    // like a draft (no platform review)
     status: 'in_review',
-    statusNote: 'ส่งตรวจความพร้อมแล้ว รอผู้ดูแลแพลตฟอร์มอนุมัติเผยแพร่',
     totalEventQuota: 70,
     feeBearerPolicy: 'split_50_50',
     editDeadlineDate: '2027-01-10',
@@ -2395,12 +2397,8 @@ const BASE_EVENTS: RaceEvent[] = [
     ],
     products: [...EXTRA_SOUVENIRS.filter((p) => p.eventId === 'evt-phuketoldtown-2027')],
     readinessChecks: [
-      {
-        id: 'chk-ot-1',
-        label: 'ส่งคำขอเผยแพร่งานครบถ้วน รอผู้ดูแลแพลตฟอร์มยืนยัน',
-        passed: true,
-        fixTargetHint: 'อยู่ระหว่างตรวจอนุมัติ',
-      },
+      { id: 'chk-venue', label: 'ใส่สถานที่ปล่อยตัว', passed: true, fixTargetHint: 'แก้ที่เมนู ข้อมูลงาน' },
+      { id: 'chk-shirts', label: 'เปิดจองเสื้ออย่างน้อย 1 ไซซ์', passed: true, fixTargetHint: 'แก้ที่เมนู เสื้อและของที่ได้รับ แท็บสต็อก' },
     ],
   },
 ];

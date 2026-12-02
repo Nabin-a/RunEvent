@@ -68,7 +68,8 @@ const formLive = (ev: RaceEvent): FlowForm => ({
  */
 export function studioLayers(ev: RaceEvent): { page: StudioLayer[]; form: StudioLayer[] } {
   const page: StudioLayer[] = pageRows(pageStart(ev)).map((r) => ({ key: r.key, label: r.label, icon: r.icon, hidden: !r.visible }));
-  page.push({ key: 'media', label: 'ภาพปกและภาพประกอบ', icon: 'image' }, { key: 'card', label: 'การ์ดสมัคร (ติดขวา)', icon: 'id-card' });
+  page.unshift({ key: 'cover', label: 'ภาพปก', icon: 'image' });
+  page.push({ key: 'card', label: 'การ์ดสมัคร (ติดขวา)', icon: 'id-card' });
   const form: StudioLayer[] = pagesToSections(formStart(ev)).flow.map((s, i) => ({
     key: s.id,
     label: s.title || 'ขั้นใหม่',
@@ -148,7 +149,6 @@ export function EventStudio({
   call,
   onOpenSection,
   startPart = 'page',
-  media,
   onPart,
   startSel,
   embedded = false,
@@ -165,8 +165,6 @@ export function EventStudio({
   /** another organizer menu (the editor page closes first) */
   onOpenSection: (section: string) => void;
   startPart?: Part;
-  /** the cover images manager, shown when "ภาพปกงาน" is picked in the page menu */
-  media?: React.ReactNode;
   /** back to the organizer dashboard */
   /** no longer called: the back / close button was removed (30 Nov 2026, user request); kept for the host */
   onExit?: () => void;
@@ -442,6 +440,15 @@ export function EventStudio({
             <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onPageDragEnd}>
               <SortableContext items={rows.map((r) => `p:${r.key}`)} strategy={verticalListSortingStrategy}>
                 <ol className="st-list">
+                  {/* the cover is picked in the preview (2 Dec 2026, approved output/cover-in-preview-mockup) */}
+                  <li className={`st-row is-system${part === 'page' && pageSel === 'cover' ? ' is-selected' : ''}`}>
+                    <span className="st-grip is-off" aria-hidden="true" />
+                    <button type="button" className="st-row-main" onClick={() => pickPage('cover')}>
+                      <FaIcon name="image" className="st-ico" />
+                      <span className="st-name">{tx('ภาพปก')}</span>
+                    </button>
+                    <span className="st-caret" aria-hidden="true" />
+                  </li>
                   {rows.map((r, i) => (
                     <TreeRow
                       key={r.key}
@@ -473,14 +480,6 @@ export function EventStudio({
                       flag={r.core ? undefined : 'table-columns'}
                     />
                   ))}
-                  <li className={`st-row is-system${part === 'page' && pageSel === 'media' ? ' is-selected' : ''}`}>
-                    <span className="st-grip is-off" aria-hidden="true" />
-                    <button type="button" className="st-row-main" onClick={() => pickPage('media')}>
-                      <FaIcon name="image" className="st-ico" />
-                      <span className="st-name">{tx('ภาพปกและภาพประกอบ')}</span>
-                    </button>
-                    <span className="st-caret" aria-hidden="true" />
-                  </li>
                   <li className={`st-row is-system${part === 'page' && pageSel === 'card' ? ' is-selected' : ''}`}>
                     <span className="st-grip is-off" aria-hidden="true" />
                     <button type="button" className="st-row-main" onClick={() => pickPage('card')}>
@@ -621,8 +620,8 @@ export function EventStudio({
     part === 'page'
       ? pageSel === 'card'
         ? tx('การ์ดสมัคร')
-        : pageSel === 'media'
-          ? tx('ภาพปกและภาพประกอบ')
+        : pageSel === 'cover'
+          ? tx('ภาพปก')
         : tx(pageRowName ?? 'หน้ารายละเอียดงาน')
       : view === 'pay'
         ? tx('ชำระเงิน')
@@ -773,9 +772,7 @@ export function EventStudio({
       <PanelFoldContext.Provider value={{ mini: panelMini, setMini: setPanelMini, width: panelWidth, setWidth: setPanelWidth }}>
       <div className={`st-layout${mobileTree ? ' is-tree-open' : ''}${treeShown && !hosted ? '' : ' is-tree-off'}${panelShown ? '' : ' is-panel-mini'}`}>
         {hosted ? createPortal(tree, treeHost!) : tree}
-        {part === 'page' && pageSel === 'media' ? (
-          <div className="st-media">{media}</div>
-        ) : part === 'page' ? (
+        {part === 'page' ? (
           <StudioPageEditor
             event={event}
             canEdit={canEdit}

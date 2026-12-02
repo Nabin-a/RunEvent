@@ -286,7 +286,7 @@ export function EventPageContent({
                     iconImage={r.iconImage}
                     onPick={(p) =>
                       setText({
-                        racepack: { items: text.racepack.items.map((x, j) => (j === i ? withCardIcon(x, p) : x)) },
+                        racepack: { ...text.racepack, items: text.racepack.items.map((x, j) => (j === i ? withCardIcon(x, p) : x)) },
                       })
                     }
                     onError={(t) => setStatus({ tone: 'err', text: t })}

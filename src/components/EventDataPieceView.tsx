@@ -159,8 +159,9 @@ export function EventDataPieceView({ item, ctx, preview }: { item: EventPageItem
         </div>
       );
     case 'sizechart': {
-      // the event's "แสดงจำนวนคงเหลือ" switch turns the column off on every block (30 Nov 2026)
-      const stockOn = o.showStock !== false && ev.showProductStock !== false;
+      // the piece's own setting decides (2 Dec 2026, user request "คุมเองได้เลย"); the event-wide
+      // switch only covers souvenirs
+      const stockOn = o.showStock !== false;
       return (
         <div className="table-scroll data-piece">
           <table className="ops-table">

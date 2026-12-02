@@ -220,3 +220,70 @@ test('changing the contact email without a code does not mark it verified', asyn
   assert.equal(r.status, 200);
   assert.equal(r.body.user.emailVerified, false);
 });
+
+/* the organizer opens registration without a platform review (2 Dec 2026, user decision) */
+test('only the owner or event manager opens registration, and only when the event is ready', async () => {
+  const STAFF = 'nattapon.staff@demo.kratai.local';
+  const runner = await signIn(RUNNER);
+  const staff = await signIn(STAFF);
+  const owner = await signIn(OWNER);
+  const statusOf = (body: Json, id: string) =>
+    (body.state?.events as { id: string; status: string }[] | undefined)?.find((e) => e.id === id)?.status;
+
+  // a runner, and kit staff of the same organization, cannot
+  assert.equal((await call('POST', '/api/events/evt-pingnight-2027/open-registration', undefined, runner.cookie)).status, 403);
+  assert.equal((await call('POST', '/api/events/evt-pingnight-2027/open-registration', undefined, staff.cookie)).status, 403);
+
+  // the owner opens a ready draft; opening it again is refused
+  const opened = await call('POST', '/api/events/evt-pingnight-2027/open-registration', undefined, owner.cookie);
+  assert.equal(opened.status, 200, JSON.stringify(opened.body));
+  assert.equal(statusOf(opened.body, 'evt-pingnight-2027'), 'published');
+  assert.equal((await call('POST', '/api/events/evt-pingnight-2027/open-registration', undefined, owner.cookie)).status, 409);
+
+  // an event left waiting for the old review: with no shirt open it is refused and stays as it was
+  const closeShirts = await call(
+    'PATCH',
+    '/api/events/evt-phuketoldtown-2027',
+    { shirtStocks: ['XS', 'S', 'M', 'L', 'XL', '2XL'].map((size) => ({ size, total: 0, reservedOrConfirmed: 0 })) },
+    owner.cookie
+  );
+  assert.equal(closeShirts.status, 200, JSON.stringify(closeShirts.body));
+  const refused = await call('POST', '/api/events/evt-phuketoldtown-2027/open-registration', undefined, owner.cookie);
+  assert.equal(refused.status, 400);
+  assert.match(String(refused.body.error), /เสื้อ/);
+  const after = await call('GET', '/api/bootstrap', undefined, owner.cookie);
+  assert.equal(statusOf(after.body, 'evt-phuketoldtown-2027'), 'in_review');
+
+  // the old review endpoint is gone
+  assert.equal((await call('POST', '/api/events/evt-pingnight-2027/submit-review', undefined, owner.cookie)).status, 404);
+});
+
+/* the cover is picked in the page editor and goes live with the page (2 Dec 2026) */
+test('a cover in the page draft changes nothing until the page is published', async () => {
+  const owner = await signIn(OWNER);
+  const { DEFAULT_EVENT_DETAIL_LAYOUT } = await import('../src/data/eventDetailLayout');
+  const id = 'evt-pingnight-2027';
+  const eventOf = async () =>
+    ((await call('GET', '/api/bootstrap', undefined, owner.cookie)).body.state.events as Json[]).find((e) => e.id === id)!;
+  const before = await eventOf();
+  const page = { layout: DEFAULT_EVENT_DETAIL_LAYOUT.map((l) => ({ ...l })), customBlocks: [], v: 3 };
+
+  // a cover the page cannot hold is refused
+  const bad = await call('POST', `/api/events/${id}/page/draft`, { page: { ...page, cover: { url: 'javascript:alert(1)' } } }, owner.cookie);
+  assert.equal(bad.status, 400);
+
+  const draft = await call('POST', `/api/events/${id}/page/draft`, { page: { ...page, cover: { url: '/event-covers/new-test.webp', alt: 'ทดสอบรูปปก' } } }, owner.cookie);
+  assert.equal(draft.status, 200, JSON.stringify(draft.body));
+  assert.equal((await eventOf()).coverImageUrl, before.coverImageUrl);
+
+  const published = await call('POST', `/api/events/${id}/page/publish`, {}, owner.cookie);
+  assert.equal(published.status, 200, JSON.stringify(published.body));
+  const after = await eventOf();
+  assert.equal(after.coverImageUrl, '/event-covers/new-test.webp');
+  assert.equal(after.coverImageAlt, 'ทดสอบรูปปก');
+
+  // '' goes back to the drawn cover
+  await call('POST', `/api/events/${id}/page/draft`, { page: { ...page, cover: { url: '' } } }, owner.cookie);
+  await call('POST', `/api/events/${id}/page/publish`, {}, owner.cookie);
+  assert.equal((await eventOf()).coverImageUrl, undefined);
+});

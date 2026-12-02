@@ -2768,10 +2768,21 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
     const overviewParas = coreText.about.paragraphs;
     const highlightList = coreText.about.highlights;
     const racePackList = coreText.racepack.items;
+    const racePackStock = coreText.racepack.showStock !== false;
     const scheduleTimeline = coreText.schedule.items;
     /** editor preview: mark text of a built-in block for in-place editing */
     /** the page editor's preview marks text for in-place editing; a look-only preview does not */
     const editMarks = pagePreview.active && !pagePreview.readOnly;
+    /* the cover picked in the page editor (2 Dec 2026, approved output/cover-in-preview-mockup):
+       the editor's unsaved page, else the saved draft; '' = the drawn cover */
+    const pageCover = pagePreview.page
+      ? pagePreview.page.cover
+      : pagePreview.active
+        ? selectedEvent.detailPageDraft?.cover
+        : undefined;
+    const heroEvent = pageCover
+      ? { ...selectedEvent, coverImageUrl: pageCover.url || undefined, coverImageAlt: pageCover.alt }
+      : selectedEvent;
     const coreEd = (target: string, mode: 'line' | 'multi', value: string) =>
       editMarks ? { 'data-page-edit': `core:${target}`, 'data-edit-mode': mode, 'data-edit-value': value } : {};
 
@@ -3010,8 +3021,8 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                   <th>{tx("ไซส์")}</th>
                   <th>{tx("รอบอก (นิ้ว)")}</th>
                   <th>{tx("ความยาว (นิ้ว)")}</th>
-                  {/* the organizer's "แสดงจำนวนคงเหลือ" switch (30 Nov 2026) */}
-                  {selectedEvent.showProductStock !== false && <th className="num-col">{tx("คงเหลือ")}</th>}
+                  {/* this block's own switch decides (2 Dec 2026, user request "คุมเองได้เลย") */}
+                  {racePackStock && <th className="num-col">{tx("คงเหลือ")}</th>}
                 </tr>
               </thead>
               <tbody>
@@ -3025,7 +3036,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                       </td>
                       <td className="mono-num">{tx(spec.chestInch)}</td>
                       <td className="mono-num">{tx(spec.lengthInch)}</td>
-                      {selectedEvent.showProductStock !== false && (
+                      {racePackStock && (
                         <td className="num-col mono-num">
                           {left > 0 ? (
                             <strong className="text-forest">
@@ -3179,12 +3190,41 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
           <div className="event-editorial-col">
             {/* HERO COVER BANNER */}
             <section className="event-detail-hero">
-              <div className={`detail-cover-box ${selectedEvent.coverImageUrl ? 'has-banner' : ''}`}>
+              <div
+                className={`detail-cover-box ${heroEvent.coverImageUrl ? 'has-banner' : ''}${
+                  editMarks ? ' is-page-cover' : ''
+                }${editMarks && pagePreview.selected === 'cover' ? ' is-picked' : ''}`}
+                {...(editMarks
+                  ? {
+                      // editor preview: a click picks the cover, a double-click opens the file picker
+                      'data-page-cover': '',
+                      onClickCapture: (e: React.MouseEvent) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        pagePreview.pick('cover');
+                      },
+                    }
+                  : {})}
+              >
                 <EventCoverMedia
-                  event={selectedEvent}
+                  event={heroEvent}
                   illustrated
                   className="detail-cover-svg"
                 />
+                {editMarks && (
+                  <span className="page-cover-hint" aria-hidden="true">
+                    {heroEvent.coverImageUrl ? (
+                      <>
+                        <span className="page-cover-chip">{tx('ภาพปก')}</span>
+                        {pagePreview.selected === 'cover' && (
+                          <span className="page-cover-tip">{tx('ดับเบิลคลิกเพื่อเปลี่ยนรูป')}</span>
+                        )}
+                      </>
+                    ) : (
+                      <span className="page-cover-add">{tx('+ ใส่รูปปก')}</span>
+                    )}
+                  </span>
+                )}
                 <span className="kr-card-status">
                   {detailPhase ? (
                     <EventPhasePill phase={detailPhase} />

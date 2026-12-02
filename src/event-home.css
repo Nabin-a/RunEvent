@@ -679,3 +679,27 @@ button.eh-strip:focus-visible,
   color: var(--ink-secondary);
   font-variant-numeric: tabular-nums;
 }
+
+/* opening registration from the event home (2 Dec 2026: no platform review) */
+.eh-open {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.eh-open-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--line-medium);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+}
+
+.eh-open-confirm > span {
+  flex: 1 1 14rem;
+  font-size: 0.875rem;
+}

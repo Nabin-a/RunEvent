@@ -63,6 +63,9 @@ export const EventShirtSetsEditor: React.FC<{
   /** which shirt the sets are for (2 Dec 2026): the Finisher shirt has its own sets, no stock, and
    *  falls back to the standard tabs (never the organization's defaults) */
   kind?: 'race' | 'finisher';
+  /** the shirt stock page ("สต็อกเสื้อ", 2 Dec 2026): only the numbers per size; adding,
+   *  removing and pulling sets, and their distances, stay on "เสื้อและของที่ได้รับ" */
+  stockOnly?: boolean;
   onSave: (sets: EventShirtSet[]) => Promise<Result>;
   onOpenLibrary?: () => void;
   /** manage the organization's library in a dialog over this page (1 Dec 2026, user request) */
@@ -73,7 +76,7 @@ export const EventShirtSetsEditor: React.FC<{
     canEdit: boolean;
     onSave: (sets: OrgSizeSet[]) => Promise<Result>;
   };
-}> = ({ event, library, canEdit, compact, hideStock: hideStockProp, kind = 'race', onSave, onOpenLibrary, libraryManager }) => {
+}> = ({ event, library, canEdit, compact, hideStock: hideStockProp, kind = 'race', stockOnly = false, onSave, onOpenLibrary, libraryManager }) => {
   const finisher = kind === 'finisher';
   const hideStock = hideStockProp || finisher;
   const server = useMemo(() => (finisher ? event.finisherSets ?? [] : eventShirtSets(event)), [event, finisher]);
@@ -97,6 +100,8 @@ export const EventShirtSetsEditor: React.FC<{
   }, [server]);
 
   const editable = canEdit && event.status !== 'completed' && event.status !== 'cancelled';
+  // the set itself (library, distances, removing) is changed on the kit page, not the stock page
+  const setsEditable = editable && !stockOnly;
   const cats = event.categories;
   const used = new Set(draft.map((s) => s.fromSetId).filter(Boolean));
   const unusedLibrary = library.filter((l) => !used.has(l.id));
@@ -191,12 +196,12 @@ export const EventShirtSetsEditor: React.FC<{
                 {s.copiedAt ? txf('สำเนาจากคลัง {0}', formatBasisDate(s.copiedAt.slice(0, 10))) : tx('ชุดเดิมของงานนี้')}
               </span>
               <span className="ss-spacer" />
-              {editable && lib && (
+              {setsEditable && lib && (
                 <button type="button" className="btn-ghost-sm" onClick={() => patchSet(i, fromLibrary(lib, s))}>
                   <FaIcon name="rotate" /> {tx('ดึงค่าล่าสุดจากคลัง')}
                 </button>
               )}
-              {editable && (
+              {setsEditable && (
                 <button
                   type="button"
                   className="ss-icon is-danger"
@@ -219,7 +224,7 @@ export const EventShirtSetsEditor: React.FC<{
                       <input
                         type="checkbox"
                         checked={on}
-                        disabled={!editable}
+                        disabled={!setsEditable}
                         onChange={() => {
                           const cur = all ? cats.map((x) => x.id) : s.categoryIds!;
                           const next = on ? cur.filter((x) => x !== c.id) : [...cur, c.id];
@@ -315,7 +320,7 @@ export const EventShirtSetsEditor: React.FC<{
 
       {/* adding sets from the library: a button that opens a dialog (1 Dec 2026, user request
           "ss-picker ทำเป็น modal แทนได้ไหม") */}
-      {editable && (
+      {setsEditable && (
         <button type="button" className="ss-add-set" onClick={() => setPicking(true)}>
           <FaIcon name="plus" /> {tx('เพิ่มชุดจากคลัง')}
         </button>
@@ -366,7 +371,7 @@ export const EventShirtSetsEditor: React.FC<{
         <div className="ss-actions">
           {dirty && <span className="ss-muted">{tx('มีการแก้ไขที่ยังไม่ได้บันทึก')}</span>}
           <button type="button" className="btn-primary" disabled={!dirty || busy} onClick={() => void save()}>
-            {tx(busy ? 'กำลังบันทึก…' : finisher ? 'บันทึกเสื้อ Finisher' : 'บันทึกเสื้อแข่ง')}
+            {tx(busy ? 'กำลังบันทึก…' : finisher ? 'บันทึกเสื้อ Finisher' : stockOnly ? 'บันทึกจำนวนเสื้อ' : 'บันทึกเสื้อแข่ง')}
           </button>
         </div>
       )}

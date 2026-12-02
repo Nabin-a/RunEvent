@@ -833,6 +833,25 @@ export function seedDatabase(forceReset = false): void {
         eventId
       );
     }
+    // Idempotent migration (2 Dec 2026, user decision "ตัด flow ของผู้ดูแล platform ออกไปก่อน"): no
+    // platform review for now, so organizations left waiting are verified (the bank account stays
+    // as it was), the "(รอตรวจสอบผู้จัด)" mark leaves their names, and events lose the notes that
+    // said they wait for the platform.
+    for (const row of db
+      .prepare("SELECT id, name_th, detail_json FROM organizations WHERE verification_status = 'pending_review'")
+      .all() as { id: string; name_th: string; detail_json: string }[]) {
+      const org = JSON.parse(row.detail_json) as Record<string, unknown>;
+      const nameTh = String(org.nameTh ?? row.name_th).replace(/\s*\((องค์กรใหม่รอตรวจ|รอตรวจสอบผู้จัด)\)/g, '');
+      db.prepare(
+        "UPDATE organizations SET name_th = ?, verification_status = 'verified', workflow_status = 'APPROVED', detail_json = ? WHERE id = ?"
+      ).run(nameTh, JSON.stringify({ ...org, nameTh, verificationStatus: 'verified', workflowStatus: 'APPROVED' }), row.id);
+    }
+    for (const row of db.prepare('SELECT id, detail_json FROM events').all() as { id: string; detail_json: string }[]) {
+      const ev = JSON.parse(row.detail_json) as RaceEvent;
+      if (!ev.statusNote || !/ผู้ดูแลแพลตฟอร์ม/.test(ev.statusNote)) continue;
+      const { statusNote: _note, ...rest } = ev;
+      db.prepare('UPDATE events SET detail_json = ? WHERE id = ?').run(JSON.stringify(rest), row.id);
+    }
     // Idempotent migration: souvenirs added to the seed on 23 Nov 2026 reach databases
     // seeded earlier. Products already present (same id) are left untouched.
     for (const eventId of new Set(EXTRA_SOUVENIRS.map((p) => p.eventId))) {

@@ -25,6 +25,9 @@ import type { EventDetailPage } from '../types';
  *                  { type: 'kr-page-core-move', list, from, to } (an item of a built-in block's list, e.g.
  *                                                              `racepack`, `schedule`, `about.highlights`,
  *                                                              dragged from position `from` to `to`)
+ *                  { type: 'kr-page-cover-file' }           (the hero cover was double-clicked: open the
+ *                                                              file picker; a click picks key 'cover')
+ *                  { type: 'kr-page-cover-drop', file }     (a picture file was dropped on the hero cover)
  */
 export const PREVIEW_PARAM = 'page';
 
@@ -365,6 +368,13 @@ export function usePagePreview(): PagePreviewState {
     // a double-click that reaches the page itself (no drag layer over it) edits too
     const onDbl = (e: MouseEvent) => {
       if (lookOnly) return;
+      // the hero cover: a double-click opens the editor's file picker (2 Dec 2026, approved
+      // output/cover-in-preview-mockup)
+      if ((e.target as Element | null)?.closest('[data-page-cover]')) {
+        e.preventDefault();
+        post({ type: 'kr-page-cover-file' });
+        return;
+      }
       const el = (e.target as Element | null)?.closest<HTMLElement>('[data-page-edit]');
       if (!el) return;
       e.preventDefault();
@@ -530,7 +540,7 @@ export function usePagePreview(): PagePreviewState {
       const t = e.target as Element | null;
       if (!t || t.closest('.page-inline-edit')) return;
       e.preventDefault();
-      if (e.type === 'click' && t.closest('[data-page-key], [data-page-card]')) return;
+      if (e.type === 'click' && t.closest('[data-page-key], [data-page-card], [data-page-cover]')) return;
       e.stopPropagation();
     };
     const types = ['click', 'auxclick', 'submit'] as const;
@@ -542,9 +552,10 @@ export function usePagePreview(): PagePreviewState {
       if (t?.closest('.page-inline-edit')) return; // the text box keeps copy / paste
       e.preventDefault();
       const card = t?.closest('[data-page-card]');
+      const cover = t?.closest('[data-page-cover]');
       const item = t?.closest<HTMLElement>('[data-page-item]');
       const block = t?.closest<HTMLElement>('[data-page-key]');
-      const key = card ? 'card' : item ? `item:${item.dataset.pageItem}` : (block?.dataset.pageKey ?? null);
+      const key = card ? 'card' : cover ? 'cover' : item ? `item:${item.dataset.pageItem}` : (block?.dataset.pageKey ?? null);
       post({ type: 'kr-page-context', key, x: e.clientX, y: e.clientY });
     };
     document.addEventListener('contextmenu', onMenu, true);
@@ -573,13 +584,58 @@ export function usePagePreview(): PagePreviewState {
     return () => document.removeEventListener('mouseover', onOver);
   }, [active]);
 
+  // a picture file dropped on the hero cover becomes the new cover (2 Dec 2026, approved
+  // output/cover-in-preview-mockup); a file dropped anywhere else is ignored, so the browser never
+  // opens it in place of the page
+  useEffect(() => {
+    if (!active || readOnly) return;
+    const hasFiles = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes('Files');
+    const coverOf = (e: DragEvent) => (e.target as Element | null)?.closest<HTMLElement>('[data-page-cover]') ?? null;
+    let lit: HTMLElement | null = null;
+    const light = (el: HTMLElement | null) => {
+      if (lit === el) return;
+      lit?.classList.remove('is-file-over');
+      el?.classList.add('is-file-over');
+      lit = el;
+    };
+    const onOver = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      const cover = coverOf(e);
+      if (e.dataTransfer) e.dataTransfer.dropEffect = cover ? 'copy' : 'none';
+      light(cover);
+    };
+    const onLeave = (e: DragEvent) => {
+      if (!e.relatedTarget) light(null);
+    };
+    const onDrop = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      const cover = coverOf(e);
+      light(null);
+      const file = e.dataTransfer?.files?.[0];
+      if (cover && file) post({ type: 'kr-page-cover-drop', file });
+    };
+    document.addEventListener('dragover', onOver);
+    document.addEventListener('dragleave', onLeave);
+    document.addEventListener('drop', onDrop);
+    return () => {
+      document.removeEventListener('dragover', onOver);
+      document.removeEventListener('dragleave', onLeave);
+      document.removeEventListener('drop', onDrop);
+      light(null);
+    };
+  }, [active, readOnly]);
+
   // follow the block picked in the editor
   useEffect(() => {
     if (!active || !selected) return;
     const target =
       selected === 'card'
         ? document.querySelector('[data-page-card]')
-        : selected.startsWith('item:')
+        : selected === 'cover'
+          ? document.querySelector('[data-page-cover]')
+          : selected.startsWith('item:')
           ? document.querySelector(`[data-page-item="${CSS.escape(selected.slice(5))}"]`)
           : document.querySelector(`[data-page-key="${CSS.escape(selected)}"]`);
     // already (partly) on screen, e.g. just clicked in the preview: keep the page still, or the

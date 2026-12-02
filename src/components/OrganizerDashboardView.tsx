@@ -48,6 +48,7 @@ import { FeeBearerPicker } from './FeeBearerPicker';
 import { EventPricingView } from './EventPricingView';
 import { EventSetupForm, type EventSetupPayload } from './EventSetupForm';
 import { EventKitView } from './EventKitView';
+import { EventStockView } from './EventStockView';
 import { OrgSizeSetsView } from './OrgSizeSetsView';
 import {
   OrganizerMobileContext,
@@ -77,6 +78,8 @@ export type OrgSection =
   | 'evt_page_editor'
   /** shirts, kit shipping fee and production quote (split from evt_pricing_quota, 24 Nov 2026) */
   | 'evt_kit'
+  /** race shirts per size: open / booked / left, and the "show stock" switch (2 Dec 2026) */
+  | 'evt_stock'
   /** registration form editor (mounted by the form editor work, 24 Nov 2026) */
   | 'evt_form_editor'
   /** the event page and the registration form in one editor, with publishing states (27 Nov 2026) */
@@ -106,7 +109,7 @@ interface OrganizerDashboardViewProps {
   /** "ข้อมูลงาน": name, race day, place and distances (28 Nov 2026) */
   onSaveEventSetup: (eventId: string, payload: EventSetupPayload) => Promise<{ ok: boolean; error?: string }>;
   onDuplicateEventWithoutPii: (eventId: string) => void;
-  onCompleteDraftReadinessAndSubmit: (eventId: string) => void;
+  onOpenRegistration: (eventId: string) => Promise<{ ok: boolean; error?: string }>;
   onUpdateFeeBearerPolicy: (eventId: string, policy: FeeBearerPolicy) => void;
   /** runners see how many are left, or not (30 Nov 2026: one switch, on the shop page) */
   onSetShowStock?: (eventId: string, on: boolean) => Promise<{ ok: boolean; error?: string }>;
@@ -431,7 +434,7 @@ export const OrganizerDashboardView: React.FC<OrganizerDashboardViewProps> = ({
   onCreateDraftEvent,
   onSaveEventSetup,
   onDuplicateEventWithoutPii,
-  onCompleteDraftReadinessAndSubmit,
+  onOpenRegistration,
   onUpdateFeeBearerPolicy,
   onAddEventProduct,
   onSetShowStock,
@@ -1102,7 +1105,7 @@ export const OrganizerDashboardView: React.FC<OrganizerDashboardViewProps> = ({
                   window.scrollTo({ top: 0 });
                 }}
                 onDrillDown={handleDrillDown}
-                onSubmitDraft={() => onCompleteDraftReadinessAndSubmit(selectedEvent.id)}
+                onOpenRegistration={() => onOpenRegistration(selectedEvent.id)}
               />
             )}
 
@@ -1129,7 +1132,7 @@ export const OrganizerDashboardView: React.FC<OrganizerDashboardViewProps> = ({
                 registrations={orgRegistrations.filter((r) => r.eventId === selectedEvent.id)}
                 canEdit={canManageEventConfig}
                 onSaveCategoryQuota={(categoryId, next) => onUpdateCategoryQuota(selectedEvent.id, categoryId, next)}
-                onOpenFormEditor={() => onSelectSection('evt_studio')}
+                onSaveShippingFee={(fee) => onUpdateEventKitShipping(selectedEvent.id, fee)}
                 totalQuotaControl={
                   <div className="total-quota-banner">
                     <TotalQuotaSwitch
@@ -1170,18 +1173,31 @@ export const OrganizerDashboardView: React.FC<OrganizerDashboardViewProps> = ({
               />
             )}
 
-            {selectedEvent && activeSection === 'evt_kit' && (
+            {/* "เสื้อและของที่ได้รับ" with two tabs, "ตั้งค่า" (evt_kit) and "สต็อก" (evt_stock)
+                (2 Dec 2026, user request "รวมแบบมีแท็บ") */}
+            {selectedEvent && (activeSection === 'evt_kit' || activeSection === 'evt_stock') && (
               <EventKitView
                 key={selectedEvent.id}
+                tab={activeSection === 'evt_stock' ? 'stock' : 'setup'}
+                onTab={(t) => onSelectSection(t === 'stock' ? 'evt_stock' : 'evt_kit')}
+                stock={
+                  <EventStockView
+                    event={selectedEvent}
+                    platformSizes={platformProfileConfig.shirtSizes}
+                    canEdit={canManageEventConfig}
+                    librarySets={activeOrg.sizeSets ?? []}
+                    onSaveShirtSets={onSaveEventShirtSets ? (sets) => onSaveEventShirtSets(selectedEvent.id, sets) : undefined}
+                    onUpdateShirtConfig={
+                      onUpdateEventShirtConfig ? (patch) => onUpdateEventShirtConfig(selectedEvent.id, patch) : undefined
+                    }
+                    onOpenKit={() => onSelectSection('evt_kit')}
+                  />
+                }
                 event={selectedEvent}
                 registrations={orgRegistrations.filter((r) => r.eventId === selectedEvent.id)}
                 productionInquiries={productionInquiries.filter((q) => q.eventId === selectedEvent.id)}
-                platformSizes={platformProfileConfig.shirtSizes}
                 canEdit={canManageEventConfig}
-                onUpdateShirtConfig={
-                  onUpdateEventShirtConfig ? (patch) => onUpdateEventShirtConfig(selectedEvent.id, patch) : undefined
-                }
-                onSaveShippingFee={(fee) => onUpdateEventKitShipping(selectedEvent.id, fee)}
+                onOpenPricing={() => onSelectSection('evt_pricing_quota')}
                 onRequestQuote={(q) =>
                   onCreateEventProductionQuote({
                     orgId: activeOrg.id,
@@ -1267,6 +1283,7 @@ export const OrganizerDashboardView: React.FC<OrganizerDashboardViewProps> = ({
                 event={selectedEvent}
                 registrations={orgRegistrations.filter((r) => r.eventId === selectedEvent.id)}
                 payouts={payouts.filter((p) => p.eventId === selectedEvent.id)}
+                merchOrders={orgMerchOrders.filter((m) => m.eventId === selectedEvent.id)}
                 metrics={eventMetrics}
                 timeWindow={timeWindow}
                 initialFilter={financeSubFilter}

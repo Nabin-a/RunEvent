@@ -50,24 +50,31 @@ export const WheelColumn: React.FC<WheelColumnProps> = ({
 }) => {
   const ref = useRef<HTMLDivElement | null>(null);
   const settleTimer = useRef<number | null>(null);
+  // true only while rollTo drives the wheel frame by frame
   const programmatic = useRef(false);
+  // the latest value and handler, so a settle timer set during an older render never acts on
+  // a stale value
+  const selRef = useRef(selectedIndex);
+  selRef.current = selectedIndex;
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
   const baseId = useId();
   const itemH = () =>
     (ref.current?.querySelector('.wheel-item') as HTMLElement | null)?.offsetHeight ||
     FALLBACK_ITEM_HEIGHT;
 
+  /* A scroll the code makes is not shut out of handleScroll by a timer any more (2 Dec 2026, bug
+     "scroll ไม่ติด"): the old 260 ms window after each snap swallowed the next flick, so the wheel
+     stopped on a row the value never followed. A scroll that lands on the current value changes
+     nothing anyway. */
   const scrollToIndex = useCallback((index: number, smooth: boolean) => {
     const el = ref.current;
     if (!el) return;
-    programmatic.current = true;
     // list: bring the row to the middle where there is room, never past the first / last row
     const top = list
       ? Math.max(0, Math.min(index * itemH() - (el.clientHeight - itemH()) / 2, el.scrollHeight - el.clientHeight))
       : index * itemH();
     el.scrollTo({ top, behavior: smooth ? 'smooth' : 'auto' });
-    window.setTimeout(() => {
-      programmatic.current = false;
-    }, smooth ? 260 : 30);
   }, [list]);
 
   // Keep the wheel aligned with the selected value (initial open and external changes).
@@ -96,7 +103,7 @@ export const WheelColumn: React.FC<WheelColumnProps> = ({
       const el = ref.current;
       if (!el) return;
       const idx = Math.max(0, Math.min(items.length - 1, Math.round(el.scrollTop / itemH())));
-      if (idx !== selectedIndex) onChange(idx);
+      if (idx !== selRef.current) onChangeRef.current(idx);
       // Snap exactly onto the row in browsers without scroll-snap support.
       if (Math.abs(el.scrollTop - idx * itemH()) > 1) scrollToIndex(idx, true);
     }, 110);
@@ -142,7 +149,7 @@ export const WheelColumn: React.FC<WheelColumnProps> = ({
       rolling.current = null;
       el.style.scrollSnapType = '';
       programmatic.current = false;
-      onChange(idx);
+      onChangeRef.current(idx);
       done();
     };
     rolling.current = window.requestAnimationFrame(frame);
@@ -221,6 +228,8 @@ interface WheelSheetProps {
   onEscape?: () => void;
   /** a press on this element is not "outside" (e.g. the field's own text input) */
   ignoreRef?: React.RefObject<HTMLElement | null>;
+  /** a button under the wheels that calls onDone (when there are no Cancel / Done buttons) */
+  confirmLabel?: string;
 }
 
 export const WheelSheet: React.FC<WheelSheetProps> = ({
@@ -235,6 +244,7 @@ export const WheelSheet: React.FC<WheelSheetProps> = ({
   actions = true,
   onEscape,
   ignoreRef,
+  confirmLabel,
 }) => {
   const sheetRef = useRef<HTMLDivElement | null>(null);
   // Desktop popover opens upward when there is no room below (like a native select).
@@ -333,6 +343,13 @@ export const WheelSheet: React.FC<WheelSheetProps> = ({
           <div className="wheel-highlight" aria-hidden="true" />
           {children}
         </div>
+        {confirmLabel && !actions && (
+          <div className="wheel-footer wheel-confirm">
+            <button type="button" className="wheel-confirm-btn" onClick={onDone}>
+              {confirmLabel}
+            </button>
+          </div>
+        )}
         {onClear && (
           <div className="wheel-footer">
             <button type="button" className="wheel-clear-btn" onClick={onClear}>

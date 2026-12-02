@@ -10265,6 +10265,31 @@ button.mstep-list-btn:hover {
 .wheel-sheet.wheel-sheet-time {
   width: max(100%, 16rem);
 }
+/* desktop: confirm the time and close (2 Dec 2026, user request) */
+.wheel-footer.wheel-confirm {
+  padding: 0.5rem 0.6rem 0.6rem;
+}
+.wheel-confirm-btn {
+  width: 100%;
+  min-height: 2.5rem;
+  border: 1px solid var(--vermilion);
+  border-radius: var(--radius-sm);
+  background: var(--vermilion);
+  color: var(--on-accent);
+  font-family: var(--font-body);
+  font-size: 0.9375rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+.wheel-confirm-btn:hover {
+  background: var(--vermilion-hover);
+  border-color: var(--vermilion-hover);
+}
+.wheel-confirm-btn:focus-visible {
+  outline: 2px solid var(--ink-primary);
+  outline-offset: 2px;
+}
 
 /* motion of the time wheels (2 Dec 2026): the rows' tilt and fade are set from the wheel's
    position by TimeOfDayInput, a click further away rolls the wheel there (WheelColumn); here the
@@ -19842,4 +19867,45 @@ body:has(.app-root.is-public) {
   line-height: 1.5;
   vertical-align: 0.1em;
   white-space: nowrap;
+}
+
+/* page editor, "สิ่งที่ได้รับและไซส์เสื้อ": the size table's stock column as a switch card at the top
+   of the panel (2 Dec 2026, user request "ทำให้เห็นเด่นชัดกว่านี้") */
+.pe-stock-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin: 0 0 0.85rem;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--line-medium);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+}
+
+.pe-stock-toggle.is-on {
+  border-color: var(--forest);
+  background: var(--mint-soft);
+}
+
+.pe-stock-toggle label {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.pe-stock-toggle strong {
+  font-size: 0.9375rem;
+  color: var(--ink-primary);
+}
+
+.pe-stock-toggle span {
+  font-size: 0.8125rem;
+  color: var(--ink-secondary);
+}
+
+.pe-stock-toggle .acct-switch:focus-visible {
+  outline: 2px solid var(--ink-primary);
+  outline-offset: 2px;
 }

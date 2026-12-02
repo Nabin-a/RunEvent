@@ -46,6 +46,7 @@ import {
   sizeSetTypeLabel,
   usageKey,
 } from '../src/utils/shirtSets';
+import { openRegistrationChecks } from '../src/utils/eventReadiness';
 import { normalizeDetailPage, normalizePageContent } from '../src/data/eventDetailLayout';
 import { missingRequiredData } from '../src/data/eventPageConvert';
 import { answeredIndex, normalizeForm, validateAnswers, standardProblem } from '../src/data/registrationForm';
@@ -896,8 +897,10 @@ app.post('/api/auth/register-organizer', (req, res) => {
     nameTh: String(p.orgNameTh ?? '').trim(),
     nameEn: String(p.orgNameEn ?? '').trim(),
     province: String(p.province ?? 'เชียงใหม่'),
-    verificationStatus: 'pending_review',
-    workflowStatus: 'SUBMITTED',
+    // no platform review of new organizers for now (2 Dec 2026, user decision); the bank account
+    // still counts as not ready, since nobody has checked it
+    verificationStatus: 'verified',
+    workflowStatus: 'APPROVED',
     referenceNumber: refNo,
     orgType: p.orgType,
     businessRegNumber: p.businessRegNumber,
@@ -924,14 +927,14 @@ app.post('/api/auth/register-organizer', (req, res) => {
     verificationHistory: [
       {
         id: `vh-${Date.now()}`,
-        status: 'SUBMITTED',
+        status: 'APPROVED',
         actorName: `${p.firstName ?? ''} ${p.lastName ?? ''}`.trim(),
-        note: `ยื่นคำขอขึ้นทะเบียนผู้จัดงาน (${p.orgType}) พร้อมเอกสาร ${(p.documents ?? []).length} รายการ`,
+        note: `ขึ้นทะเบียนผู้จัดงาน (${p.orgType}) พร้อมเอกสาร ${(p.documents ?? []).length} รายการ`,
         timestamp: nowThaiStamp(),
       },
     ],
     submittedAt: nowThaiStamp(),
-    payoutBankSummary: 'รอ Platform Owner ตรวจสอบเอกสารนิติบุคคลและบัญชีรับเงิน',
+    payoutBankSummary: 'ยังไม่ได้ยืนยันบัญชีรับเงิน',
     payoutReady: false,
     contactEmail: String(p.orgEmail || email),
   };
@@ -1537,13 +1540,13 @@ app.post('/api/organizations', (req, res) => {
   const newOrg: Organization = {
     id: freshId('organizations', req.body?.id, `org-custom-${Date.now()}`),
     code: `ORG-NEW-0${orgCount + 1}`,
-    nameTh: orgNameTh.includes('(รอตรวจสอบผู้จัด)')
-      ? orgNameTh
-      : `${orgNameTh} (รอตรวจสอบผู้จัด)`,
+    // no "(รอตรวจสอบผู้จัด)" and no platform review for now (2 Dec 2026, user decision)
+    nameTh: orgNameTh.replace(/\s*\(รอตรวจสอบผู้จัด\)/g, ''),
     nameEn: orgNameTh,
     province,
-    verificationStatus: 'pending_review',
-    payoutBankSummary: 'รอยืนยันเอกสารผู้จัดและบัญชีธนาคารรับยอดนำส่ง',
+    verificationStatus: 'verified',
+    workflowStatus: 'APPROVED',
+    payoutBankSummary: 'ยังไม่ได้ยืนยันบัญชีรับเงิน',
     payoutReady: false,
     contactEmail: user.contactEmail ?? 'pending@demo.local',
   };
@@ -3100,23 +3103,8 @@ function firstSetupError(e: SetupErrors): string | null {
   return row ? `ระยะที่ ${Number(row[0]) + 1}: ${Object.values(row[1])[0]}` : null;
 }
 
-/** what a new draft still lacks before review, worked out from its own data */
-function draftChecks(ev: RaceEvent): RaceEvent['readinessChecks'] {
-  return [
-    {
-      id: 'chk-venue',
-      label: 'ใส่สถานที่ปล่อยตัว',
-      passed: Boolean(ev.venue.trim()),
-      fixTargetHint: 'แก้ที่เมนู ข้อมูลงาน',
-    },
-    {
-      id: 'chk-shirts',
-      label: 'เปิดจองเสื้ออย่างน้อย 1 ไซซ์',
-      passed: ev.shirtStocks.some((s) => s.total > 0),
-      fixTargetHint: 'แก้ที่เมนู เสื้อและของที่ได้รับ',
-    },
-  ];
-}
+/** what a draft still lacks before it opens for registration (shared with the event home page) */
+const draftChecks = (ev: RaceEvent): RaceEvent['readinessChecks'] => openRegistrationChecks(ev);
 
 app.post('/api/events', (req, res) => {
   const { user } = resolveSessionUser(req);
@@ -3658,7 +3646,11 @@ app.post('/api/events/:id/duplicate', (req, res) => {
   return okSnapshot(res, user!.id, { event: copyEv });
 });
 
-app.post('/api/events/:id/submit-review', (req, res) => {
+/* The organizer opens registration (2 Dec 2026, user decision "ตัด flow ของผู้ดูแล platform ออกไป
+   ก่อน ... ทุกขั้นตอน"): no platform review step. The readiness checks are worked out again from the
+   event's own data and must all pass; nothing is marked passed or filled in on the organizer's
+   behalf. A draft, or an event left waiting for the old review, becomes "published". */
+app.post('/api/events/:id/open-registration', (req, res) => {
   const { user } = resolveSessionUser(req);
   const evRow = db
     .prepare('SELECT detail_json FROM events WHERE id = ?')
@@ -3666,24 +3658,32 @@ app.post('/api/events/:id/submit-review', (req, res) => {
   if (!evRow) return res.status(404).json({ ok: false, error: 'ไม่พบงานวิ่ง' });
   const target = JSON.parse(evRow.detail_json) as RaceEvent;
   if (!hasOrgRole(user, target.organizationId, ['owner', 'event_manager'], target.id)) {
-    return res.status(403).json({ ok: false, error: 'ไม่มีสิทธิ์ส่งตรวจงานวิ่งนี้' });
+    return res.status(403).json({ ok: false, error: 'ไม่มีสิทธิ์เปิดรับสมัครงานวิ่งนี้' });
+  }
+  if (target.status !== 'draft' && target.status !== 'in_review') {
+    return res.status(409).json({ ok: false, error: 'งานนี้ไม่ได้อยู่ในสถานะแบบร่าง' });
+  }
+  const checks = draftChecks(target);
+  const missing = checks.filter((c) => !c.passed);
+  if (missing.length > 0) {
+    upsertEventRow({ ...target, readinessChecks: checks });
+    return res.status(400).json({
+      ok: false,
+      error: `ยังเปิดรับสมัครไม่ได้: ${missing.map((c) => c.label).join(', ')}`,
+    });
   }
   const updated: RaceEvent = {
     ...target,
-    status: 'in_review',
-    rulesVersion: 'v1.0-submitted',
-    statusNote: 'ส่งตรวจความพร้อมเรียบร้อยแล้ว รอผู้ดูแลแพลตฟอร์มอนุมัติเปิดรับสมัคร',
-    shirtStocks: target.shirtStocks.map((s) =>
-      s.size === '2XL' && s.total === 0 ? { ...s, total: 10 } : s
-    ),
-    readinessChecks: target.readinessChecks.map((c) => ({ ...c, passed: true })),
+    status: 'published',
+    statusNote: undefined,
+    readinessChecks: checks,
   };
   upsertEventRow(updated);
   recordAudit(
     user,
     target.organizationId,
-    `ส่งงาน ${target.code} เข้าคิวตรวจอนุมัติเผยแพร่`,
-    'draft -> in_review',
+    `เปิดรับสมัครงาน ${target.code}`,
+    `${target.status} -> published`,
     target.id
   );
   return okSnapshot(res, user!.id);

@@ -35,7 +35,8 @@ export const EventStatusBadge: React.FC<{ status: EventStatus }> = ({
       icon: <IconClock size={14} />,
     },
     in_review: {
-      label: 'รอตรวจอนุมัติเผยแพร่',
+      // no platform review since 2 Dec 2026; an event left in this state opens like a draft
+      label: 'แบบร่าง (รอเปิดรับสมัคร)',
       tone: 'badge-amber',
       icon: <IconClock size={14} />,
     },

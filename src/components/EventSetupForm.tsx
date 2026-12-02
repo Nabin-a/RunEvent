@@ -269,9 +269,10 @@ export const EventSetupForm: React.FC<Props> = ({
   };
   const bodyRef = useRef<HTMLDivElement>(null);
   const isModal = layout === 'modal';
+  // the dialog closes only from ยกเลิก or the X (2 Dec 2026, user request): Escape and a click on
+  // the backdrop do not close it; Escape still steps back from the confirm step
   useEscapeToClose(() => {
-    if (isModal && !confirming) requestClose();
-    else if (isModal && confirming) setConfirming(false);
+    if (isModal && confirming) setConfirming(false);
   });
   useEffect(() => {
     if (!isModal) return;
@@ -307,7 +308,7 @@ export const EventSetupForm: React.FC<Props> = ({
               {tx(
                 isEdit
                   ? 'ข้อมูลหลักที่ขึ้นบนหน้างาน ใบสมัคร และใบยืนยัน'
-                  : 'กรอกเท่าที่รู้ตอนนี้ แก้ได้ทุกช่องจนกว่าจะส่งตรวจ นักวิ่งยังไม่เห็นงานนี้'
+                  : 'กรอกเท่าที่รู้ตอนนี้ แก้ได้ทุกช่อง นักวิ่งยังไม่เห็นงานนี้จนกว่าคุณจะเปิดรับสมัคร'
               )}
             </p>
           </div>
@@ -733,7 +734,7 @@ export const EventSetupForm: React.FC<Props> = ({
             </div>
             <div className="ef-btns">
               {onCancel && (
-                <button type="button" className="oe-btn" onClick={onCancel}>
+                <button type="button" className="oe-btn" onClick={isModal ? requestClose : onCancel}>
                   {tx('ยกเลิก')}
                 </button>
               )}
@@ -747,12 +748,7 @@ export const EventSetupForm: React.FC<Props> = ({
   // "สร้างงานใหม่" opens over the event list (30 Nov 2026, user request "สร้างงานใหม่ทำเป็น modal")
   if (layout === 'modal') {
     return createPortal(
-      <div
-        className="runner-modal-backdrop ef-modal-backdrop"
-        onMouseDown={(e) => {
-          if (e.target === e.currentTarget) requestClose();
-        }}
-      >
+      <div className="runner-modal-backdrop ef-modal-backdrop">
         <div className="runner-modal-dialog ef-modal" role="dialog" aria-modal="true" aria-labelledby="ef-h" aria-describedby="ef-h-sub">
           <form className="runner-modal-form ef-form" noValidate onSubmit={onSubmit}>
             <div className="runner-modal-header">
@@ -761,7 +757,7 @@ export const EventSetupForm: React.FC<Props> = ({
                   {tx('สร้างงานใหม่')}
                 </h2>
                 <p id="ef-h-sub" className="ef-sub">
-                  {tx('กรอกเท่าที่รู้ตอนนี้ แก้ได้ทุกช่องจนกว่าจะส่งตรวจ นักวิ่งยังไม่เห็นงานนี้')}
+                  {tx('กรอกเท่าที่รู้ตอนนี้ แก้ได้ทุกช่อง นักวิ่งยังไม่เห็นงานนี้จนกว่าคุณจะเปิดรับสมัคร')}
                 </p>
               </div>
               <button type="button" className="runner-modal-close-btn" aria-label={tx('ปิดหน้าต่างสร้างงาน')} onClick={requestClose}>
@@ -831,8 +827,8 @@ export const EventSetupForm: React.FC<Props> = ({
                 </li>
                 <li>
                   <span>
-                    <strong>{tx('ส่งตรวจ')}</strong>
-                    {tx('ทีมแพลตฟอร์มตรวจก่อนเปิดรับสมัคร')}
+                    <strong>{tx('เปิดรับสมัคร')}</strong>
+                    {tx('กดเปิดเองที่หน้าหลักของงานเมื่อพร้อม')}
                   </span>
                 </li>
               </ol>

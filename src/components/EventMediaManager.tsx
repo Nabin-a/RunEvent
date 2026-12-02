@@ -36,9 +36,13 @@ export function readFileAsDataUrl(file: File): Promise<string> {
 /** ย่อรูปให้ด้านยาวไม่เกิน 1600px และบีบอัดเป็น JPEG เพื่อลดขนาดข้อมูลที่จัดเก็บ */
 export async function downscaleImage(dataUrl: string, maxEdge = 1600, type: 'image/jpeg' | 'image/png' = 'image/jpeg'): Promise<string> {
   const img = new Image();
-  img.decoding = 'async';
-  img.src = dataUrl;
-  await img.decode();
+  // wait for load, not img.decode(): decode() can stay pending while the page is not being painted
+  // (2 Dec 2026: a cover dropped in the page editor never finished in a background preview)
+  await new Promise<void>((resolve, reject) => {
+    img.onload = () => resolve();
+    img.onerror = () => reject(new Error('image'));
+    img.src = dataUrl;
+  });
   const scale = Math.min(1, maxEdge / Math.max(img.naturalWidth, img.naturalHeight));
   const w = Math.max(1, Math.round(img.naturalWidth * scale));
   const h = Math.max(1, Math.round(img.naturalHeight * scale));

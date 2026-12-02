@@ -913,3 +913,61 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* "เสื้อและของที่ได้รับ": two tabs, set up once / stock per size (2 Dec 2026, user request
+   "รวมแบบมีแท็บ"); the same segmented look as the check-in tabs */
+.kt-tabs {
+  display: inline-grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(8rem, 1fr);
+  align-self: flex-start;
+  max-width: 100%;
+  border: 1px solid var(--line-medium);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--bg-surface);
+}
+
+.kt-tabs button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 44px;
+  padding: 0 1rem;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: 0.9375rem;
+  color: var(--ink-secondary);
+  cursor: pointer;
+}
+
+.kt-tabs button:hover:not(.is-active) {
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
+}
+
+.kt-tabs button.is-active {
+  background: var(--brand);
+  color: var(--on-accent);
+  font-weight: 700;
+}
+
+.kt-tabs button:focus-visible {
+  outline: 3px solid var(--brand);
+  outline-offset: -3px;
+}
+
+.kt-tabpanel {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+@media (max-width: 40rem) {
+  .kt-tabs {
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+  }
+}

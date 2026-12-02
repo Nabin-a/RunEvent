@@ -11,6 +11,7 @@ import type { RaceEvent, RegistrationRecord, TimeWindowFilter } from '../types';
 import type { ScopedLedgerMetrics } from '../utils/pricing';
 import { formatThb } from '../utils/pricing';
 import { isTotalQuotaEnabled } from '../utils/eventConfig';
+import { openRegistrationChecks } from '../utils/eventReadiness';
 import type { OrgSection } from './OrganizerDashboardView';
 import { FaIcon } from './FaIcon';
 import { tx, txf } from '../i18n';
@@ -28,7 +29,8 @@ interface Props {
   canManageEventConfig: boolean;
   onNavigate: (section: OrgSection) => void;
   onDrillDown: (target: DrillTarget) => void;
-  onSubmitDraft: () => void;
+  /** the organizer opens registration (no platform review since 2 Dec 2026) */
+  onOpenRegistration: () => Promise<{ ok: boolean; error?: string }>;
 }
 
 const DAY = 86400000;
@@ -546,12 +548,28 @@ export const EventHomeView: React.FC<Props> = ({
   canManageEventConfig,
   onNavigate,
   onDrillDown,
-  onSubmitDraft,
+  onOpenRegistration,
 }) => {
   const stage = useStage(event);
   const places = isTotalQuotaEnabled(event)
     ? event.totalEventQuota
     : event.categories.reduce((s, c) => s + c.categoryQuota, 0);
+
+  // a draft, or an event left waiting for the old platform review, opens when these all pass
+  const notOpen = event.status === 'draft' || event.status === 'in_review';
+  const checks = useMemo(() => openRegistrationChecks(event), [event]);
+  const missingChecks = checks.filter((c) => !c.passed).length;
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [opening, setOpening] = useState(false);
+  const [openError, setOpenError] = useState('');
+  const openNow = async () => {
+    setOpening(true);
+    setOpenError('');
+    const res = await onOpenRegistration();
+    setOpening(false);
+    setConfirmOpen(false);
+    if (!res.ok) setOpenError(res.error ?? tx('เปิดรับสมัครไม่สำเร็จ ลองอีกครั้ง'));
+  };
 
   const tasks: Task[] = useMemo(() => {
     const out: Task[] = [];
@@ -565,14 +583,12 @@ export const EventHomeView: React.FC<Props> = ({
         actionLabel: 'ไปตรวจคำขอคืนเงิน',
       });
     }
-    if (event.status === 'draft') {
-      const missing = event.readinessChecks.filter((c) => !c.passed).length;
-      if (missing > 0) {
-        out.push({ id: 'draft', tone: 'todo', text: txf('แบบร่างยังขาด {0} ส่วนก่อนส่งตรวจ', missing) });
-      }
-    }
-    if (event.status === 'in_review') {
-      out.push({ id: 'review', tone: 'wait', text: tx('รอแพลตฟอร์มตรวจก่อนเผยแพร่ ไม่ต้องทำอะไรเพิ่ม') });
+    if (notOpen) {
+      out.push(
+        missingChecks > 0
+          ? { id: 'draft', tone: 'todo', text: txf('แบบร่างยังขาด {0} ส่วนก่อนเปิดรับสมัคร', missingChecks) }
+          : { id: 'draft', tone: 'todo', text: tx('พร้อมเปิดรับสมัครแล้ว กดเปิดรับสมัครด้านล่าง') }
+      );
     }
     if (canManageEventConfig && metrics.unassignedBibCount > 0) {
       out.push({
@@ -594,12 +610,12 @@ export const EventHomeView: React.FC<Props> = ({
           id: `shirt-${s.size}`,
           tone: 'todo',
           text: txf('เสื้อไซซ์ {0} เหลือ {1} ตัว', s.size, Math.max(0, s.total - s.reservedOrConfirmed)),
-          action: () => onNavigate('evt_kit'),
+          action: () => onNavigate('evt_stock'),
           actionLabel: 'ไปดูสต็อกเสื้อ',
         })
       );
     return out;
-  }, [registrations, event, metrics.unassignedBibCount, canViewFinance, canManageEventConfig, onDrillDown, onNavigate]);
+  }, [registrations, event, notOpen, missingChecks, metrics.unassignedBibCount, canViewFinance, canManageEventConfig, onDrillDown, onNavigate]);
 
   const stageLabels = ['เตรียมงาน', 'เปิดรับสมัคร', 'รับอุปกรณ์และวันงาน', 'หลังงาน'];
   const stopped = event.status === 'suspended' || event.status === 'cancelled';
@@ -625,9 +641,6 @@ export const EventHomeView: React.FC<Props> = ({
                   <span>{tx(l)}</span>
                   {state === 'now' && i === 1 && stage.daysToClose !== null && stage.daysToClose >= 0 && (
                     <span className="eh-stage-extra">{txf('อีก {0} วันปิดรับ', stage.daysToClose)}</span>
-                  )}
-                  {state === 'now' && i === 0 && event.status === 'in_review' && (
-                    <span className="eh-stage-extra">{tx('รอตรวจ')}</span>
                   )}
                 </li>
               );
@@ -660,7 +673,7 @@ export const EventHomeView: React.FC<Props> = ({
           <ul className="eh-strips">
             {tasks.map((t) => {
               const icon = t.tone === 'urgent' ? 'triangle-exclamation' : t.tone === 'wait' ? 'hourglass-half' : 'clock';
-              const tag = t.tone === 'urgent' ? 'ด่วน' : t.tone === 'wait' ? 'รอแพลตฟอร์ม' : 'ควรทำ';
+              const tag = t.tone === 'urgent' ? 'ด่วน' : t.tone === 'wait' ? 'รอ' : 'ควรทำ';
               const body = (
                 <>
                   <FaIcon name={icon} />
@@ -691,25 +704,21 @@ export const EventHomeView: React.FC<Props> = ({
         )}
       </section>
 
-      {event.status === 'draft' && (
+      {notOpen && (
         <section className="eh-panel" aria-labelledby="eh-ready-h">
           <div className="eh-panel-head">
-            <h2 id="eh-ready-h">{tx('ความพร้อมก่อนส่งตรวจ')}</h2>
+            <h2 id="eh-ready-h">{tx('ความพร้อมก่อนเปิดรับสมัคร')}</h2>
             <span className="eh-sub">
-              {txf(
-                'พร้อมแล้ว {0} จาก {1} ส่วน',
-                event.readinessChecks.filter((c) => c.passed).length,
-                event.readinessChecks.length
-              )}
+              {txf('พร้อมแล้ว {0} จาก {1} ส่วน', checks.length - missingChecks, checks.length)}
             </span>
           </div>
           <div className="eh-segbar" aria-hidden="true">
-            {event.readinessChecks.map((c) => (
+            {checks.map((c) => (
               <span key={c.id} className={c.passed ? 'is-done' : ''} />
             ))}
           </div>
           <ul className="eh-checks">
-            {event.readinessChecks.map((c) => (
+            {checks.map((c) => (
               <li key={c.id}>
                 <FaIcon name={c.passed ? 'circle-check' : 'circle'} variant={c.passed ? 'solid' : 'regular'} />
                 <span>
@@ -720,9 +729,37 @@ export const EventHomeView: React.FC<Props> = ({
             ))}
           </ul>
           {canManageEventConfig && (
-            <button type="button" className="btn-primary" onClick={onSubmitDraft}>
-              {tx('บันทึกข้อมูลที่ขาดและส่งตรวจอนุมัติเผยแพร่')}
-            </button>
+            <div className="eh-open">
+              {!confirmOpen ? (
+                <button
+                  type="button"
+                  className="btn-primary"
+                  disabled={missingChecks > 0}
+                  onClick={() => {
+                    setOpenError('');
+                    setConfirmOpen(true);
+                  }}
+                >
+                  {tx('เปิดรับสมัคร')}
+                </button>
+              ) : (
+                <div className="eh-open-confirm" role="group" aria-label={tx('ยืนยันเปิดรับสมัคร')}>
+                  <span>{tx('เปิดรับสมัครแล้วนักวิ่งจะเห็นงานนี้และสมัครได้ทันที')}</span>
+                  <button type="button" className="btn-primary" disabled={opening} onClick={() => void openNow()}>
+                    {tx(opening ? 'กำลังเปิด…' : 'ยืนยันเปิดรับสมัคร')}
+                  </button>
+                  <button type="button" className="btn-secondary" disabled={opening} onClick={() => setConfirmOpen(false)}>
+                    {tx('ยกเลิก')}
+                  </button>
+                </div>
+              )}
+              {missingChecks > 0 && <span className="eh-sub">{tx('ทำให้ครบทุกส่วนก่อน จึงจะเปิดรับสมัครได้')}</span>}
+              {openError && (
+                <p className="field-error" role="alert" style={{ margin: 0 }}>
+                  {openError}
+                </p>
+              )}
+            </div>
           )}
         </section>
       )}
@@ -749,7 +786,7 @@ export const EventHomeView: React.FC<Props> = ({
         )}
       </div>
 
-      <ShirtsBySize event={event} onOpen={() => onNavigate('evt_kit')} />
+      <ShirtsBySize event={event} onOpen={() => onNavigate('evt_stock')} />
 
       <p className="eh-note">
         {txf('ยอดเงินคิดตาม: {0}', tx(WINDOW_LABEL[timeWindow]))}

@@ -986,7 +986,7 @@ export function EventPageEditor({
         }
         if ((block === 'racepack' || block === 'schedule') && list === 'items' && field) {
           const items = text[block].items.map((it, i) => (i === n ? { ...it, [field]: value } : it));
-          return { ...p, coreText: { ...p.coreText, [block]: { items } } };
+          return { ...p, coreText: { ...p.coreText, [block]: { ...text[block], items } } };
         }
         return p;
       });
@@ -1322,10 +1322,11 @@ export function EventPageEditor({
       if (t.list !== 'racepack' && t.list !== 'schedule') return;
       const list = t.list;
       update((p) => {
-        const items = [...mergedCoreText(event, p.coreText)[list].items];
+        const cur = mergedCoreText(event, p.coreText)[list];
+        const items = [...cur.items];
         const [moved] = items.splice(t.from, 1);
         items.splice(t.index, 0, moved);
-        return { ...p, coreText: { ...p.coreText, [list]: { items } } };
+        return { ...p, coreText: { ...p.coreText, [list]: { ...cur, items } } };
       });
       setSelected(list);
       setAnnounce(txf('ย้ายไปลำดับที่ {0}', t.index + 1));

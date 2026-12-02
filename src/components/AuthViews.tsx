@@ -1296,7 +1296,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                         <ul className="feature-bullet-list">
                           <li>{tx("กรอกข้อมูลผู้ติดต่อ ข้อมูลองค์กร/ที่อยู่ และอัปโหลดเอกสารยืนยันตัวตน (KYC)")}</li>
                           <li>{tx("บันทึกแบบร่างไว้กลับมาทำต่อได้")}</li>
-                          <li>{tx("ทีมผู้ดูแลแพลตฟอร์มตรวจสอบก่อนเปิดขายจริง")}</li>
+                          <li>{tx("เข้าระบบผู้จัดและสร้างงานได้ทันทีหลังสมัคร")}</li>
                         </ul>
                       </div>
                       <button
@@ -2629,10 +2629,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     <IconCheckCircle size={24} />
                     <div>
                       <h2>
-                        {tx("ส่งคำขอขึ้นทะเบียนองค์กรผู้จัดงานสำเร็จ!")}
+                        {tx("ขึ้นทะเบียนองค์กรผู้จัดงานสำเร็จ!")}
                       </h2>
                       <p className="muted-inline">
-                        {tx("บันทึกคำขอของคุณแล้ว สถานะ \"ส่งคำขอแล้ว รอตรวจ\" ระบบไม่อนุมัติอัตโนมัติจนกว่าทีมผู้ดูแลแพลตฟอร์มจะตรวจเอกสารครบ")}
+                        {tx("องค์กรของคุณพร้อมใช้งานแล้ว เข้าระบบผู้จัดเพื่อสร้างงานวิ่งได้ทันที")}
                       </p>
                     </div>
                   </div>
@@ -2652,16 +2652,16 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                       </strong>
                     </div>
                     <div>
-                      <span className="muted-inline">{tx("วันที่ส่งคำขอ")}</span>
+                      <span className="muted-inline">{tx("วันที่ขึ้นทะเบียน")}</span>
                       <strong className="mono-num">
                         {completedOrgResult.organization.submittedAt ??
                           '2026-11-18 09:30'}
                       </strong>
                     </div>
                     <div>
-                      <span className="muted-inline">{tx("สถานะการตรวจสอบเริ่มต้น")}</span>
-                      <span className="status-pill badge-amber">
-                        <span>{tx("ส่งคำขอแล้ว รอตรวจ")}</span>
+                      <span className="muted-inline">{tx("สถานะองค์กร")}</span>
+                      <span className="status-pill badge-forest">
+                        <span>{tx("พร้อมใช้งาน")}</span>
                       </span>
                     </div>
                   </div>
@@ -2669,7 +2669,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   <div className="status-explanation-banner">
                     <IconShield size={16} />
                     <span>
-                      <strong>{tx("ขั้นตอนถัดไป:")}</strong> {tx(" ทีมผู้ดูแลแพลตฟอร์มจะตรวจเอกสารนิติบุคคลและบัญชีรับเงินภายใน 1–2 วันทำการ (ส่งคำขอแล้ว → กำลังตรวจ → อนุมัติ) ระหว่างนี้เข้าระบบผู้จัดเพื่อเตรียมงานวิ่งแบบร่างได้ทันที")}
+                      <strong>{tx("ขั้นตอนถัดไป:")}</strong> {tx(" เข้าระบบผู้จัด สร้างงานวิ่ง แล้วกดเปิดรับสมัครเองเมื่องานพร้อม")}
                     </span>
                   </div>
 
@@ -3356,7 +3356,7 @@ export const AccountSecurityView: React.FC<AccountSecurityViewProps> = ({
               setNewOrgName('');
               setFeedback({
                 tone: 'ok',
-                text: txf("สร้างองค์กรผู้จัดใหม่ \"{0}\" (รหัสอ้างอิง {1}) ในสถานะ SUBMITTED รอตรวจสอบผู้จัดแล้ว", createdOrg.nameTh, createdOrg.referenceNumber ?? createdOrg.code),
+                text: txf("สร้างองค์กรผู้จัดใหม่ \"{0}\" (รหัสอ้างอิง {1}) พร้อมใช้งานแล้ว", createdOrg.nameTh, createdOrg.referenceNumber ?? createdOrg.code),
               });
             }}
           >

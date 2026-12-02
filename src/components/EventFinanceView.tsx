@@ -5,16 +5,18 @@
  * and cancels the entry in one server call, so it asks for a second, explicit confirm.
  * Rejecting needs a reason. Below: money in per week with refund markers, payout
  * rounds, and an entry-level ledger. Money entries are never edited; a refund is a
- * new entry. Entry fees only — the shop has its own page.
+ * new entry. Shop sales sit in their own panel, apart from entry fees (moved here from the event
+ * shop, 2 Dec 2026, user approved output/menu-data-move-mockup: all of the event's money on one page).
  */
 import React, { useMemo, useState } from 'react';
-import type { PayoutBatch, RaceEvent, RegistrationRecord, TimeWindowFilter } from '../types';
+import type { MerchOrderRecord, PayoutBatch, RaceEvent, RegistrationRecord, TimeWindowFilter } from '../types';
 import { formatThb, isWithinTimeWindow } from '../utils/pricing';
 import type { ScopedLedgerMetrics } from '../utils/pricing';
 import { FaIcon } from './FaIcon';
 import { tx, txf } from '../i18n';
 import '../event-home.css';
 import '../event-finance.css';
+import '../event-shop.css';
 import { formatBasisDate } from '../utils/age';
 
 type Ledger = 'all' | 'paid' | 'refunds' | 'requested' | 'failed' | 'pending';
@@ -23,6 +25,8 @@ interface Props {
   event: RaceEvent;
   registrations: RegistrationRecord[];
   payouts: PayoutBatch[];
+  /** shop orders of this event */
+  merchOrders: MerchOrderRecord[];
   metrics: ScopedLedgerMetrics;
   timeWindow: TimeWindowFilter;
   initialFilter: 'all' | 'payments' | 'refunds' | 'payouts';
@@ -193,6 +197,7 @@ export const EventFinanceView: React.FC<Props> = ({
   event,
   registrations,
   payouts,
+  merchOrders,
   metrics,
   timeWindow,
   initialFilter,
@@ -239,6 +244,19 @@ export const EventFinanceView: React.FC<Props> = ({
   const notInRound = Math.max(0, metrics.netOrganizerPayoutSatang - paidOut - upcoming - held);
   const payoutTotal = Math.max(paidOut + upcoming + held + notInRound, 1);
 
+  /* shop sales: paid orders only, kept apart from entry fees */
+  const shopPaid = merchOrders.filter((o) => o.paymentStatus === 'succeeded');
+  const shopSatang = shopPaid.reduce((s, o) => s + o.unitPriceSatang * o.quantity, 0);
+  const shopShippingSatang = shopPaid.reduce((s, o) => s + o.shippingSatang, 0);
+  const byProduct = event.products
+    .map((p) => ({
+      p,
+      satang: shopPaid.filter((o) => o.productId === p.id).reduce((s, o) => s + o.unitPriceSatang * o.quantity, 0),
+    }))
+    .filter((x) => x.satang > 0)
+    .sort((a, b) => b.satang - a.satang);
+  const SHARE_CLASSES = ['sh-c1', 'sh-c2', 'sh-c3'];
+
   /* ledger */
   const counts = useMemo(() => {
     const c: Record<Ledger, number> = { all: inWindow.length, paid: 0, refunds: 0, requested: 0, failed: 0, pending: 0 };
@@ -257,7 +275,7 @@ export const EventFinanceView: React.FC<Props> = ({
         <div>
           <h1>{tx('รายรับและคืนเงิน')}</h1>
           <p className="fin-sub">
-            {txf('ค่าสมัครของงานนี้ · ไม่รวมร้านค้า · ช่วงเวลา: {0} (เปลี่ยนได้ที่มุมขวาบน)', tx(WINDOW_LABEL[timeWindow]))}
+            {txf('ค่าสมัครของงานนี้ · ยอดขายสินค้าแยกอยู่ส่วนของตัวเอง · ช่วงเวลา: {0} (เปลี่ยนได้ที่มุมขวาบน)', tx(WINDOW_LABEL[timeWindow]))}
           </p>
           <p className="fin-sub">{tx('นับตามวันที่เงินเข้า ซึ่งผู้ให้บริการรับชำระยืนยันแล้ว')}</p>
         </div>
@@ -364,6 +382,44 @@ export const EventFinanceView: React.FC<Props> = ({
           <p className="fin-sub">{tx('รอบที่พักยอดจะแสดงเหตุผลและสิ่งที่ต้องทำในหน้าการเงินและรอบโอนขององค์กร')}</p>
         </section>
       </div>
+
+      {(merchOrders.length > 0 || event.products.length > 0) && (
+        <section className="fin-panel" aria-labelledby="fin-shop-h">
+          <div className="fin-panel-head">
+            <h2 id="fin-shop-h">{tx('ยอดขายสินค้า')}</h2>
+            <span className="fin-sub">{tx('แยกบัญชีจากค่าสมัคร · นับเฉพาะคำสั่งซื้อที่จ่ายแล้ว · ทุกช่วงเวลา')}</span>
+          </div>
+          <p className="sh-big">
+            {formatThb(shopSatang)}
+            <span className="sh-sub">
+              {' '}
+              {txf('+ ค่าส่ง {0} · {1} คำสั่งซื้อที่จ่ายแล้ว', formatThb(shopShippingSatang), shopPaid.length)}
+            </span>
+          </p>
+          {byProduct.length > 0 && (
+            <>
+              <div className="sh-share" aria-hidden="true">
+                {byProduct.slice(0, 3).map((x, i) => (
+                  <span
+                    key={x.p.id}
+                    className={SHARE_CLASSES[i]}
+                    style={{ width: `${(x.satang / Math.max(shopSatang, 1)) * 100}%` }}
+                  />
+                ))}
+              </div>
+              <ul className="sh-legend">
+                {byProduct.slice(0, 3).map((x, i) => (
+                  <li key={x.p.id}>
+                    <i className={`sh-sw ${SHARE_CLASSES[i]}`} aria-hidden="true" />
+                    {tx(x.p.nameTh)} <strong>{formatThb(x.satang)}</strong>
+                  </li>
+                ))}
+                {byProduct.length > 3 && <li className="sh-sub">{txf('และอีก {0} รายการ', byProduct.length - 3)}</li>}
+              </ul>
+            </>
+          )}
+        </section>
+      )}
 
       <section className="fin-panel" aria-labelledby="fin-ledger-h">
         <div className="fin-panel-head">

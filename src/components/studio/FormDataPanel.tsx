@@ -234,7 +234,7 @@ function Souvenirs({ event, onOpenSection }: { event: RaceEvent; onOpenSection: 
   const shown = event.showProductStock !== false;
   return (
     <div className="fdp-block">
-      {/* the stock switch lives on the shop page (30 Nov 2026, user request: easier to find) */}
+      {/* the souvenir stock switch lives on the shop page (2 Dec 2026) */}
       <p className="fdp-note">
         {tx(shown ? 'นักวิ่งเห็นจำนวนคงเหลือ' : 'ซ่อนจำนวนคงเหลืออยู่')} · {tx('เปลี่ยนได้ที่ร้านค้าของงาน')}
       </p>

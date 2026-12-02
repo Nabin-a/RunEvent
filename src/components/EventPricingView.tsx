@@ -2,16 +2,18 @@
  * "ระยะ ราคา และการรับสมัคร" — approved mockup (24 Nov 2026).
  * One page, five parts in the order an organizer sets up an event:
  * price periods on a timeline, seats per distance (never below what is already taken),
- * who pays the platform fee, age rules on an age axis, and a summary of the registration questions.
- * Editing that has its own tool (fee, total cap, age rules, questions) reuses that tool;
+ * who pays the platform fee, the race-kit postal fee, and age rules on an age axis.
+ * Editing that has its own tool (fee, total cap, age rules) reuses that tool;
  * nothing here pretends to save something the server does not handle.
+ * 2 Dec 2026 (user approved output/menu-data-move-mockup): the postal fee moved here from
+ * "เสื้อและของที่ได้รับ" (runners pay it with the entry fee), and the registration-questions box
+ * left (it repeated the form editor).
  */
 import React, { useId, useMemo, useState } from 'react';
 import type { RaceEvent, RegistrationRecord } from '../types';
 import { calculateFeeQuote, formatThb } from '../utils/pricing';
 import { validateQuotaUpdate } from '../utils/eventConfig';
 import { ageBasisDate, resolveAgeBasis } from '../utils/age';
-import { isContentField } from '../data/registrationForm';
 import { getLang, tx, txf } from '../i18n';
 import { FaIcon } from './FaIcon';
 import '../event-home.css';
@@ -46,7 +48,8 @@ export interface EventPricingViewProps {
   registrations: RegistrationRecord[];
   canEdit: boolean;
   onSaveCategoryQuota: (categoryId: string, next: number) => void;
-  onOpenFormEditor: () => void;
+  /** the race-kit postal fee per runner (0–1,000 baht, new registrations only) */
+  onSaveShippingFee: (feeSatang: number) => Promise<{ ok: boolean; error?: string }>;
   /** existing tools, reused as they are */
   totalQuotaControl: React.ReactNode;
   feeBearer: React.ReactNode;
@@ -59,15 +62,15 @@ export const EventPricingView: React.FC<EventPricingViewProps> = (p) => {
     price: `${uid}-price`,
     seats: `${uid}-seats`,
     fee: `${uid}-fee`,
+    ship: `${uid}-ship`,
     age: `${uid}-age`,
-    form: `${uid}-form`,
   };
   const jumps: Jump[] = [
     { id: ids.price, label: 'ระยะและราคา' },
     { id: ids.seats, label: 'จำนวนรับ' },
     { id: ids.fee, label: 'ค่าบริการ' },
+    { id: ids.ship, label: 'ค่าส่งชุดแข่ง' },
     { id: ids.age, label: 'เกณฑ์อายุ' },
-    { id: ids.form, label: 'คำถามในใบสมัคร' },
   ];
 
   return (
@@ -75,7 +78,7 @@ export const EventPricingView: React.FC<EventPricingViewProps> = (p) => {
       <header className="es-head">
         <div>
           <h1>{tx('ระยะ ราคา และการรับสมัคร')}</h1>
-          <p className="es-sub">{tx('ตั้งว่ามีระยะอะไร ราคาเท่าไร รับกี่คน ใครสมัครได้ และถามอะไรเพิ่ม')}</p>
+          <p className="es-sub">{tx('ตั้งว่ามีระยะอะไร ราคาเท่าไร ค่าส่งเท่าไร รับกี่คน และใครสมัครได้')}</p>
         </div>
       </header>
 
@@ -92,8 +95,8 @@ export const EventPricingView: React.FC<EventPricingViewProps> = (p) => {
       <div id={ids.fee} className="es-anchor">
         {p.feeBearer}
       </div>
+      <ShippingPanel id={ids.ship} {...p} />
       <AgePanel id={ids.age} event={p.event} editor={p.ageRulesEditor} canEdit={p.canEdit} />
-      <QuestionsPanel id={ids.form} {...p} />
     </div>
   );
 };
@@ -207,7 +210,7 @@ const PriceTimeline: React.FC<{ id: string; event: RaceEvent }> = ({ id, event }
         </div>
       )}
       <p className="es-note">
-        {tx('การเพิ่มระยะหรือแก้ช่วงราคา ยังทำผ่านทีมแพลตฟอร์ม เพราะกระทบใบสมัครและยอดเงินที่มีอยู่')}
+        {tx('เพิ่มระยะหรือแก้ราคาได้ที่เมนู "ข้อมูลงาน" · ระยะที่มีคนสมัครแล้วลบหรือแก้ระยะทางไม่ได้')}
       </p>
     </section>
   );
@@ -460,67 +463,86 @@ const AgePanel: React.FC<{ id: string; event: RaceEvent; editor: React.ReactNode
   );
 };
 
-/* ---------------- 5. registration questions ---------------- */
+/* ---------------- 4. race-kit postal fee (moved from "เสื้อและของที่ได้รับ", 2 Dec 2026) ---------------- */
 
-const QuestionsPanel: React.FC<EventPricingViewProps & { id: string }> = ({
-  id,
-  event,
-  onOpenFormEditor,
-}) => {
-  const fields = (event.customFields ?? []).filter((f) => !f.hidden && !isContentField(f));
-  const locked = fields.filter((f) => f.policy === 'LOCKED');
-  const rest = fields.filter((f) => f.policy !== 'LOCKED');
+const ShippingPanel: React.FC<EventPricingViewProps & { id: string }> = ({ id, event, registrations, canEdit, onSaveShippingFee }) => {
+  const uid = useId();
+  const current = event.kitShippingFeeSatang;
+  const [baht, setBaht] = useState(current !== undefined ? String(current / 100) : '');
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  // runners who picked postal delivery, counted like the kit page counts them
+  const postal = registrations.filter(
+    (r) =>
+      (r.registrationStatus === 'confirmed' || r.registrationStatus === 'pending_payment') &&
+      r.kitDeliveryMethod === 'postal_shipping'
+  ).length;
+
+  const save = async () => {
+    const n = Number(baht);
+    if (baht.trim() === '' || !Number.isFinite(n) || n < 0 || n > 1000) {
+      setMsg({ ok: false, text: tx('กรอกค่าจัดส่งเป็นตัวเลข 0–1,000 บาท') });
+      return;
+    }
+    setSaving(true);
+    const res = await onSaveShippingFee(Math.round(n * 100));
+    setSaving(false);
+    setMsg(
+      res.ok
+        ? { ok: true, text: tx('บันทึกแล้ว ใช้กับใบสมัครใหม่ตั้งแต่ตอนนี้') }
+        : { ok: false, text: res.error ? tx(res.error) : tx('บันทึกไม่สำเร็จ กรุณาลองอีกครั้ง') }
+    );
+  };
 
   return (
-    <section id={id} className="es-panel es-anchor form-moved-note" aria-labelledby={`${id}-h`}>
+    <section id={id} className="es-panel es-anchor" aria-labelledby={`${id}-h`}>
       <div className="es-panel-head">
-        <h2 id={`${id}-h`}>{tx('คำถามในใบสมัคร')}</h2>
-        {event.publishedFormVersion && (
-          <span className="es-sub">{txf('ฟอร์มที่เผยแพร่ {0}', tx(event.publishedFormVersion))}</span>
-        )}
-        <button type="button" className="es-btn es-btn-sm es-push" onClick={onOpenFormEditor}>
-          <FaIcon name="pen-to-square" />
-          {tx('ไปที่ฟอร์มสมัคร')}
-        </button>
+        <h2 id={`${id}-h`}>{tx('ค่าส่งชุดแข่ง')}</h2>
+        <span className="es-sub">{tx('นักวิ่งที่เลือกส่งไปรษณีย์จ่ายพร้อมค่าสมัคร')}</span>
+        <span className="es-sub es-push">{txf('เลือกส่งไปรษณีย์ {0} คน', postal)}</span>
       </div>
-
-      <p className="es-note">
-        {tx('คำถามและขั้นตอนของคุณย้ายไปแก้ที่เมนู "ฟอร์มสมัคร" แล้ว ลากวางได้ ลองกรอกได้ และเผยแพร่เป็นเวอร์ชันใหม่')}
-      </p>
-      {fields.length === 0 ? (
-        <p className="es-empty">{tx('ยังไม่มีคำถามเพิ่มเติม ใบสมัครถามเฉพาะข้อมูลพื้นฐาน')}</p>
-      ) : (
-        <ul className="es-questions">
-          {locked.length > 0 && (
-            <li className="es-q">
-              <FaIcon name="lock" />
-              <span className="es-q-main">
-                <span className="es-q-label">{locked.map((f) => tx(f.label)).join(' · ')}</span>
-                <span className="es-sub">{txf('ระบบล็อก · {0} ข้อ', locked.length)}</span>
-              </span>
-            </li>
-          )}
-          {rest.map((f) => (
-            <li key={f.id} className="es-q">
-              <FaIcon name={f.policy === 'CONFIGURABLE' ? 'sliders' : 'circle-question'} />
-              <span className="es-q-main">
-                <span className="es-q-label">{tx(f.label)}</span>
-                {f.isSensitive && (
-                  <span className="es-tag is-wait">
-                    <FaIcon name="eye-slash" />
-                    {tx('ซ่อนจากเจ้าหน้าที่หน้างาน')}
-                  </span>
-                )}
-              </span>
-              <span className="es-sub es-q-meta">
-                {tx(f.policy === 'CONFIGURABLE' ? 'ปรับได้' : 'เพิ่มเอง')} ·{' '}
-                {tx(f.required ? 'บังคับกรอก' : 'ไม่บังคับ')}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-
+      <form
+        className="kt-calc-inputs"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save();
+        }}
+      >
+        <label className="kt-field" htmlFor={`${uid}-fee`}>
+          {tx('ค่าส่งต่อคน (บาท)')}
+          <input
+            id={`${uid}-fee`}
+            type="number"
+            inputMode="decimal"
+            min={0}
+            max={1000}
+            step={1}
+            className="mono-num"
+            value={baht}
+            placeholder="50"
+            disabled={!canEdit || saving}
+            onChange={(e) => {
+              setBaht(e.target.value);
+              setMsg(null);
+            }}
+          />
+        </label>
+        {canEdit && (
+          <button type="submit" className="es-btn es-btn-sm" disabled={saving}>
+            {saving ? tx('กำลังบันทึก…') : tx('บันทึก')}
+          </button>
+        )}
+        <p className="es-sub" style={{ flexBasis: '100%', margin: 0 }}>
+          {current === undefined
+            ? tx('ยังไม่ได้กำหนด หน้าสมัครใช้ค่าเริ่มต้น 50 บาท')
+            : txf('ตอนนี้ {0} · จ่ายพร้อมค่าสมัคร · นับเป็นยอดของผู้จัด · มีผลกับใบสมัครใหม่', formatThb(current))}
+        </p>
+        {msg && (
+          <p className={msg.ok ? 'es-ok' : 'es-error'} role={msg.ok ? 'status' : 'alert'} style={{ margin: 0 }}>
+            {msg.text}
+          </p>
+        )}
+      </form>
     </section>
   );
 };

@@ -253,9 +253,11 @@ export function evaluateConditionRule(
 
 export type AnswerContext = { raceDistance?: string; shirtSize?: string };
 
-/** asked of this runner right now (not retired, approved, right distance, condition met) */
+/** asked of this runner right now (not retired, right distance, condition met). A question once
+ *  marked "waiting for the Platform Owner" is asked too: there is no platform approval step since
+ *  2 Dec 2026 (user decision "ตัด flow ของผู้ดูแล platform ออกไปก่อน") */
 export function fieldShown(field: CustomRegistrationField, answers: Record<string, string | boolean>, ctx: AnswerContext): boolean {
-  if (field.hidden || field.approval === 'pending') return false;
+  if (field.hidden) return false;
   if (field.categoryCodes && field.categoryCodes.length > 0 && !field.categoryCodes.includes(ctx.raceDistance ?? '')) return false;
   return evaluateConditionRule(field.visibilityCondition, answers, ctx);
 }
@@ -533,19 +535,10 @@ export function normalizeForm(
     else delete out.categoryCodes;
     if (f?.hidden === true) out.hidden = true;
     else delete out.hidden;
-    // sensitive questions the organizer writes wait for the Platform Owner (decision 23 Nov 2026);
-    // the organizer cannot approve them by sending "approved"
-    // A sensitive question that is already live and unchanged keeps its standing (one approved
-    // before, or one the platform's template brought in, which has no approval mark); a new one,
-    // or one whose wording or type changed, waits.
-    if (out.isSensitive) {
-      const unchangedLive =
-        !!before && before.isSensitive && before.approval !== 'pending' && before.label === out.label && before.type === out.type;
-      if (unchangedLive) {
-        if (before.approval === 'approved') out.approval = 'approved';
-        else delete out.approval;
-      } else out.approval = 'pending';
-    } else delete out.approval;
+    // sensitive questions no longer wait for the Platform Owner (2 Dec 2026, user decision: no
+    // platform approval step for now); they are still hidden from kit staff, and an approval mark
+    // sent by the page is never stored
+    delete out.approval;
     // the text editor does not touch these; the rest of the old field is kept above
     delete out.regexPattern;
     fields.push(out);
@@ -573,11 +566,9 @@ export function normalizeForm(
     if (!has) return { ok: false, error: `ขั้น "${s.title}" ยังไม่มีคำถาม ใส่อย่างน้อย 1 ข้อหรือลบขั้นนี้` };
   }
 
-  const pending = fields.filter((f) => f.approval === 'pending').length;
   const summary = [
     `คำถาม ${fields.filter((f) => !isContentField(f) && !f.hidden).length} ข้อ`,
     ...(flowMode ? [] : [`ขั้นของผู้จัด ${steps.filter((s) => !s.hidden).length} ขั้น`]),
-    ...(pending ? [`รอ Platform Owner อนุมัติ ${pending} ข้อ`] : []),
   ].join(' · ');
   return { ok: true, value: { fields, steps }, summary };
 }

@@ -1,8 +1,9 @@
 /**
  * Event shop ("ร้านค้าของงาน") — approved mockup, 24 Nov 2026.
  *
- * Shop money is shown apart from entry fees. Orders by delivery state double as
- * filters for the order list. Each product says in plain words who sells it, who
+ * Orders by delivery state double as filters for the order list. Shop money moved to
+ * "รายรับและคืนเงิน" and the "จำนวนคงเหลือที่นักวิ่งเห็น" switch to "สต็อกเสื้อ" (2 Dec 2026,
+ * user approved output/menu-data-move-mockup); this page keeps pieces sold, not baht. Each product says in plain words who sells it, who
  * gets the money and who delivers it. Buying here never creates a race entry.
  */
 import React, { useMemo, useState } from 'react';
@@ -32,7 +33,7 @@ interface Props {
     priceBaht: number;
     stockOrCeiling: number;
   }) => void;
-  /** the one "แสดงจำนวนคงเหลือ" switch (30 Nov 2026, moved here from the form editor: easier to find) */
+  /** souvenir stock runners see, in the sign-up form and the shop (back here 2 Dec 2026) */
   onSetShowStock?: (on: boolean) => Promise<{ ok: boolean; error?: string }>;
 }
 
@@ -74,7 +75,7 @@ export const EventShopView: React.FC<Props> = ({ event, orders, canEdit, canView
     setStockBusy(true);
     const res = await onSetShowStock(on);
     setStockBusy(false);
-    setStockMsg(res.ok ? { ok: true, text: tx(on ? 'นักวิ่งเห็นจำนวนคงเหลือแล้ว' : 'ซ่อนจำนวนคงเหลือทุกจุดแล้ว') } : { ok: false, text: res.error ?? tx('บันทึกไม่สำเร็จ') });
+    setStockMsg(res.ok ? null : { ok: false, text: res.error ?? tx('บันทึกไม่สำเร็จ') });
   };
   const [stateFilter, setStateFilter] = useState<StateKey | 'all'>('all');
   const [showAll, setShowAll] = useState(false);
@@ -91,18 +92,6 @@ export const EventShopView: React.FC<Props> = ({ event, orders, canEdit, canView
   const [formError, setFormError] = useState('');
 
   const shopPath = `/events/${event.code.toLowerCase()}/shop`;
-  const paid = orders.filter((o) => o.paymentStatus === 'succeeded');
-  const salesSatang = paid.reduce((s, o) => s + o.unitPriceSatang * o.quantity, 0);
-  const shippingSatang = paid.reduce((s, o) => s + o.shippingSatang, 0);
-  const byProduct = event.products
-    .map((p) => ({
-      p,
-      satang: paid.filter((o) => o.productId === p.id).reduce((s, o) => s + o.unitPriceSatang * o.quantity, 0),
-    }))
-    .filter((x) => x.satang > 0)
-    .sort((a, b) => b.satang - a.satang);
-  const SHARE_CLASSES = ['sh-c1', 'sh-c2', 'sh-c3'];
-
   const stateCounts = useMemo(() => {
     const c: Record<StateKey, number> = { unpaid: 0, preparing: 0, ready: 0, partial: 0, done: 0 };
     orders.forEach((o) => (c[orderState(o)] += 1));
@@ -151,19 +140,13 @@ export const EventShopView: React.FC<Props> = ({ event, orders, canEdit, canView
         </div>
       </header>
 
-      {/* what runners see of the stock: one switch for every place (30 Nov 2026, user request) */}
+      {/* souvenir stock runners see (back on the shop page 2 Dec 2026: the race-shirt size table has
+          its own switch in the page editor) */}
       <section className="sh-panel sh-stock" aria-labelledby="sh-stock-h">
         <div className="sh-stock-copy">
-          <h2 id="sh-stock-h">{tx('จำนวนคงเหลือที่นักวิ่งเห็น')}</h2>
-          <p className="sh-sub">
-            {tx(
-              stockShown
-                ? 'แสดงอยู่: ของที่ระลึกในฟอร์มสมัครและหน้าร้าน ("เหลือ N ชิ้น") และตารางไซส์เสื้อในหน้ารายละเอียดงาน ("ว่าง N ตัว")'
-                : 'ซ่อนอยู่: นักวิ่งเห็นแค่ "พร้อมส่ง" หรือ "หมดแล้ว" และตารางไซส์เสื้อไม่มีคอลัมน์คงเหลือ'
-            )}
-          </p>
+          <h2 id="sh-stock-h">{tx('จำนวนคงเหลือของที่ระลึกที่นักวิ่งเห็น')}</h2>
           {stockMsg && (
-            <p className={stockMsg.ok ? 'sh-sub' : 'field-error'} role="status">
+            <p className="field-error" role="status">
               {stockMsg.text}
             </p>
           )}
@@ -285,51 +268,6 @@ export const EventShopView: React.FC<Props> = ({ event, orders, canEdit, canView
         </form>
       )}
 
-      <div className="sh-grid2">
-        <section className="sh-panel" aria-labelledby="sh-money-h">
-          <div className="sh-panel-head">
-            <h2 id="sh-money-h">{tx('ยอดขายสินค้า')}</h2>
-            <span className="sh-sub">{tx('แยกบัญชีจากค่าสมัคร · นับเฉพาะคำสั่งซื้อที่จ่ายแล้ว')}</span>
-          </div>
-          {canViewFinance ? (
-            <>
-              <p className="sh-big">
-                {formatThb(salesSatang)}
-                <span className="sh-sub">
-                  {' '}
-                  {txf('+ ค่าส่ง {0} · {1} คำสั่งซื้อที่จ่ายแล้ว', formatThb(shippingSatang), paid.length)}
-                </span>
-              </p>
-              {byProduct.length > 0 && (
-                <>
-                  <div className="sh-share" aria-hidden="true">
-                    {byProduct.slice(0, 3).map((x, i) => (
-                      <span
-                        key={x.p.id}
-                        className={SHARE_CLASSES[i]}
-                        style={{ width: `${(x.satang / Math.max(salesSatang, 1)) * 100}%` }}
-                      />
-                    ))}
-                  </div>
-                  <ul className="sh-legend">
-                    {byProduct.slice(0, 3).map((x, i) => (
-                      <li key={x.p.id}>
-                        <i className={`sh-sw ${SHARE_CLASSES[i]}`} aria-hidden="true" />
-                        {tx(x.p.nameTh)} <strong>{formatThb(x.satang)}</strong>
-                      </li>
-                    ))}
-                    {byProduct.length > 3 && <li className="sh-sub">{txf('และอีก {0} รายการ', byProduct.length - 3)}</li>}
-                  </ul>
-                </>
-              )}
-            </>
-          ) : (
-            <p className="sh-sub">
-              <FaIcon name="lock" /> {tx('ตัวเลขเงินเห็นเฉพาะเจ้าขององค์กรและฝ่ายการเงิน')}
-            </p>
-          )}
-        </section>
-
         <section className="sh-panel" aria-labelledby="sh-state-h">
           <div className="sh-panel-head">
             <h2 id="sh-state-h">{tx('คำสั่งซื้อตามสถานะส่งของ')}</h2>
@@ -366,7 +304,6 @@ export const EventShopView: React.FC<Props> = ({ event, orders, canEdit, canView
             </div>
           )}
         </section>
-      </div>
 
       <section className="sh-panel" aria-labelledby="sh-prod-h">
         <div className="sh-panel-head">

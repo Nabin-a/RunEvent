@@ -104,6 +104,9 @@ const ORG_SECTIONS: OrgSection[] = [
 
 export const isOrgSection = (s: OrgSection) => ORG_SECTIONS.includes(s);
 
+/** the menu entry a section belongs to: the shirt stock is a tab of "เสื้อและของที่ได้รับ" (2 Dec 2026) */
+const menuOf = (s: OrgSection): OrgSection => (s === 'evt_stock' ? 'evt_kit' : s);
+
 /** page name for breadcrumbs, in the same words as the menu */
 export const ORG_SECTION_LABEL: Record<OrgSection, string> = {
   org_overview: 'งานทั้งหมด',
@@ -119,6 +122,7 @@ export const ORG_SECTION_LABEL: Record<OrgSection, string> = {
   evt_studio: 'หน้างานและฟอร์มสมัคร',
   evt_pricing_quota: 'ระยะ ราคา และการรับสมัคร',
   evt_kit: 'เสื้อและของที่ได้รับ',
+  evt_stock: 'เสื้อและของที่ได้รับ',
   evt_participants: 'ผู้สมัคร',
   evt_storefront: 'ร้านค้าของงาน',
   evt_checkin_bib: 'เช็กอินหน้างาน',
@@ -210,7 +214,7 @@ function useEventGroups(p: OrgNavProps): { home: NavItem | null; groups: NavGrou
           {
             section: 'evt_kit',
             label: 'เสื้อและของที่ได้รับ',
-            desc: 'ไซซ์ สต็อก ค่าส่ง ขอผลิต',
+            desc: 'ตั้งค่าเสื้อ ของในชุดแข่ง และสต็อกต่อไซซ์',
             icon: 'shirt',
           },
         ],
@@ -660,13 +664,13 @@ export const OrganizerRail: React.FC<OrgNavProps> = (p) => {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() =>
     readCollapsed(
       groups.map((g) => g.id),
-      groups.find((g) => g.items.some((it) => it.section === p.activeSection))?.id
+      groups.find((g) => g.items.some((it) => it.section === menuOf(p.activeSection)))?.id
     )
   );
 
   // opening a page inside a folded group unfolds that group, so the current page is always visible
   useEffect(() => {
-    const owner = groups.find((g) => g.items.some((it) => it.section === p.activeSection));
+    const owner = groups.find((g) => g.items.some((it) => it.section === menuOf(p.activeSection)));
     if (owner && collapsed[owner.id]) {
       setCollapsed((c) => ({ ...c, [owner.id]: false }));
     }
@@ -792,7 +796,7 @@ export const OrganizerRail: React.FC<OrgNavProps> = (p) => {
                       <NavButton
                         key={it.key ?? it.section}
                         item={it}
-                        active={!it.pick && p.activeSection === it.section}
+                        active={!it.pick && menuOf(p.activeSection) === it.section}
                         onClick={() => (it.pick ? it.pick() : p.onNavigate(it.section))}
                         mini={mini}
                       />
@@ -842,6 +846,8 @@ export const OrganizerMobileNav: React.FC<
       ? [
           { section: 'evt_overview', label: 'หน้าหลักของงาน', desc: '', icon: 'house' },
           { section: 'evt_participants', label: 'ผู้สมัคร', desc: '', icon: 'users' },
+          // shirts per size move every day while entries are open (2 Dec 2026)
+          { section: 'evt_stock', label: 'สต็อกเสื้อ', desc: '', icon: 'boxes-stacked' },
           ...(p.canCheckIn ? [{ section: 'evt_checkin_bib' as OrgSection, label: 'เช็กอินหน้างาน', desc: '', icon: 'qrcode' }] : []),
           ...(p.canViewFinance
             ? [
@@ -1057,7 +1063,7 @@ export const OrganizerMobileNav: React.FC<
                         key={it.key ?? it.section}
                         item={it}
                         compact
-                        active={!it.pick && p.activeSection === it.section}
+                        active={!it.pick && menuOf(p.activeSection) === it.section}
                         onClick={() => {
                           if (it.pick) {
                             onMenuOpenChange(false);

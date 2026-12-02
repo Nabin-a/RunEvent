@@ -1147,7 +1147,6 @@ export function QuestionCard({
             )}
             {configurable && <span className="fe-badge">{tx('ปรับได้เฉพาะบังคับตอบ')}</span>}
             {answers > 0 && <span className="fe-badge">{txf('มีคนตอบ {0}', answers)}</span>}
-            {f.approval === 'pending' && <span className="fe-badge is-warn">{tx('รอผู้ดูแลแพลตฟอร์มอนุมัติ')}</span>}
             {f.hidden && <span className="fe-badge">{tx('ซ่อนอยู่')}</span>}
             {(f.categoryCodes?.length ?? 0) > 0 && (
               <span className="fe-badge">
@@ -1262,7 +1261,7 @@ export function QuestionCard({
               />
               <label className="checkbox-row">
                 <input type="checkbox" checked={f.isSensitive} disabled={!editable} onChange={(e) => onChange({ isSensitive: e.target.checked })} />
-                <span>{tx('ข้อมูลอ่อนไหว (สุขภาพ เลขเอกสาร) — ต้องรอผู้ดูแลแพลตฟอร์มอนุมัติก่อนถามจริง และเจ้าหน้าที่หน้างานไม่เห็นคำตอบ')}</span>
+                <span>{tx('ข้อมูลอ่อนไหว (สุขภาพ เลขเอกสาร) — เจ้าหน้าที่หน้างานไม่เห็นคำตอบ')}</span>
               </label>
             </details>
           )}

@@ -875,7 +875,9 @@ export interface RacePackItem {
 /** organizer text of the built-in blocks about / race pack / schedule */
 export interface EventCoreText {
   about?: { paragraphs: string[]; highlights: string[] };
-  racepack?: { items: RacePackItem[] };
+  /** showStock false: the size table leaves out "ว่าง N ตัว" (2 Dec 2026). Only this decides; the
+   *  event-wide switch (RaceEvent.showProductStock) covers souvenirs */
+  racepack?: { items: RacePackItem[]; showStock?: boolean };
   schedule?: { items: { timeLabel: string; title: string; detail: string }[] };
 }
 
@@ -951,6 +953,15 @@ export interface EventDetailPage {
   v?: 2 | 3;
   /** edited text of the built-in blocks; copied onto the event when published */
   coreText?: EventCoreText;
+  /** a new cover picked in the page editor (2 Dec 2026, approved output/cover-in-preview-mockup);
+   *  copied onto the event's coverImageUrl / coverImageAlt when published. Absent = no change;
+   *  url '' = back to the drawn cover */
+  cover?: EventPageCover;
+}
+
+export interface EventPageCover {
+  url: string;
+  alt?: string;
 }
 
 /** who took something down and when (27 Nov 2026) */
@@ -1052,9 +1063,9 @@ export interface RaceEvent {
   resultsAnnouncedAt?: string;
   /** Race kit postal shipping fee set by the organizer (satang). Unset = sandbox sample fee. */
   kitShippingFeeSatang?: number;
-  /** runners see how many are left (30 Nov 2026, one organizer switch for every place: the
-   *  souvenirs in the sign-up form and the shop, and the race-shirt size table on the event page;
-   *  unset = shown) */
+  /** runners see how many souvenirs are left, in the sign-up form and the shop (30 Nov 2026; unset =
+   *  shown). The race-shirt size table on the event page has its own switch since 2 Dec 2026
+   *  (EventCoreText.racepack.showStock, and the size-table piece's showStock) */
   showProductStock?: boolean;
   registrationPeriodLabel?: string;
   /** Published order and visibility of the sections on the public event page. Unset = default order. */

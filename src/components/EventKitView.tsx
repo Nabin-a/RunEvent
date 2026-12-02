@@ -1,35 +1,28 @@
 /**
  * "เสื้อและของที่ได้รับ" — approved mockup (24 Nov 2026).
- * What a runner gets for the entry fee, shirts booked per size, how runners collect the kit,
- * and the shirt production count worked out from real numbers (never counted twice).
+ * What a runner gets for the entry fee, which shirt size sets the event uses, how runners collect
+ * the kit, and the shirt production count worked out from real numbers (never counted twice).
  * A request for a production price is not a production order: production starts only after the
  * organizer approves design, price and quantity on the production request itself.
+ * 2 Dec 2026 (user approved output/menu-data-move-mockup): the postal fee moved to "ระยะ ราคา และ
+ * การรับสมัคร". The shirts per size (open / booked / left) first got a menu of their own, then the
+ * user asked for one menu with tabs ("รวมแบบมีแท็บ"): "ตั้งค่า" is set up once before entries open,
+ * "สต็อก" (EventStockView) moves every day while they are open.
  */
-import React, { useId, useMemo, useState } from 'react';
+import React, { useId, useMemo, useRef, useState } from 'react';
 import type {
   EventShirtSet,
   OrgSizeSet,
-  PlatformShirtSizeOption,
   ProductionInquiry,
   RaceEvent,
   RegistrationRecord,
-  ShirtSizeCode,
-  ShirtSizeMeasurement,
-  ShirtStock,
 } from '../types';
-import { resolveShirtSpec } from '../data/runnerProfileDefaults';
 import { formatThb } from '../utils/pricing';
 import { tx, txf } from '../i18n';
 import { FaIcon } from './FaIcon';
-import { SelectMenu } from './SelectMenu';
 import { EventShirtSetsEditor } from './EventShirtSetsEditor';
 import '../event-home.css';
 import '../event-setup.css';
-
-type ShirtPatch = {
-  shirtStocks?: ShirtStock[];
-  customSizeChart?: Record<string, ShirtSizeMeasurement>;
-};
 
 export interface EventKitViewProps {
   event: RaceEvent;
@@ -37,10 +30,7 @@ export interface EventKitViewProps {
   registrations: RegistrationRecord[];
   /** production requests of this event, newest first */
   productionInquiries: ProductionInquiry[];
-  platformSizes: PlatformShirtSizeOption[];
   canEdit: boolean;
-  onUpdateShirtConfig?: (patch: ShirtPatch) => void;
-  onSaveShippingFee: (feeSatang: number) => Promise<{ ok: boolean; error?: string }>;
   onRequestQuote: (payload: {
     packageQty: number;
     addonQty: number;
@@ -50,6 +40,13 @@ export interface EventKitViewProps {
   }) => void;
   onOpenPageContent: () => void;
   onOpenAllRequests: () => void;
+  /** the open tab, and switching it (each tab is its own section, so links can open either) */
+  tab: 'setup' | 'stock';
+  onTab: (tab: 'setup' | 'stock') => void;
+  /** the "สต็อก" tab's content (EventStockView) */
+  stock: React.ReactNode;
+  /** the postal fee lives on the pricing page */
+  onOpenPricing: () => void;
   /** shirt size sets (1 Dec 2026): the organization's library and saving the event's copies */
   librarySets?: OrgSizeSet[];
   onSaveShirtSets?: (sets: EventShirtSet[]) => Promise<{ ok: boolean; error?: string }>;
@@ -69,67 +66,124 @@ export const EventKitView: React.FC<EventKitViewProps> = (p) => {
   };
   const jumps = [
     { id: ids.items, label: 'ของในชุดแข่ง' },
-    { id: ids.sizes, label: 'เสื้อตามไซซ์' },
+    { id: ids.sizes, label: 'ชุดไซซ์เสื้อ' },
     { id: ids.pickup, label: 'วิธีรับของ' },
     { id: ids.make, label: 'สั่งผลิต' },
   ];
+
+  const tabs: { id: 'setup' | 'stock'; label: string; icon: string }[] = [
+    { id: 'setup', label: 'ตั้งค่า', icon: 'sliders' },
+    { id: 'stock', label: 'สต็อก', icon: 'boxes-stacked' },
+  ];
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   return (
     <div className="es-page">
       <header className="es-head">
         <div>
           <h1>{tx('เสื้อและของที่ได้รับ')}</h1>
-          <p className="es-sub">{tx('ของในชุดแข่ง เสื้อแต่ละไซซ์ วิธีรับของ และการสั่งผลิต')}</p>
+          <p className="es-sub">
+            {tx(
+              p.tab === 'stock'
+                ? 'จำนวนเสื้อแข่งที่เปิดจอง จองแล้ว และเหลือ ต่อไซซ์ · นับใบสมัครที่ยืนยันและรอชำระ'
+                : 'ตั้งค่าครั้งเดียวก่อนเปิดรับสมัคร: ของในชุดแข่ง ชุดไซซ์เสื้อ วิธีรับของ และการสั่งผลิต'
+            )}
+          </p>
         </div>
       </header>
 
-      <nav className="es-jumps" aria-label={tx('ไปยังส่วนของหน้านี้')}>
-        {jumps.map((j) => (
-          <a key={j.id} href={`#${j.id}`} className="es-jump">
-            {tx(j.label)}
-          </a>
-        ))}
-      </nav>
+      <div className="kt-tabs" role="tablist" aria-label={tx('เสื้อและของที่ได้รับ')}>
+        {tabs.map((t, i) => {
+          const on = p.tab === t.id;
+          return (
+            <button
+              key={t.id}
+              ref={(el) => {
+                tabRefs.current[i] = el;
+              }}
+              type="button"
+              role="tab"
+              id={`${uid}-tab-${t.id}`}
+              aria-selected={on}
+              aria-controls={`${uid}-panel`}
+              tabIndex={on ? 0 : -1}
+              className={on ? 'is-active' : undefined}
+              onClick={() => p.onTab(t.id)}
+              onKeyDown={(e) => {
+                if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+                e.preventDefault();
+                const next = tabs[(i + 1) % tabs.length];
+                p.onTab(next.id);
+                tabRefs.current[(i + 1) % tabs.length]?.focus();
+              }}
+            >
+              <FaIcon name={t.icon} />
+              {tx(t.label)}
+            </button>
+          );
+        })}
+      </div>
 
-      <KitItems id={ids.items} event={p.event} canEdit={p.canEdit} onEdit={p.onOpenPageContent} />
-      {p.onSaveShirtSets ? (
-        <section id={ids.sizes} className="es-panel es-anchor" aria-labelledby={`${ids.sizes}-h`}>
-          <div className="es-panel-head">
-            <h2 id={`${ids.sizes}-h`}>{tx('เสื้อแข่ง')}</h2>
-            <span className="es-sub">{tx('เลือกชุดไซซ์จากคลังขององค์กร แล้วใส่จำนวนเสื้อของแต่ละไซซ์ ระบบนับที่จองแล้วแยกตามชุด')}</span>
-          </div>
-          <EventShirtSetsEditor
-            event={p.event}
-            library={p.librarySets ?? []}
-            canEdit={p.canEdit}
-            onSave={p.onSaveShirtSets}
-            onOpenLibrary={p.onOpenSizeLibrary}
-            libraryManager={p.libraryManager}
-          />
-          {p.onSaveFinisherSets && (
-            <>
-              <div className="es-panel-head" style={{ marginTop: '1.25rem' }}>
-                <h3>{tx('เสื้อ Finisher')}</h3>
-                <span className="es-sub">{tx('ชุดไซซ์ของเสื้อ Finisher แยกจากเสื้อแข่ง ไม่ได้เลือกไว้ = ชาย / หญิง / เด็ก ขนาดมาตรฐาน')}</span>
+      <div id={`${uid}-panel`} role="tabpanel" aria-labelledby={`${uid}-tab-${p.tab}`} className="kt-tabpanel">
+        {p.tab === 'stock' ? (
+          p.stock
+        ) : (
+          <>
+            <nav className="es-jumps" aria-label={tx('ไปยังส่วนของหน้านี้')}>
+              {jumps.map((j) => (
+                <a key={j.id} href={`#${j.id}`} className="es-jump">
+                  {tx(j.label)}
+                </a>
+              ))}
+            </nav>
+
+            <KitItems id={ids.items} event={p.event} canEdit={p.canEdit} onEdit={p.onOpenPageContent} />
+            <section id={ids.sizes} className="es-panel es-anchor" aria-labelledby={`${ids.sizes}-h`}>
+              <div className="es-panel-head">
+                <h2 id={`${ids.sizes}-h`}>{tx('เสื้อแข่ง')}</h2>
+                <span className="es-sub">{tx('เลือกชุดไซซ์จากคลังขององค์กร และเลือกว่าชุดไหนใช้กับระยะไหน')}</span>
+                <button type="button" className="es-link es-push" onClick={() => p.onTab('stock')}>
+                  {tx('จำนวนเสื้อต่อไซซ์อยู่ที่แท็บ "สต็อก"')}
+                  <FaIcon name="chevron-right" />
+                </button>
               </div>
-              <EventShirtSetsEditor
-                event={p.event}
-                library={p.librarySets ?? []}
-                canEdit={p.canEdit}
-                kind="finisher"
-                onSave={p.onSaveFinisherSets}
-                onOpenLibrary={p.onOpenSizeLibrary}
-                libraryManager={p.libraryManager}
-              />
-            </>
-          )}
-        </section>
-      ) : (
-        <ShirtSizes id={ids.sizes} {...p} />
-      )}
-      <div className="kt-grid2">
-        <Pickup id={ids.pickup} {...p} />
-        <Production id={ids.make} {...p} />
+              {p.onSaveShirtSets ? (
+                <EventShirtSetsEditor
+                  event={p.event}
+                  library={p.librarySets ?? []}
+                  canEdit={p.canEdit}
+                  hideStock
+                  onSave={p.onSaveShirtSets}
+                  onOpenLibrary={p.onOpenSizeLibrary}
+                  libraryManager={p.libraryManager}
+                />
+              ) : (
+                <p className="es-sub" style={{ margin: 0 }}>{tx('ไซซ์เสื้อและจำนวนของงานนี้ตั้งที่แท็บ "สต็อก"')}</p>
+              )}
+              {p.onSaveFinisherSets && (
+                <>
+                  <div className="es-panel-head" style={{ marginTop: '1.25rem' }}>
+                    <h3>{tx('เสื้อ Finisher')}</h3>
+                    <span className="es-sub">{tx('ชุดไซซ์ของเสื้อ Finisher แยกจากเสื้อแข่ง ไม่ได้เลือกไว้ = ชาย / หญิง / เด็ก ขนาดมาตรฐาน')}</span>
+                  </div>
+                  <EventShirtSetsEditor
+                    event={p.event}
+                    library={p.librarySets ?? []}
+                    canEdit={p.canEdit}
+                    kind="finisher"
+                    onSave={p.onSaveFinisherSets}
+                    onOpenLibrary={p.onOpenSizeLibrary}
+                    libraryManager={p.libraryManager}
+                  />
+                </>
+              )}
+            </section>
+            <div className="kt-grid2">
+              <Pickup id={ids.pickup} {...p} />
+              <Production id={ids.make} {...p} />
+            </div>
+          </>
+        )}
       </div>
     </div>
   );
@@ -175,257 +229,13 @@ const KitItems: React.FC<{ id: string; event: RaceEvent; canEdit: boolean; onEdi
   );
 };
 
-/* ---------------- shirts per size ---------------- */
-
-const ShirtSizes: React.FC<EventKitViewProps & { id: string }> = ({
-  id,
-  event,
-  platformSizes,
-  canEdit,
-  onUpdateShirtConfig,
-}) => {
-  const [openSize, setOpenSize] = useState<string | null>(null);
-  const editable = canEdit && !!onUpdateShirtConfig;
-  const spec = (size: string) => resolveShirtSpec(size, 'Unisex', platformSizes, event.customSizeChart);
-  const missing = platformSizes.filter((o) => o.enabled && !event.shirtStocks.some((s) => s.size === o.code));
-  const totals = event.shirtStocks.reduce(
-    (a, s) => ({ booked: a.booked + s.reservedOrConfirmed, open: a.open + s.total }),
-    { booked: 0, open: 0 }
-  );
-
-  return (
-    <section id={id} className="es-panel es-anchor" aria-labelledby={`${id}-h`}>
-      <div className="es-panel-head">
-        <h2 id={`${id}-h`}>{tx('เสื้อตามไซซ์')}</h2>
-        <span className="es-sub">
-          {txf('จองแล้ว {0} จากที่เปิดให้จอง {1} ตัว', totals.booked, totals.open)}
-        </span>
-      </div>
-
-      {event.shirtStocks.length === 0 ? (
-        <p className="es-empty">{tx('ยังไม่ได้เปิดไซซ์เสื้อ นักวิ่งจะเลือกไซซ์ไม่ได้')}</p>
-      ) : (
-        <>
-          <p className="es-legend" aria-hidden="true">
-            <span><i className="es-sw is-confirmed" />{tx('จองแล้ว (ยืนยัน + รอชำระ)')}</span>
-            <span><i className="es-sw" style={{ background: 'var(--es-trk)' }} />{tx('ยังว่าง')}</span>
-          </p>
-          <div className="kt-size-head" aria-hidden="true">
-            <span>{tx('ไซซ์')}</span>
-            <span className="kt-size-spec">{tx('รอบอก · ยาว (นิ้ว)')}</span>
-            <span />
-            <span style={{ textAlign: 'right' }}>{tx('จองแล้ว / เปิดจอง')}</span>
-          </div>
-          <ul className="kt-sizes">
-            {event.shirtStocks.map((st) => {
-              const sp = spec(st.size);
-              const left = Math.max(0, st.total - st.reservedOrConfirmed);
-              const closed = st.total === 0;
-              const full = !closed && left === 0;
-              const low = !closed && !full && left <= Math.max(5, Math.ceil(st.total * 0.1));
-              const open = openSize === st.size;
-              return (
-                <li key={st.size}>
-                  <button
-                    type="button"
-                    className={`kt-size-row${open ? ' is-open' : ''}`}
-                    disabled={!editable}
-                    aria-expanded={editable ? open : undefined}
-                    aria-label={txf(
-                      'ไซซ์ {0} จองแล้ว {1} จาก {2} ตัว เหลือ {3}',
-                      st.size,
-                      st.reservedOrConfirmed,
-                      st.total,
-                      left
-                    )}
-                    onClick={() => setOpenSize(open ? null : st.size)}
-                  >
-                    <span className="kt-size-code">{st.size}</span>
-                    <span className="kt-size-spec es-sub mono-num">
-                      {sp.chestInch} · {sp.lengthInch}
-                    </span>
-                    <span className="kt-size-bar" aria-hidden="true">
-                      <span
-                        className={`kt-size-fill${low || full ? ' is-low' : ''}`}
-                        style={{ width: `${st.total ? (st.reservedOrConfirmed / st.total) * 100 : 0}%` }}
-                      />
-                    </span>
-                    <span className="kt-size-num">
-                      <span className="mono-num">
-                        {st.reservedOrConfirmed} / {st.total}
-                      </span>
-                      {closed ? (
-                        <span className="es-sub">{tx('ยังไม่เปิดจอง')}</span>
-                      ) : full ? (
-                        <span className="es-tag is-bad">{tx('เต็มแล้ว')}</span>
-                      ) : low ? (
-                        <span className="es-tag is-wait">{txf('ใกล้หมด · เหลือ {0}', left)}</span>
-                      ) : (
-                        <span className="es-sub">{txf('เหลือ {0}', left)}</span>
-                      )}
-                    </span>
-                  </button>
-                  {open && editable && (
-                    <SizeEditor
-                      stock={st}
-                      spec={sp}
-                      onCancel={() => setOpenSize(null)}
-                      onSave={(total, chest, length) => {
-                        onUpdateShirtConfig!({
-                          shirtStocks: event.shirtStocks.map((x) => (x.size === st.size ? { ...x, total } : x)),
-                          customSizeChart: {
-                            ...(event.customSizeChart ?? {}),
-                            [st.size]: { chestInch: chest, lengthInch: length },
-                          },
-                        });
-                        setOpenSize(null);
-                      }}
-                    />
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </>
-      )}
-
-      <p className="es-note">
-        {editable
-          ? tx('กดแถวเพื่อแก้จำนวนเปิดจองและขนาดเสื้อ · ลดต่ำกว่าที่จองแล้วไม่ได้ · ไซซ์ที่เต็ม นักวิ่งจะเลือกไม่ได้')
-          : tx('ไซซ์ที่เต็ม นักวิ่งจะเลือกไม่ได้')}
-      </p>
-
-      {editable && missing.length > 0 && (
-        <AddSize
-          missing={missing}
-          onAdd={(size, total) =>
-            onUpdateShirtConfig!({
-              shirtStocks: [...event.shirtStocks, { size, total, reservedOrConfirmed: 0 }],
-            })
-          }
-        />
-      )}
-    </section>
-  );
-};
-
-const SizeEditor: React.FC<{
-  stock: ShirtStock;
-  spec: ShirtSizeMeasurement;
-  onSave: (total: number, chest: string, length: string) => void;
-  onCancel: () => void;
-}> = ({ stock, spec, onSave, onCancel }) => {
-  const uid = useId();
-  const [total, setTotal] = useState(String(stock.total));
-  const [chest, setChest] = useState(spec.chestInch);
-  const [length, setLength] = useState(spec.lengthInch);
-  const n = Number(total);
-  const error =
-    !Number.isInteger(n) || n < 0
-      ? tx('จำนวนต้องเป็นจำนวนเต็ม')
-      : n < stock.reservedOrConfirmed
-        ? txf('ลดต่ำกว่าที่จองแล้ว ({0} ตัว) ไม่ได้', stock.reservedOrConfirmed)
-        : null;
-
-  return (
-    <form
-      className="kt-size-edit"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (!error) onSave(n, chest.trim(), length.trim());
-      }}
-    >
-      <label className="kt-field" htmlFor={`${uid}-t`}>
-        {txf('เปิดจองไซซ์ {0} (ตัว)', stock.size)}
-        <input
-          id={`${uid}-t`}
-          type="number"
-          inputMode="numeric"
-          className="mono-num"
-          min={stock.reservedOrConfirmed}
-          value={total}
-          onChange={(e) => setTotal(e.target.value)}
-          autoFocus
-        />
-      </label>
-      <label className="kt-field" htmlFor={`${uid}-c`}>
-        {tx('รอบอก (นิ้ว)')}
-        <input id={`${uid}-c`} type="text" value={chest} onChange={(e) => setChest(e.target.value)} />
-      </label>
-      <label className="kt-field" htmlFor={`${uid}-l`}>
-        {tx('ยาว (นิ้ว)')}
-        <input id={`${uid}-l`} type="text" value={length} onChange={(e) => setLength(e.target.value)} />
-      </label>
-      <button type="submit" className="es-btn is-primary es-btn-sm" disabled={!!error}>
-        {tx('บันทึก')}
-      </button>
-      <button type="button" className="es-btn es-btn-sm" onClick={onCancel}>
-        {tx('ยกเลิก')}
-      </button>
-      {error && (
-        <p className="es-error" role="alert">
-          {error}
-        </p>
-      )}
-    </form>
-  );
-};
-
-const AddSize: React.FC<{
-  missing: PlatformShirtSizeOption[];
-  onAdd: (size: ShirtSizeCode, total: number) => void;
-}> = ({ missing, onAdd }) => {
-  const uid = useId();
-  const [pick, setPick] = useState<string>(missing[0].code);
-  const [qty, setQty] = useState('20');
-  const code = missing.some((m) => m.code === pick) ? pick : missing[0].code;
-  const n = Number(qty);
-  const ok = Number.isInteger(n) && n >= 1;
-  return (
-    <form
-      className="kt-calc-inputs"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (ok) onAdd(code as ShirtSizeCode, n);
-      }}
-    >
-      <label className="kt-field" htmlFor={`${uid}-s`}>
-        {tx('เพิ่มไซซ์')}
-        <SelectMenu
-          id={`${uid}-s`}
-          value={code}
-          onChange={(v) => setPick(v)}
-          options={missing.map((m) => ({ value: m.code, label: `${m.code} (${m.chartByType.Unisex.chestInch})` }))}
-        />
-      </label>
-      <label className="kt-field" htmlFor={`${uid}-q`}>
-        {tx('เปิดจอง (ตัว)')}
-        <input
-          id={`${uid}-q`}
-          type="number"
-          inputMode="numeric"
-          className="mono-num"
-          min={1}
-          value={qty}
-          onChange={(e) => setQty(e.target.value)}
-        />
-      </label>
-      <button type="submit" className="es-btn es-btn-sm" disabled={!ok}>
-        <FaIcon name="plus" />
-        {tx('เปิดไซซ์นี้')}
-      </button>
-    </form>
-  );
-};
-
 /* ---------------- pickup methods ---------------- */
 
 const Pickup: React.FC<EventKitViewProps & { id: string }> = ({
   id,
   event,
   registrations,
-  canEdit,
-  onSaveShippingFee,
+  onOpenPricing,
 }) => {
   const counts = useMemo(() => {
     let pickup = 0;
@@ -459,83 +269,18 @@ const Pickup: React.FC<EventKitViewProps & { id: string }> = ({
             <strong>{tx('ส่งไปรษณีย์')}</strong>
             <span className="kt-method-count mono-num">{txf('{0} คน', counts.post)}</span>
           </div>
-          <ShippingFee currentSatang={event.kitShippingFeeSatang} canEdit={canEdit} onSave={onSaveShippingFee} />
+          <span className="es-sub">
+            {event.kitShippingFeeSatang === undefined
+              ? tx('ค่าส่งยังไม่ได้กำหนด หน้าสมัครใช้ค่าเริ่มต้น 50 บาท')
+              : txf('ค่าส่ง {0} ต่อคน', formatThb(event.kitShippingFeeSatang))}
+          </span>
+          <button type="button" className="es-link" style={{ alignSelf: 'flex-start' }} onClick={onOpenPricing}>
+            {tx('แก้ค่าส่งที่ "ระยะ ราคา และการรับสมัคร"')}
+            <FaIcon name="chevron-right" />
+          </button>
         </div>
       </div>
     </section>
-  );
-};
-
-/** postal fee for the race kit (moved from the old kit page, same rules: 0–1,000 baht, new registrations only) */
-const ShippingFee: React.FC<{
-  currentSatang?: number;
-  canEdit: boolean;
-  onSave: (feeSatang: number) => Promise<{ ok: boolean; error?: string }>;
-}> = ({ currentSatang, canEdit, onSave }) => {
-  const uid = useId();
-  const [baht, setBaht] = useState(currentSatang !== undefined ? String(currentSatang / 100) : '');
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [saving, setSaving] = useState(false);
-
-  const save = async () => {
-    const n = Number(baht);
-    if (baht.trim() === '' || !Number.isFinite(n) || n < 0 || n > 1000) {
-      setMsg({ ok: false, text: tx('กรอกค่าจัดส่งเป็นตัวเลข 0–1,000 บาท') });
-      return;
-    }
-    setSaving(true);
-    const res = await onSave(Math.round(n * 100));
-    setSaving(false);
-    setMsg(
-      res.ok
-        ? { ok: true, text: tx('บันทึกแล้ว ใช้กับใบสมัครใหม่ตั้งแต่ตอนนี้') }
-        : { ok: false, text: res.error ? tx(res.error) : tx('บันทึกไม่สำเร็จ กรุณาลองอีกครั้ง') }
-    );
-  };
-
-  return (
-    <form
-      className="kt-calc-inputs"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void save();
-      }}
-    >
-      <label className="kt-field" htmlFor={`${uid}-fee`}>
-        {tx('ค่าส่งต่อคน (บาท)')}
-        <input
-          id={`${uid}-fee`}
-          type="number"
-          inputMode="decimal"
-          min={0}
-          max={1000}
-          step={1}
-          className="mono-num"
-          value={baht}
-          placeholder="50"
-          disabled={!canEdit || saving}
-          onChange={(e) => {
-            setBaht(e.target.value);
-            setMsg(null);
-          }}
-        />
-      </label>
-      {canEdit && (
-        <button type="submit" className="es-btn es-btn-sm" disabled={saving}>
-          {saving ? tx('กำลังบันทึก…') : tx('บันทึก')}
-        </button>
-      )}
-      <p className="es-sub" style={{ flexBasis: '100%', margin: 0 }}>
-        {currentSatang === undefined
-          ? tx('ยังไม่ได้กำหนด หน้าสมัครใช้ค่าเริ่มต้น 50 บาท')
-          : txf('ตอนนี้ {0} · จ่ายพร้อมค่าสมัคร · นับเป็นยอดของผู้จัด · มีผลกับใบสมัครใหม่', formatThb(currentSatang))}
-      </p>
-      {msg && (
-        <p className={msg.ok ? 'es-ok' : 'es-error'} role={msg.ok ? 'status' : 'alert'} style={{ margin: 0 }}>
-          {msg.text}
-        </p>
-      )}
-    </form>
   );
 };
 

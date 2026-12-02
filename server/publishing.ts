@@ -53,6 +53,20 @@ function applyPage(ev: RaceEvent, page: EventDetailPage, by: string, now: string
   }
   if (core?.racepack) next.racePackItems = core.racepack.items.filter((i) => i.title.trim());
   if (core?.schedule) next.scheduleItems = core.schedule.items.filter((i) => i.title.trim() || i.timeLabel.trim());
+  // the cover picked in the page editor goes live with the page (2 Dec 2026); '' = the drawn cover
+  if (page.cover) {
+    if (page.cover.url) {
+      next.coverImageUrl = page.cover.url;
+      if (page.cover.alt) next.coverImageAlt = page.cover.alt;
+      else delete next.coverImageAlt;
+    } else {
+      delete next.coverImageUrl;
+      delete next.coverImageAlt;
+    }
+  }
+  // "ภาพประกอบเพิ่มเติม" was never shown on the page; the editor moves those images into a gallery
+  // block, so the old list goes once a page is published (2 Dec 2026)
+  if (next.galleryImageUrls?.length) next.galleryImageUrls = [];
   next.detailPageVersions = [...versions, { ...page, version, publishedAt: now, publishedBy: by }].slice(-20);
   // the rule of 24 Nov 2026 (prices and place shown before signing up) is a reminder on a freely
   // arranged page (user decision 27 Nov 2026: the organizer arranges the page freely)

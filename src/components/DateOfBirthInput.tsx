@@ -468,7 +468,15 @@ export const TimeOfDayInput: React.FC<{
   const minuteCol = useRef<HTMLDivElement | null>(null);
   const hourCol = useRef<HTMLDivElement | null>(null);
   const draft = now ?? split(fallback) ?? { h: 6, m: 0 };
-  const emit = (t: { h: number; m: number }) => onChange(`${pad2(t.h)}:${pad2(t.m)}`);
+  /* the time as last emitted, ahead of the next render (2 Dec 2026, bug "scroll ไม่ติด"): when the
+     hour and the minute wheel settled in the same moment, the second one wrote back the other's
+     old value from its render, and the hour jumped back */
+  const latest = useRef(draft);
+  latest.current = draft;
+  const emit = (t: { h: number; m: number }) => {
+    latest.current = t;
+    onChange(`${pad2(t.h)}:${pad2(t.m)}`);
+  };
 
   const openWheels = () => {
     if (open) return;
@@ -626,6 +634,8 @@ export const TimeOfDayInput: React.FC<{
           title={groupLabel}
           className="wheel-sheet-time"
           actions={isPhone()}
+          // desktop: a button to confirm the time and close (2 Dec 2026, user request)
+          confirmLabel={tx('ยืนยันเวลา')}
           header={
             <div className="wheel-grid-time wheel-header-grid">
               <span>{tx('ชั่วโมง')}</span>
@@ -662,7 +672,7 @@ export const TimeOfDayInput: React.FC<{
               <WheelColumn
                 items={hourItems}
                 selectedIndex={draft.h}
-                onChange={(i) => emit({ h: i, m: draft.m })}
+                onChange={(i) => emit({ h: i, m: latest.current.m })}
                 ariaLabel={tx('ชั่วโมง')}
                 autoFocus={!isPhone()}
               />
@@ -672,7 +682,7 @@ export const TimeOfDayInput: React.FC<{
               <WheelColumn
                 items={minuteItems}
                 selectedIndex={draft.m}
-                onChange={(i) => emit({ h: draft.h, m: i })}
+                onChange={(i) => emit({ h: latest.current.h, m: i })}
                 ariaLabel={tx('นาที')}
               />
             </div>

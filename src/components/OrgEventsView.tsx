@@ -7,6 +7,7 @@
  * Detailed numbers live on each event's home page, not here.
  */
 import React, { useMemo, useState, useEffect, useRef } from 'react';
+import { openRegistrationChecks } from '../utils/eventReadiness';
 import type { AuditLogEntry, RaceEvent, RegistrationRecord, EventStatus } from '../types';
 import type { OrgSection } from './OrganizerDashboardView';
 import { isTotalQuotaEnabled } from '../utils/eventConfig';
@@ -17,7 +18,7 @@ import { EventSetupForm, type EventSetupPayload } from './EventSetupForm';
 import '../event-home.css';
 import '../org-events.css';
 
-type Group = 'all' | 'open' | 'review' | 'draft' | 'done' | 'stopped';
+type Group = 'all' | 'open' | 'draft' | 'done' | 'stopped';
 
 interface Props {
   orgName: string;
@@ -44,7 +45,8 @@ interface Props {
 
 const GROUP_OF: Record<EventStatus, Exclude<Group, 'all'>> = {
   published: 'open',
-  in_review: 'review',
+  // no platform review since 2 Dec 2026: an event still marked "in_review" is a draft the organizer opens
+  in_review: 'draft',
   draft: 'draft',
   closed: 'done',
   completed: 'done',
@@ -54,7 +56,6 @@ const GROUP_OF: Record<EventStatus, Exclude<Group, 'all'>> = {
 const GROUP_LABEL: Record<Group, string> = {
   all: 'ทั้งหมด',
   open: 'เปิดรับสมัคร',
-  review: 'รอตรวจ',
   draft: 'แบบร่าง',
   done: 'ปิดรับหรือจบแล้ว',
   stopped: 'ระงับหรือยกเลิก',
@@ -117,7 +118,7 @@ export const OrgEventsView: React.FC<Props> = ({
         id: 'bank',
         tone: 'urgent',
         eventName: tx('องค์กร'),
-        text: tx('ยังไม่ได้ยืนยันบัญชีรับเงิน ต้องมีก่อนเปิดรับสมัคร'),
+        text: tx('ยังไม่ได้ยืนยันบัญชีรับเงิน'),
         run: () => onOpenOrgSection('org_team_settings'),
       });
     }
@@ -133,18 +134,15 @@ export const OrgEventsView: React.FC<Props> = ({
           run: () => onOpenEvent(ev.id, 'evt_finance'),
         });
       }
-      if (ev.status === 'draft' && canManageEventConfig) {
-        const missing = ev.readinessChecks.filter((c) => !c.passed).length;
+      if ((ev.status === 'draft' || ev.status === 'in_review') && canManageEventConfig) {
+        const missing = openRegistrationChecks(ev).filter((c) => !c.passed).length;
         out.push({
           id: `draft-${ev.id}`,
           tone: 'todo',
           eventName: shortName(ev),
-          text: missing ? txf('แบบร่างยังขาด {0} ส่วน', missing) : tx('แบบร่างพร้อมส่งตรวจ'),
+          text: missing ? txf('แบบร่างยังขาด {0} ส่วน', missing) : tx('แบบร่างพร้อมเปิดรับสมัคร'),
           run: () => onOpenEvent(ev.id, 'evt_overview'),
         });
-      }
-      if (ev.status === 'in_review') {
-        out.push({ id: `review-${ev.id}`, tone: 'wait', eventName: shortName(ev), text: tx('รอแพลตฟอร์มตรวจก่อนเผยแพร่') });
       }
       if (ev.status === 'published' && canCheckIn) {
         const noBib = regs.filter((r) => r.registrationStatus === 'confirmed' && !r.bibNumber).length;
@@ -226,7 +224,7 @@ export const OrgEventsView: React.FC<Props> = ({
 
   /* ---------- list ---------- */
   const counts = useMemo(() => {
-    const c: Record<Group, number> = { all: events.length, open: 0, review: 0, draft: 0, done: 0, stopped: 0 };
+    const c: Record<Group, number> = { all: events.length, open: 0, draft: 0, done: 0, stopped: 0 };
     events.forEach((e) => (c[GROUP_OF[e.status]] += 1));
     return c;
   }, [events]);
@@ -283,7 +281,7 @@ export const OrgEventsView: React.FC<Props> = ({
           <ul className={`eh-strips oe-todo${allTasks ? '' : ' is-short'}`}>
             {tasks.map((t) => {
               const icon = t.tone === 'urgent' ? 'triangle-exclamation' : t.tone === 'wait' ? 'hourglass-half' : 'clock';
-              const tag = t.tone === 'urgent' ? 'ด่วน' : t.tone === 'wait' ? 'รอแพลตฟอร์ม' : 'ควรทำ';
+              const tag = t.tone === 'urgent' ? 'ด่วน' : t.tone === 'wait' ? 'รอ' : 'ควรทำ';
               const body = (
                 <>
                   <FaIcon name={icon} />
@@ -402,7 +400,7 @@ export const OrgEventsView: React.FC<Props> = ({
         <div className="oe-list-head">
           <h2 id="oe-list-h">{tx('รายการงาน')}</h2>
           <div className="oe-chips" role="group" aria-label={tx('กรองตามสถานะ')}>
-            {(['all', 'open', 'review', 'draft', 'done', 'stopped'] as Group[])
+            {(['all', 'open', 'draft', 'done', 'stopped'] as Group[])
               .filter((g) => g === 'all' || counts[g] > 0)
               .map((g) => (
                 <button
@@ -444,7 +442,7 @@ export const OrgEventsView: React.FC<Props> = ({
               const regs = registrations.filter((r) => r.eventId === ev.id);
               const confirmed = regs.filter((r) => r.registrationStatus === 'confirmed').length;
               const places = isTotalQuotaEnabled(ev) ? ev.totalEventQuota : ev.categories.reduce((s, c) => s + c.categoryQuota, 0);
-              const checks = ev.readinessChecks;
+              const checks = openRegistrationChecks(ev);
               const passed = checks.filter((c) => c.passed).length;
               return (
                 <li key={ev.id} className="oe-row">
@@ -458,7 +456,7 @@ export const OrgEventsView: React.FC<Props> = ({
                     <EventStatusBadge status={ev.status} />
                   </div>
                   <div className="oe-row-progress">
-                    {ev.status === 'draft' ? (
+                    {ev.status === 'draft' || ev.status === 'in_review' ? (
                       <>
                         <span className="oe-sub">{txf('ตั้งค่าแล้ว {0} จาก {1} ส่วน', passed, checks.length)}</span>
                         <span className="eh-segbar oe-seg" aria-hidden="true">
@@ -467,8 +465,6 @@ export const OrgEventsView: React.FC<Props> = ({
                           ))}
                         </span>
                       </>
-                    ) : ev.status === 'in_review' ? (
-                      <span className="oe-sub">{tx('เปิดรับหลังผ่านการตรวจ')}</span>
                     ) : (
                       <>
                         <span className="oe-num">{txf('{0} / {1} คน', confirmed, places)}</span>

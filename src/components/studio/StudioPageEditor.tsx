@@ -18,6 +18,7 @@ import {
   customIdOf,
   customKey,
   isCoreBlock,
+  isSafePageImage,
   layoutEntries,
   newPageId,
   pageOf,
@@ -42,6 +43,7 @@ import {
   type CoreTextKey,
   type PaletteEntry,
 } from '../PageItemEditors';
+import { CoverFileInput, CoverInspector, coverFromFile, shownCover, withCover } from './CoverInspector';
 
 /**
  * The event page part of the combined editor "หน้างานและฟอร์มสมัคร" (27 Nov 2026, phase 4c):
@@ -65,9 +67,33 @@ export function livePage(ev: RaceEvent): EventDetailPage {
 export function pageStart(ev: RaceEvent): EventDetailPage {
   if (ev.detailPageDraft && ev.detailPageDraft.v === 3) {
     const { updatedAt: _a, updatedBy: _b, ...page } = ev.detailPageDraft;
-    return { ...page, coreText: mergedCoreText(ev, page.coreText), v: 3 };
+    return withOldGallery(ev, { ...page, coreText: mergedCoreText(ev, page.coreText), v: 3 });
   }
-  return livePage(ev);
+  return withOldGallery(ev, livePage(ev));
+}
+
+/* "ภาพประกอบเพิ่มเติม" (up to 3 images) was saved but never shown on the page. The editor moves
+   those images into a gallery block once (2 Dec 2026, approved output/cover-in-preview-mockup); it
+   goes live with the page, and publishing clears the old list (server/publishing.ts). Images the
+   page cannot hold (plain http links, or too large) are left out. */
+const OLD_GALLERY_BLOCK = 'blk-old-gallery';
+function withOldGallery(ev: RaceEvent, page: EventDetailPage): EventDetailPage {
+  const urls = (ev.galleryImageUrls ?? []).filter(
+    (u) => isSafePageImage(u) && (!u.startsWith('data:') || u.length <= PAGE_LIMITS.galleryImageChars)
+  );
+  if (urls.length === 0 || page.customBlocks.some((b) => b.id === OLD_GALLERY_BLOCK)) return page;
+  if (page.customBlocks.length >= PAGE_LIMITS.customBlocks) return page;
+  const block: EventCustomBlock = {
+    id: OLD_GALLERY_BLOCK,
+    title: 'ภาพบรรยากาศ',
+    columns: 1,
+    cells: [[{ id: 'it-old-gallery', kind: 'gallery', images: urls.map((url) => ({ url, alt: ev.titleTh })) }]],
+  };
+  return {
+    ...page,
+    customBlocks: [...page.customBlocks, block],
+    layout: [...page.layout, { block: customKey(OLD_GALLERY_BLOCK), visible: true }],
+  };
 }
 
 /** where an entry of the "เพิ่ม" panel dragged into the preview lands (2 Dec 2026): a place in the
@@ -75,7 +101,8 @@ export function pageStart(ev: RaceEvent): EventDetailPage {
 type PageDrop = { kind: 'layout'; at: number } | { kind: 'col'; blockId: string; col: number; before: string | null };
 type PalDrag = { kind: 'block'; columns: 1 | 2 | 3 } | { kind: 'piece'; entry: PaletteEntry } | { kind: 'core'; id: EventDetailBlockId };
 
-/** what is selected: a layout key (built-in id or custom:<id>), `item:<blockId>:<itemId>`, or 'card' */
+/** what is selected: a layout key (built-in id or custom:<id>), `item:<blockId>:<itemId>`, 'card', or
+ *  'cover' (the hero cover, 2 Dec 2026) */
 export type PageSel = string | null;
 const itemParts = (key: PageSel) => {
   if (!key?.startsWith('item:')) return null;
@@ -85,7 +112,7 @@ const itemParts = (key: PageSel) => {
 /** the layout key a selection belongs to */
 export const blockKeyOf = (key: PageSel): string | null => {
   const it = itemParts(key);
-  return it ? customKey(it.blockId) : key && key !== 'card' ? key : null;
+  return it ? customKey(it.blockId) : key && key !== 'card' && key !== 'cover' ? key : null;
 };
 
 const PREVIEW_WIDTH = { desktop: 1280, phone: 390 } as const;
@@ -164,6 +191,28 @@ export function StudioPageEditor({
   const coreText = mergedCoreText(event, page.coreText);
 
   const fold = usePanelFold();
+  /* the cover: one file picker for the inspector's button and a double-click in the preview */
+  const coverFileRef = useRef<HTMLInputElement | null>(null);
+  const [coverError, setCoverError] = useState('');
+  const pageRef = useRef(page);
+  const coverFileRefCb = useRef<(f: File) => Promise<void>>(async () => undefined);
+  const canEditRef = useRef(canEdit);
+  canEditRef.current = canEdit;
+  pageRef.current = page;
+  const onCoverFile = async (file: File) => {
+    if (!canEdit) return;
+    setCoverError('');
+    const res = await coverFromFile(file);
+    if (!res.ok) {
+      setCoverError(res.error);
+      return;
+    }
+    const now = pageRef.current;
+    const alt = shownCover(event, now).alt || event.titleTh;
+    onChange(withCover(event, now, { url: res.url, alt }));
+    onStatus({ tone: 'idle', text: tx('เปลี่ยนรูปปกแล้ว นักวิ่งเห็นเมื่อกดเผยแพร่') });
+  };
+  coverFileRefCb.current = onCoverFile;
   /* ---------------- changes ---------------- */
   const setLayout = (fn: (l: EventDetailLayoutItem[]) => EventDetailLayoutItem[]) => onChange({ ...page, layout: fn(page.layout) });
   const setBlock = (id: string, fn: (b: EventCustomBlock) => EventCustomBlock) =>
@@ -317,7 +366,7 @@ export function StudioPageEditor({
         setCoreText('about', { ...coreText.about, [list]: rows });
       } else if ((block === 'racepack' || block === 'schedule') && list === 'items' && field) {
         const items = coreText[block].items.map((it, i) => (i === n ? { ...it, [field]: val } : it));
-        setCoreText(block, { items } as Required<EventCoreText>[typeof block]);
+        setCoreText(block, { ...coreText[block], items } as Required<EventCoreText>[typeof block]);
       }
       onSelect(block);
       return;
@@ -393,7 +442,7 @@ export function StudioPageEditor({
     } else if (block === 'racepack' || block === 'schedule') {
       const items = reorder(coreText[block].items as unknown[]);
       if (!items) return;
-      setCoreText(block, { items } as Required<EventCoreText>[typeof block]);
+      setCoreText(block, { ...coreText[block], items } as Required<EventCoreText>[typeof block]);
     } else return;
     onSelect(block);
     onStatus({ tone: 'idle', text: tx('ย้ายรายการแล้ว ย้อนกลับได้ด้วยปุ่มย้อนกลับ') });
@@ -403,7 +452,7 @@ export function StudioPageEditor({
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
       if (e.origin !== window.location.origin || e.source !== frameRef.current?.contentWindow) return;
-      const data = e.data as { type?: string; key?: string; target?: string; value?: string; before?: string | null; list?: string; from?: number; to?: number };
+      const data = e.data as { type?: string; key?: string; target?: string; value?: string; before?: string | null; list?: string; from?: number; to?: number; file?: unknown };
       if (data?.type === 'kr-page-ready') {
         setReady(true);
         send();
@@ -416,6 +465,16 @@ export function StudioPageEditor({
       if (data?.type === 'kr-page-move' && data.key && (typeof data.before === 'string' || data.before === null)) moveRef.current(data.key, data.before);
       if (data?.type === 'kr-page-core-move' && typeof data.list === 'string' && typeof data.from === 'number' && typeof data.to === 'number') {
         coreMoveRef.current(data.list, data.from, data.to);
+      }
+      if (data?.type === 'kr-page-cover-drop' && data.file instanceof File) {
+        pickRef.current('cover');
+        onPanelTab('set');
+        void coverFileRefCb.current(data.file);
+      }
+      if (data?.type === 'kr-page-cover-file') {
+        pickRef.current('cover');
+        onPanelTab('set');
+        if (canEditRef.current) coverFileRef.current?.click();
       }
       if (data?.type === 'kr-page-edit-none') onStatus({ tone: 'idle', text: tx('ส่วนนี้แก้ข้อความในตัวอย่างไม่ได้ ใช้แผงตั้งค่าด้านขวา') });
     };
@@ -599,7 +658,18 @@ export function StudioPageEditor({
       </p>
     </div>
   );
-  if (key === 'card') {
+  if (key === 'cover') {
+    inspector = (
+      <CoverInspector
+        event={event}
+        page={page}
+        canEdit={canEdit}
+        onChange={onChange}
+        onPickFile={() => coverFileRef.current?.click()}
+        error={coverError}
+      />
+    );
+  } else if (key === 'card') {
     inspector = (
       <CardInspector card={page.card ?? {}} totalQuotaOn={isTotalQuotaEnabled(event)} onChange={(card) => canEdit && onChange({ ...page, card })} onOpenSection={onOpenSection} />
     );
@@ -681,6 +751,7 @@ export function StudioPageEditor({
 
   return (
     <div className="st-form" style={panelWidthStyle(fold.width)}>
+      <CoverFileInput ref={coverFileRef} onFile={(f) => void onCoverFile(f)} />
       <div className="st-center">
         <div className="st-center-bar">
           <span className="fe-seg" role="group" aria-label={tx('ขนาดจอของตัวอย่าง')}>

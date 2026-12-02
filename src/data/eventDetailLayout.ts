@@ -6,6 +6,7 @@ import type {
   EventDetailLayoutItem,
   EventDetailLayoutKey,
   EventDetailPage,
+  EventPageCover,
   EventPageItem,
   EventRegisterCardConfig,
   RaceEvent,
@@ -487,6 +488,8 @@ export function normalizeDetailPage(input: unknown): PageCheck {
   const core = cleanCoreText((raw as { coreText?: unknown }).coreText);
   if (typeof core === 'string') return { ok: false, error: core };
   const card = cleanCard((raw as { card?: unknown }).card);
+  const cover = cleanCover((raw as { cover?: unknown }).cover);
+  if (typeof cover === 'string') return { ok: false, error: cover };
   return {
     ok: true,
     value: {
@@ -494,9 +497,34 @@ export function normalizeDetailPage(input: unknown): PageCheck {
       customBlocks: blocks,
       ...(core ? { coreText: core } : {}),
       ...(card ? { card } : {}),
+      ...(cover ? { cover } : {}),
       ...(version ? { v: version } : {}),
     },
   };
+}
+
+/** a cover picked in the page editor: an uploaded image, a site path or an http(s) address (covers
+ *  saved before 2 Dec 2026 may be plain http), or '' for the drawn cover (a string = the error) */
+export function isSafeCoverUrl(url: string): boolean {
+  if (url === '') return true;
+  if (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(url)) return url.length <= PAGE_LIMITS.imageChars;
+  if (url.startsWith('/') && !url.startsWith('//')) return true;
+  try {
+    const p = new URL(url).protocol;
+    return p === 'https:' || p === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+function cleanCover(v: unknown): EventPageCover | undefined | string {
+  if (v === undefined || v === null) return undefined;
+  if (typeof v !== 'object') return 'ข้อมูลรูปปกไม่ถูกต้อง';
+  const o = v as Record<string, unknown>;
+  const url = typeof o.url === 'string' ? o.url.trim() : '';
+  if (!isSafeCoverUrl(url)) return 'รูปปกต้องเป็นไฟล์ JPG, PNG หรือ WebP ไม่เกิน 8 MB หรือลิงก์ที่ขึ้นต้นด้วย https://';
+  const alt = cleanText(o.alt, PAGE_LIMITS.alt).replace(/\n/g, ' ').trim();
+  return { url, ...(url && alt ? { alt } : {}) };
 }
 
 export const CARD_LIMITS = { kicker: 40, promo: 80 };
@@ -546,7 +574,10 @@ export function normalizePageContent(
       paragraphs: text.about.paragraphs.map((p) => p.trim()).filter(Boolean),
       highlights: text.about.highlights.map((h) => h.trim()).filter(Boolean),
     },
-    racepack: { items: text.racepack.items.filter((i) => i.title.trim()) },
+    racepack: {
+      items: text.racepack.items.filter((i) => i.title.trim()),
+      ...(text.racepack.showStock === false ? { showStock: false } : {}),
+    },
     schedule: { items: text.schedule.items.filter((i) => i.title.trim() || i.timeLabel.trim()) },
   };
   const card = cleanCard(r.card);
@@ -581,6 +612,8 @@ function cleanCoreText(v: unknown): EventCoreText | undefined | string {
         ...(typeof i?.icon === 'string' && i.icon !== 'gift' && CARD_ICONS.some((c) => c.name === i.icon) ? { icon: i.icon } : {}),
         ...(typeof i?.iconImage === 'string' && isCardIconImage(i.iconImage) ? { iconImage: i.iconImage } : {}),
       })),
+      // only "off" is stored; the stock column shows by default
+      ...(raw.racepack.showStock === false ? { showStock: false } : {}),
     };
   }
   if (raw.schedule) {

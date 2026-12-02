@@ -114,7 +114,6 @@ import {
 } from './components/OrganizerDashboardView';
 import { EventStudio } from './components/EventStudio';
 import type { EventSetupPayload } from './components/EventSetupForm';
-import { EventMediaManager } from './components/EventMediaManager';
 import {
   PlatformAdminView,
   PlatformSection,
@@ -1751,11 +1750,13 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
     const newOrg: Organization = {
       id: `org-custom-${Date.now()}`,
       code: `ORG-NEW-0${sys.organizations.length + 1}`,
-      nameTh: `${orgNameTh} (รอตรวจสอบผู้จัด)`,
+      // no platform review of new organizers for now (2 Dec 2026, user decision)
+      nameTh: orgNameTh,
       nameEn: orgNameTh,
       province,
-      verificationStatus: 'pending_review',
-      payoutBankSummary: 'รอยืนยันเอกสารผู้จัดและบัญชีธนาคารรับยอดนำส่ง',
+      verificationStatus: 'verified',
+      workflowStatus: 'APPROVED',
+      payoutBankSummary: 'ยังไม่ได้ยืนยันบัญชีรับเงิน',
       payoutReady: false,
       contactEmail: currentUser?.contactEmail ?? 'pending@demo.local',
     };
@@ -2384,37 +2385,12 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
     });
   };
 
-  const handleCompleteDraftReadinessAndSubmit = (eventId: string) => {
-    const target = sys.events.find((e) => e.id === eventId);
-    if (!target) return;
-    setSys((prev) => ({
-      ...prev,
-      events: prev.events.map((ev) =>
-        ev.id === eventId
-          ? {
-            ...ev,
-            status: 'in_review',
-            rulesVersion: 'v1.0-submitted',
-            statusNote:
-              'ส่งตรวจความพร้อมเรียบร้อยแล้ว รอผู้ดูแลแพลตฟอร์มอนุมัติเปิดรับสมัคร',
-            shirtStocks: ev.shirtStocks.map((s) =>
-              s.size === '2XL' && s.total === 0 ? { ...s, total: 10 } : s
-            ),
-            readinessChecks: ev.readinessChecks.map((c) => ({
-              ...c,
-              passed: true,
-            })),
-          }
-          : ev
-      ),
-    }));
-    appendAudit(
-      target.organizationId,
-      `ส่งงาน ${target.code} เข้าคิวตรวจอนุมัติเผยแพร่`,
-      'draft -> in_review',
-      target.id
-    );
-    void syncApi('POST', `/api/events/${eventId}/submit-review`);
+  /* the organizer opens registration; no platform review (2 Dec 2026, user decision). The server
+     checks readiness again and refuses with the missing parts, which the home page shows. */
+  const handleOpenRegistration = async (eventId: string): Promise<{ ok: boolean; error?: string }> => {
+    const res = await syncApi('POST', `/api/events/${eventId}/open-registration`);
+    if (!res.ok) return { ok: false, error: res.error ? tx(res.error) : tx('เปิดรับสมัครไม่สำเร็จ ลองอีกครั้ง') };
+    return { ok: true };
   };
 
   const handleUpdateFeeBearerPolicy = (
@@ -3989,13 +3965,6 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
                       onOpenSection={(section) => closeEditor(section as OrgSection)}
                       onExit={() => closeEditor()}
                       onPart={editorPartToUrl}
-                      media={
-                        <EventMediaManager
-                          event={ev}
-                          canEdit={canEditEv}
-                          onSave={(patch) => handleUpdateEventMedia(ev.id, patch)}
-                        />
-                      }
                     />
                   );
                 }}
@@ -4051,8 +4020,8 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
                 onCreateDraftEvent={handleCreateDraftEvent}
                 onSaveEventSetup={handleSaveEventSetup}
                 onDuplicateEventWithoutPii={handleDuplicateEventWithoutPii}
-                onCompleteDraftReadinessAndSubmit={
-                  handleCompleteDraftReadinessAndSubmit
+                onOpenRegistration={
+                  handleOpenRegistration
                 }
                 onUpdateFeeBearerPolicy={handleUpdateFeeBearerPolicy}
                 onAddEventProduct={handleAddEventProduct}
@@ -4306,7 +4275,8 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
                   {!currentUser && <IconCheckCircle size={16} />}
                 </button>
                 {sys.users
-                  .filter((u) => u.isDemoPreset)
+                  // no platform admin in the switcher (2 Dec 2026, user request)
+                  .filter((u) => u.isDemoPreset && !u.isPlatformAdmin)
                   .map((u) => ({ u, r: devRoleOf(u) }))
                   .sort((x, y) => x.r.order - y.r.order)
                   .map(({ u, r }) => {

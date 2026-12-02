@@ -3835,3 +3835,89 @@ body:has(.auth-page-shell.is-scene) .minimal-footer {
     display: none;
   }
 }
+
+/* page editor preview: the hero cover is picked and changed in place (2 Dec 2026, approved
+   output/cover-in-preview-mockup) */
+.detail-cover-box.is-page-cover {
+  position: relative;
+  cursor: pointer;
+  outline: 2px dashed transparent;
+  outline-offset: -2px;
+}
+
+.detail-cover-box.is-page-cover:hover {
+  outline-color: var(--kr-mint);
+}
+
+.detail-cover-box.is-page-cover.is-picked {
+  outline: 3px solid var(--kr-slate);
+  outline-offset: -3px;
+}
+
+.page-cover-hint {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.page-cover-chip,
+.page-cover-tip {
+  position: absolute;
+  top: 0.6rem;
+  padding: 0.1rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.page-cover-chip {
+  left: 0.6rem;
+  background: var(--kr-slate);
+  color: var(--bg-surface);
+  opacity: 0;
+}
+
+.detail-cover-box.is-page-cover:hover .page-cover-chip,
+.detail-cover-box.is-page-cover.is-picked .page-cover-chip {
+  opacity: 1;
+}
+
+.page-cover-tip {
+  right: 0.6rem;
+  background: var(--bg-surface);
+  color: var(--kr-slate);
+  box-shadow: 0 1px 4px rgb(15 23 42 / 0.2);
+}
+
+.page-cover-add {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.5rem;
+  padding: 0 1rem;
+  border: 2px dashed var(--forest);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.92);
+  color: var(--forest);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* a picture file held over the hero cover in the editor preview */
+.detail-cover-box.is-page-cover.is-file-over {
+  outline: 3px dashed var(--forest);
+  outline-offset: -3px;
+}
+
+.detail-cover-box.is-page-cover.is-file-over::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: rgb(233 249 241 / 0.55);
+  pointer-events: none;
+}
