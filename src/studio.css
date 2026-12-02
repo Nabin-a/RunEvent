@@ -1157,3 +1157,20 @@
   color: var(--amber-ink);
   font-size: 0.8125rem;
 }
+
+/* a draft event: nothing published here reaches runners until registration opens (2 Dec 2026) */
+.st-notlive {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin: 0.5rem 0 0;
+  padding: 0.6rem 0.9rem;
+  border: 1px solid var(--amber-border);
+  border-radius: var(--radius-md);
+  background: var(--amber-soft);
+  color: var(--amber-ink);
+  font-size: 0.875rem;
+}
+.st-notlive > span { flex: 1 1 18rem; min-width: 0; }
+.st-notlive .btn-secondary { display: inline-flex; align-items: center; gap: 0.4rem; white-space: nowrap; }

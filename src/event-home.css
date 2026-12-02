@@ -703,3 +703,25 @@ button.eh-strip:focus-visible,
   flex: 1 1 14rem;
   font-size: 0.875rem;
 }
+
+/* a missing readiness part is a link to where it is filled in (2 Dec 2026) */
+.eh-check-fix {
+  display: flex;
+  align-items: center;
+  gap: inherit;
+  width: 100%;
+  min-height: 40px;
+  margin: 0 -0.5rem;
+  padding: 0.35rem 0.5rem;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.eh-check-fix:hover { background: var(--bg-subtle); }
+.eh-check-fix:hover strong { text-decoration: underline; text-underline-offset: 3px; }
+.eh-check-fix:focus-visible { outline: 2px solid var(--ink-primary); outline-offset: 1px; }
+.eh-check-go { margin-left: auto; color: var(--ink-muted); }

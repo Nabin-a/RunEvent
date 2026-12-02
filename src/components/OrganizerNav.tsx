@@ -167,8 +167,31 @@ function useEventGroups(p: OrgNavProps): { home: NavItem | null; groups: NavGrou
         pick: () => open(part, l.key),
       });
       return {
-        home: null,
+        // the event's home stays reachable from the side bar (2 Dec 2026, user request "นำหน้า
+        // overview ของงานนั้นๆ กลับมาใส่ใน navbar menu"): open registration, to-dos, numbers
+        home: {
+          section: 'evt_overview',
+          label: 'หน้าหลักของงาน',
+          desc: 'สิ่งที่ต้องทำ เปิดรับสมัคร และภาพรวม',
+          icon: 'house',
+        },
         groups: [
+          // every menu of the event as a plain button again (2 Dec 2026, user picked option A of
+          // output/event-rail-menu-mockup): no more faded "ข้อมูลที่แก้ในเมนูอื่น" links
+          {
+            id: 'manage',
+            label: 'จัดการงาน',
+            icon: 'list-check',
+            items: [
+              { section: 'evt_info', label: 'ข้อมูลงาน', desc: 'ชื่อ วัน สถานที่ ระยะ', icon: 'circle-info' },
+              { section: 'evt_pricing_quota', label: 'ระยะ ราคา และการรับสมัคร', desc: 'ราคา ค่าส่ง จำนวนรับ อายุ', icon: 'route' },
+              { section: 'evt_kit', label: 'เสื้อและของที่ได้รับ', desc: 'ตั้งค่าเสื้อ ของในชุดแข่ง และสต็อก', icon: 'shirt' },
+              { section: 'evt_participants', label: 'ผู้สมัคร', desc: 'ค้นหา ตรวจสถานะ แก้ข้อมูล', icon: 'users' },
+              { section: 'evt_storefront', label: 'ร้านค้าของงาน', desc: 'สินค้า คำสั่งซื้อ พรีออเดอร์', icon: 'store' },
+              ...(p.canCheckIn ? [checkin] : []),
+              ...(p.canViewFinance ? [finance] : []),
+            ],
+          },
           {
             id: 'layer-page',
             label: 'หน้ารายละเอียดงาน',
@@ -655,7 +678,7 @@ function readCollapsed(groupIds: string[], openId: string | undefined): Record<s
     // fall through to the default
   }
   // first visit: fold every group except the one holding the open page, so the rail fits the screen
-  return Object.fromEntries(groupIds.map((id) => [id, id !== openId]));
+  return Object.fromEntries(groupIds.map((id) => [id, id !== openId && id !== 'manage']));
 }
 
 export const OrganizerRail: React.FC<OrgNavProps> = (p) => {
@@ -724,6 +747,59 @@ export const OrganizerRail: React.FC<OrgNavProps> = (p) => {
             <EventStatusBadge status={p.selectedEvent.status} />
           </div>
         </div>
+        {/* the event's home and every event menu above the editor's layers (2 Dec 2026, option A) */}
+        <nav className="orgnav-groups orgnav-layer-home" aria-label={tx('เมนูของงาน')}>
+          {home && (
+            <NavButton
+              item={home}
+              active={p.activeSection === home.section}
+              onClick={() => p.onNavigate(home.section)}
+              mini={mini}
+            />
+          )}
+          {groups
+            .filter((g) => g.id === 'manage')
+            .map((g) => {
+              const open = mini || !collapsed[g.id];
+              const listId = `${pickId}-${g.id}-list`;
+              const badges = g.items.filter((it) => it.badge).length;
+              return (
+                <div key={g.id} className={`orgnav-group${open ? '' : ' is-collapsed'}`}>
+                  <button
+                    type="button"
+                    className="orgnav-group-toggle"
+                    id={`${pickId}-${g.id}`}
+                    aria-expanded={open}
+                    aria-controls={listId}
+                    onClick={() => toggle(g.id)}
+                  >
+                    <FaIcon name={g.icon} />
+                    <span className="orgnav-group-label">{tx(g.label)}</span>
+                    {!open && badges > 0 && (
+                      <span className="orgnav-group-count">
+                        <span className="orgnav-group-alert">
+                          <FaIcon name="triangle-exclamation" />
+                          {txf('{0} เรื่อง', badges)}
+                        </span>
+                      </span>
+                    )}
+                    <FaIcon name="chevron-down" className="orgnav-group-chevron" />
+                  </button>
+                  <div id={listId} role="group" aria-labelledby={`${pickId}-${g.id}`} hidden={!open} className="orgnav-group-items">
+                    {g.items.map((it) => (
+                      <NavButton
+                        key={it.key ?? it.section}
+                        item={it}
+                        active={menuOf(p.activeSection) === it.section}
+                        onClick={() => p.onNavigate(it.section)}
+                        mini={mini}
+                      />
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+        </nav>
         <div className="orgnav-layer-slot" ref={p.layerSlot} />
       </aside>
     );
@@ -841,27 +917,9 @@ export const OrganizerMobileNav: React.FC<
   /* phones (1 Dec 2026, user report: registrants, check-in and money could not be reached from a
      phone while the event menu holds only the page and form layers): the sheet adds the event's
      daily work under its own heading; the desktop side bar is unchanged */
-  const ops: NavItem[] =
-    p.layers && !p.isStaff
-      ? [
-          { section: 'evt_overview', label: 'หน้าหลักของงาน', desc: '', icon: 'house' },
-          { section: 'evt_participants', label: 'ผู้สมัคร', desc: '', icon: 'users' },
-          // shirts per size move every day while entries are open (2 Dec 2026)
-          { section: 'evt_stock', label: 'สต็อกเสื้อ', desc: '', icon: 'boxes-stacked' },
-          ...(p.canCheckIn ? [{ section: 'evt_checkin_bib' as OrgSection, label: 'เช็กอินหน้างาน', desc: '', icon: 'qrcode' }] : []),
-          ...(p.canViewFinance
-            ? [
-                {
-                  section: 'evt_finance' as OrgSection,
-                  label: 'รายรับและคืนเงิน',
-                  desc: '',
-                  icon: 'receipt',
-                  badge: p.refundRequestCount > 0 ? txf('{0} รอตรวจ', p.refundRequestCount) : undefined,
-                },
-              ]
-            : []),
-        ]
-      : [];
+  // the event's daily menus now sit in the "จัดการงาน" group of the event menu (2 Dec 2026, option A
+  // of output/event-rail-menu-mockup), the same list as the desktop side bar
+  const ops: NavItem[] = [];
   const tabs = useOrgTabs(p);
   const sheetRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLButtonElement>(null);

@@ -596,22 +596,8 @@ export function EventStudio({
         )}
       </section>
 
-      <div className="st-links">
-        <span className="st-links-title">{tx('ข้อมูลที่แก้ในเมนูอื่น')}</span>
-        {(
-          [
-            ['evt_pricing_quota', 'tags', 'ระยะ ราคา และการรับสมัคร'],
-            ['evt_kit', 'shirt', 'เสื้อและของที่ได้รับ'],
-            ['evt_storefront', 'store', 'ร้านค้าของงาน'],
-          ] as const
-        ).map(([section, icon, label]) => (
-          <button key={section} type="button" onClick={() => onOpenSection(section)}>
-            <FaIcon name={icon} />
-            <span>{tx(label)}</span>
-            <FaIcon name="arrow-right" className="st-ext" />
-          </button>
-        ))}
-      </div>
+      {/* "ข้อมูลที่แก้ในเมนูอื่น" left on 2 Dec 2026: every event menu is a plain button in the
+          side bar's "จัดการงาน" group (option A of output/event-rail-menu-mockup) */}
     </nav>
   );
 
@@ -640,8 +626,9 @@ export function EventStudio({
       hideLabel={part === 'page' ? 'ซ่อนหน้านี้ชั่วคราว' : 'ปิดรับสมัครทางเว็บชั่วคราว'}
       showLabel={part === 'page' ? 'แสดงหน้านี้อีกครั้ง' : 'เปิดรับสมัครทางเว็บอีกครั้ง'}
       onPublish={async () => {
-        const text =
-          part === 'page'
+        const text = notOpen
+          ? tx('งานนี้ยังไม่เปิดรับสมัคร นักวิ่งจะเห็นฉบับนี้เมื่อเปิดรับสมัครที่หน้าหลักของงาน')
+          : part === 'page'
             ? tx('นักวิ่งจะเห็นหน้าใหม่ทันที ฟอร์มสมัครไม่เปลี่ยน')
             : tx('ใบสมัครใหม่จะใช้ฟอร์มนี้ทันที ใบสมัครเดิมยังผูกกับฉบับเดิม');
         if (await confirm(txf('เผยแพร่{0}?', tx(partName)), text, tx('เผยแพร่'))) void run('publish', undefined, tx('เผยแพร่แล้ว'));
@@ -667,6 +654,8 @@ export function EventStudio({
     />
   );
 
+  // runners cannot see a draft event (or one left in the old review) at all
+  const notOpen = event.status === 'draft' || event.status === 'in_review';
   const statusEl = (
     <span className={`st-status is-${status.tone}`} role="status" aria-live="polite">
       {status.text
@@ -756,6 +745,22 @@ export function EventStudio({
         {embedded && statusEl}
         <div className="st-topbar-pub">{publishBar}</div>
       </header>
+
+      {/* a draft event: publishing the page or the form shows nothing to runners until the
+          organizer opens registration on the event home (2 Dec 2026, user request "เพิ่มคำเตือน") */}
+      {notOpen && (
+        <div className="st-notlive" role="note">
+          <FaIcon name="eye-slash" />
+          <span>
+            <strong>{tx('งานนี้ยังไม่เปิดรับสมัคร')}</strong>{' '}
+            {tx('นักวิ่งยังไม่เห็นหน้านี้และฟอร์มสมัคร แม้กดเผยแพร่แล้ว จะเห็นเมื่อเปิดรับสมัครที่หน้าหลักของงาน')}
+          </span>
+          <button type="button" className="btn-secondary" onClick={() => onOpenSection('evt_overview')}>
+            {tx('ไปเปิดรับสมัคร')}
+            <FaIcon name="arrow-right" />
+          </button>
+        </div>
+      )}
 
       <div className="st-subbar">
         <button type="button" className="btn-secondary st-mobile-tree" aria-expanded={mobileTree} onClick={() => setMobileTree(!mobileTree)}>

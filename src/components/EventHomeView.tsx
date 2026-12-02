@@ -539,6 +539,12 @@ interface Task {
   actionLabel?: string;
 }
 
+/** where each readiness check is fixed (src/utils/eventReadiness.ts) */
+const CHECK_FIX: Record<string, OrgSection> = {
+  'chk-venue': 'evt_info',
+  'chk-shirts': 'evt_stock',
+};
+
 export const EventHomeView: React.FC<Props> = ({
   event,
   registrations,
@@ -718,15 +724,32 @@ export const EventHomeView: React.FC<Props> = ({
             ))}
           </div>
           <ul className="eh-checks">
-            {checks.map((c) => (
-              <li key={c.id}>
-                <FaIcon name={c.passed ? 'circle-check' : 'circle'} variant={c.passed ? 'solid' : 'regular'} />
-                <span>
-                  <strong>{tx(c.label)}</strong>
-                  <span className="eh-sub"> · {tx(c.passed ? 'พร้อมแล้ว' : c.fixTargetHint)}</span>
-                </span>
-              </li>
-            ))}
+            {checks.map((c) => {
+              // a part still missing takes the organizer straight to where it is filled in
+              // (2 Dec 2026, user request "ทำเลย")
+              const fix = !c.passed && canManageEventConfig ? CHECK_FIX[c.id] : undefined;
+              const body = (
+                <>
+                  <FaIcon name={c.passed ? 'circle-check' : 'circle'} variant={c.passed ? 'solid' : 'regular'} />
+                  <span>
+                    <strong>{tx(c.label)}</strong>
+                    <span className="eh-sub"> · {tx(c.passed ? 'พร้อมแล้ว' : c.fixTargetHint)}</span>
+                  </span>
+                  {fix && <FaIcon name="arrow-right" className="eh-check-go" />}
+                </>
+              );
+              return (
+                <li key={c.id}>
+                  {fix ? (
+                    <button type="button" className="eh-check-fix" onClick={() => onNavigate(fix)}>
+                      {body}
+                    </button>
+                  ) : (
+                    body
+                  )}
+                </li>
+              );
+            })}
           </ul>
           {canManageEventConfig && (
             <div className="eh-open">
