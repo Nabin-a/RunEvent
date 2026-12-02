@@ -9,6 +9,7 @@
  * length, and moving the race day / start / place asks for a confirmation first. The server checks
  * everything again (`PUT /api/events/:id/setup`).
  */
+import { DateOfBirthInput, TimeOfDayInput } from './DateOfBirthInput';
 import { RequiredFieldText } from './RequiredFieldText';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -245,6 +246,11 @@ export const EventSetupForm: React.FC<Props> = ({
   };
 
   const readOnly = !canEdit;
+  // the race-day year wheel: this year and the next three, plus a saved date's own year
+  const thisYear = Number(today.slice(0, 4));
+  const eventYears = [...new Set([...(isEdit ? [Number(event!.eventDate.slice(0, 4))] : []), thisYear, thisYear + 1, thisYear + 2, thisYear + 3])]
+    .filter((y) => Number.isFinite(y))
+    .sort((a, b) => a - b);
 
   const dirty =
     !isEdit &&
@@ -440,17 +446,23 @@ export const EventSetupForm: React.FC<Props> = ({
             </div>
             <div className="ef-field">
               <label htmlFor="ef-date"><RequiredFieldText text={tx('วันจัดงาน *')} /></label>
-              <input
-                id="ef-date"
-                type="date"
-                className="ef-in"
-                value={eventDate}
-                min={isEdit && eventDate === event!.eventDate ? undefined : today}
-                readOnly={readOnly}
-                aria-invalid={invalid('eventDate')}
-                aria-describedby={describe('eventDate', 'ef-date')}
-                onChange={(e) => setEventDate(e.target.value)}
-              />
+              {/* the same day / month / year fields as the profile's date of birth (2 Dec 2026, user
+                  request), from this year on; the date must still be in the future (setup check) */}
+              {readOnly ? (
+                <input id="ef-date" className="ef-in" readOnly value={eventDate ? thaiDate(eventDate) : ''} />
+              ) : (
+                <DateOfBirthInput
+                  id="ef-date"
+                  valueIso={eventDate}
+                  onChangeIso={setEventDate}
+                  years={eventYears}
+                  fallbackIso={today}
+                  groupLabel="วันจัดงาน"
+                  yearLabel="ปีที่จัดงาน"
+                  invalid={!!invalid('eventDate')}
+                  ariaDescribedBy={describe('eventDate', 'ef-date')}
+                />
+              )}
               {fieldErr('eventDate', 'ef-date')}
               {isEdit && heldTotal > 0 && !show.eventDate && (
                 <span className="ef-lock">{txf('เปลี่ยนแล้วระบบถามยืนยันก่อนบันทึก มีผู้สมัคร {0} คน', heldTotal)}</span>
@@ -458,16 +470,18 @@ export const EventSetupForm: React.FC<Props> = ({
             </div>
             <div className="ef-field">
               <label htmlFor="ef-time"><RequiredFieldText text={tx('เวลาปล่อยตัวรอบแรก *')} /></label>
-              <input
-                id="ef-time"
-                type="time"
-                className="ef-in"
-                value={startTime}
-                readOnly={readOnly}
-                aria-invalid={invalid('startTime')}
-                aria-describedby={show.startTime ? 'ef-time-err' : 'ef-time-hint'}
-                onChange={(e) => setStartTime(e.target.value)}
-              />
+              {readOnly ? (
+                <input id="ef-time" className="ef-in" readOnly value={startTime} />
+              ) : (
+                <TimeOfDayInput
+                  id="ef-time"
+                  value={startTime}
+                  onChange={setStartTime}
+                  groupLabel={tx('เวลาปล่อยตัวรอบแรก')}
+                  invalid={!!invalid('startTime')}
+                  ariaDescribedBy={show.startTime ? 'ef-time-err' : 'ef-time-hint'}
+                />
+              )}
               {fieldErr('startTime', 'ef-time')}
               <span className="ef-hint" id="ef-time-hint">
                 {tx('ใช้นับถอยหลังบนหน้างาน · เวลาประเทศไทย')}

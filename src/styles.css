@@ -1300,7 +1300,7 @@ textarea::placeholder {
 
 .racepack-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.85rem;
   margin-top: 0.7rem;
 }
@@ -2135,7 +2135,7 @@ textarea::placeholder {
 
 .security-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 1.2rem;
 }
 
@@ -2695,7 +2695,7 @@ textarea::placeholder {
 
 .form-grid-2 {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.75rem;
 }
 
@@ -2893,7 +2893,7 @@ textarea::placeholder {
   padding-top: 0.85rem;
   border-top: 1px solid var(--line-light);
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.75rem;
 }
 
@@ -3753,7 +3753,7 @@ textarea::placeholder {
 
 .dev-seg {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   border: 1px solid var(--line-medium);
   border-radius: var(--radius-sm);
   overflow: hidden;
@@ -4053,7 +4053,7 @@ textarea::placeholder {
 /* 2-Column Chart Cards */
 .analytics-two-col-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
 }
 
@@ -4380,7 +4380,7 @@ textarea::placeholder {
 /* Demographics Subgrid */
 .demo-subgrid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.9rem;
 }
 
@@ -5729,7 +5729,7 @@ textarea::placeholder {
 
 /* Shared address selectors also follow the profile's two-column form layout. */
 .runner-profile-content .form-grid-3 {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
 }
 
 @media (max-width: 40rem) {
@@ -6146,7 +6146,7 @@ body.swal2-iosfix {
 /* compact address grid (registration form A): two columns, one area dropdown, one-line summary */
 .postal-compact-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.8rem 1rem;
   align-items: start;
 }
@@ -9757,7 +9757,7 @@ fieldset[aria-invalid='true'] input[type='radio'] {
 }
 
 .reg-step-grid .form-grid-3:has(#p2-dob) {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .reg-span-all {
@@ -9947,7 +9947,7 @@ fieldset[aria-invalid='true'] input[type='radio'] {
 /* participant name: two roomy fields per row instead of three cramped ones */
 .reg-name-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.45rem 0.6rem;
 }
 
@@ -10220,6 +10220,90 @@ button.mstep-list-btn:hover {
   display: grid;
   grid-template-columns: minmax(0, 0.75fr) minmax(0, 1.45fr) minmax(0, 1fr);
   gap: 0.5rem; /* two 3px invalid rings fit between the boxes without touching */
+}
+
+/* the same field for a time of day, one box (2 Dec 2026, create-event form start time) */
+.dob-split.is-time {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* the time field's wheels, set like an alarm clock: hours : minutes side by side (2 Dec 2026,
+   option A of output/time-picker-mockup) */
+.wheel-grid-time {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 1.25rem minmax(0, 1fr);
+  align-items: center;
+  height: 100%;
+}
+.wheel-header .wheel-grid-time {
+  height: auto;
+}
+.wheel-body > .wheel-grid-time {
+  grid-template-rows: minmax(0, 1fr);
+}
+.wheel-time-col {
+  height: 100%;
+  min-height: 0;
+}
+.wheel-time-col .wheel-column {
+  height: 100%;
+}
+.wheel-time-colon {
+  position: relative;
+  text-align: center;
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+.wheel-sheet-time .wheel-item {
+  font-size: 1.125rem;
+  font-variant-numeric: tabular-nums;
+}
+.wheel-sheet-time .wheel-item.is-selected {
+  font-weight: 700;
+}
+.wheel-sheet.wheel-sheet-time {
+  width: max(100%, 16rem);
+}
+
+/* motion of the time wheels (2 Dec 2026): the rows' tilt and fade are set from the wheel's
+   position by TimeOfDayInput, a click further away rolls the wheel there (WheelColumn); here the
+   sheet comes in. No flashing highlights (user request) */
+.wheel-sheet-time .wheel-item {
+  transition: color 140ms ease, font-weight 140ms ease;
+  will-change: transform, opacity;
+  cursor: pointer;
+}
+.wheel-sheet.wheel-sheet-time {
+  animation: wheel-time-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  transform-origin: top center;
+}
+.wheel-sheet.wheel-sheet-time.is-above {
+  transform-origin: bottom center;
+  animation-name: wheel-time-in-up;
+}
+@keyframes wheel-time-in {
+  from { opacity: 0; transform: translateY(-6px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes wheel-time-in-up {
+  from { opacity: 0; transform: translateY(6px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+@media (max-width: 40rem) {
+  .wheel-sheet.wheel-sheet-time,
+  .wheel-sheet.wheel-sheet-time.is-above {
+    animation: wheel-time-sheet-up 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  @keyframes wheel-time-sheet-up {
+    from { transform: translateY(100%); }
+    to { transform: none; }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wheel-sheet.wheel-sheet-time {
+    animation: none;
+  }
 }
 
 .dob-split .wheel-trigger-value {
@@ -10971,7 +11055,7 @@ button.mstep-list-btn:hover {
    the "ผู้สมัครและระยะ" step lists the people; each one is filled in a window */
 .reg-pw-start {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.75rem;
   margin-top: 1rem;
 }
@@ -11123,7 +11207,7 @@ button.mstep-list-btn:hover {
 
 .reg-pw-adds {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.6rem;
   margin-top: 0.75rem;
 }
@@ -11247,7 +11331,7 @@ button.mstep-list-btn:hover {
 
 .reg-pw-who {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 0 1rem;
 }
 
@@ -11483,7 +11567,7 @@ button.mstep-list-btn:hover {
 
 .reg-lab-fields {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 1.1rem 1rem;
   align-items: start;
 }
@@ -11496,7 +11580,7 @@ button.mstep-list-btn:hover {
    its pair on one row wherever the organizer moved it (30 Nov 2026) */
 .reg-lab-unit {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 1.1rem 1rem;
   align-items: start;
 }
@@ -11507,7 +11591,7 @@ button.mstep-list-btn:hover {
 
 .reg-lab-pair-cards {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.6rem;
 }
 
@@ -11836,7 +11920,7 @@ button.mstep-list-btn:hover {
 
 .reg-card-facts {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.55rem 1rem;
   margin: 0 0 0.75rem;
 }
@@ -14653,7 +14737,7 @@ body:has(.app-root.is-public) {
 /* payment method picker (registration A/B and storefront) */
 .pay-methods {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.75rem;
   margin: 0;
   border: 0;
@@ -15010,7 +15094,7 @@ body:has(.app-root.is-public) {
 
 .sv-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.75rem;
 }
 
@@ -15941,7 +16025,7 @@ body:has(.app-root.is-public) {
 /* profile address dialog: right column (recipient + summary) rises next to the phone row */
 .postal-flow-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   grid-auto-flow: row dense;
   align-items: start;
   gap: 0.7rem 1.15rem;
@@ -16812,7 +16896,7 @@ body:has(.app-root.is-public) {
 }
 
 .pe-pal-group .pe-palette {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .pe-chip {

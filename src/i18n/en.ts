@@ -5708,4 +5708,6 @@ export const EN_DICT: Record<string, string> = {
   "ราคา *": "Price *",
   "ระบบผู้จัด": "Organizer",
   "ดูหน้าเว็บนักวิ่ง": "View runner site",
+  "ปีที่จัดงาน": "Event year",
+  "เลือกเวลา": "Choose a time",
 };

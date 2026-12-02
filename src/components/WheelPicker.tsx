@@ -108,6 +108,49 @@ export const WheelColumn: React.FC<WheelColumnProps> = ({
     scrollToIndex(idx, true);
   };
 
+  /* a click on a row further away (wheel, not list): the wheel rolls through the rows in between
+     and the row is picked when it lands under the band (2 Dec 2026, user request "หากคลิกข้าม
+     ตำแหน่งก็ให้ scroll แล้วเลือกตำแหน่งนั้น"). Longer jumps roll a little longer; people who ask
+     for less motion get the row at once. */
+  const rolling = useRef<number | null>(null);
+  const rollTo = (next: number, done: () => void) => {
+    const el = ref.current;
+    const idx = Math.max(0, Math.min(items.length - 1, next));
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (!el || reduce) {
+      move(idx);
+      done();
+      return;
+    }
+    if (rolling.current) window.cancelAnimationFrame(rolling.current);
+    const from = el.scrollTop;
+    const to = idx * itemH();
+    const steps = Math.abs(to - from) / itemH();
+    const duration = Math.min(700, 220 + steps * 40);
+    const start = performance.now();
+    const ease = (t: number) => 1 - Math.pow(1 - t, 3);
+    programmatic.current = true;
+    // snapping would fight the frames
+    el.style.scrollSnapType = 'none';
+    const frame = (now: number) => {
+      const t = Math.min(1, (now - start) / duration);
+      el.scrollTop = from + (to - from) * ease(t);
+      if (t < 1) {
+        rolling.current = window.requestAnimationFrame(frame);
+        return;
+      }
+      rolling.current = null;
+      el.style.scrollSnapType = '';
+      programmatic.current = false;
+      onChange(idx);
+      done();
+    };
+    rolling.current = window.requestAnimationFrame(frame);
+  };
+  useEffect(() => () => {
+    if (rolling.current) window.cancelAnimationFrame(rolling.current);
+  }, []);
+
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     const keys: Record<string, number> = {
       ArrowUp: selectedIndex - 1,
@@ -144,8 +187,12 @@ export const WheelColumn: React.FC<WheelColumnProps> = ({
             aria-selected={i === selectedIndex}
             className={`wheel-item ${i === selectedIndex ? 'is-selected' : ''}`}
             onClick={() => {
-              move(i);
-              onPick?.(i);
+              if (list) {
+                move(i);
+                onPick?.(i);
+                return;
+              }
+              rollTo(i, () => onPick?.(i));
             }}
           >
             {item.label}
@@ -205,9 +252,23 @@ export const WheelSheet: React.FC<WheelSheetProps> = ({
     const fieldBox = field.getBoundingClientRect();
     const sheetH = sheetEl.offsetHeight;
     const gap = 8;
-    const spaceBelow = window.innerHeight - fieldBox.bottom - gap;
-    const spaceAbove = fieldBox.top - gap;
+    // the room is that of the box the field scrolls in (a dialog's body, 2 Dec 2026: the race-day
+    // year wheel in "สร้างงานใหม่" was cut by the dialog), not just the window
+    let clip: DOMRect | null = null;
+    for (let p = field.parentElement; p && p !== document.body; p = p.parentElement) {
+      if (/(auto|scroll|hidden|clip)/.test(getComputedStyle(p).overflowY)) {
+        clip = p.getBoundingClientRect();
+        break;
+      }
+    }
+    const bottom = Math.min(window.innerHeight, clip?.bottom ?? Infinity);
+    const top = Math.max(0, clip?.top ?? 0);
+    const spaceBelow = bottom - fieldBox.bottom - gap;
+    const spaceAbove = fieldBox.top - top - gap;
     setAbove(sheetH > spaceBelow && spaceAbove > spaceBelow);
+    // neither side has the room: scroll that box so the whole wheel shows
+    const raf = window.requestAnimationFrame(() => sheetRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
+    return () => window.cancelAnimationFrame(raf);
   }, [open]);
 
   useEffect(() => {
@@ -246,6 +307,13 @@ export const WheelSheet: React.FC<WheelSheetProps> = ({
         className={`wheel-sheet ${above ? 'is-above' : ''} ${className ?? ''}`}
         role="dialog"
         aria-label={title}
+        // Escape inside the wheel closes the wheel, not a dialog around it (2 Dec 2026)
+        onKeyDown={(e) => {
+          if (e.key !== 'Escape') return;
+          e.preventDefault();
+          e.stopPropagation();
+          (onEscape ?? onCancel)();
+        }}
       >
         <div className={`wheel-toolbar ${actions ? '' : 'is-title-only'}`}>
           {actions && (
