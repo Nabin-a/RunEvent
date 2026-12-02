@@ -1447,3 +1447,62 @@
     display: none;
   }
 }
+
+/* ---------- the organizer side at a glance (2 Dec 2026, user picked option B of
+   output/navbar-context-mockup): a "ระบบผู้จัด" badge next to the logo and a mint line under the
+   bar, so the organizer side and the runners' site never look the same; the brand stays */
+.topbar-side-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 1.5rem;
+  margin-left: 0.5rem;
+  padding: 0 0.625rem;
+  border-radius: var(--radius-pill);
+  background: var(--mint);
+  color: var(--navy);
+  font-size: 0.75rem;
+  font-weight: 700;
+  white-space: nowrap;
+  flex: none;
+}
+/* the theme's own soft shadow stays under the line */
+.app-root .global-topbar.is-organizer,
+.app-root:is(.is-public, .is-backoffice) .global-topbar.is-organizer {
+  box-shadow: inset 0 -3px 0 var(--mint-strong), 0 6px 18px -16px rgb(52 73 95 / 0.4);
+}
+.topbar-site-link {
+  display: none;
+  padding: 0.25rem 0.25rem;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 0.875rem;
+  white-space: nowrap;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  opacity: 0.92;
+}
+.topbar-site-link:hover { opacity: 1; }
+.topbar-site-link:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; border-radius: var(--radius-sm); }
+/* very wide screens only: below that the organizer bar is full (organization, event, tabs, search)
+   and the link stays in the account menu, so the pickers keep their names */
+@media (min-width: 100rem) {
+  .global-topbar.is-organizer .topbar-site-link { display: inline-flex; }
+}
+/* the badge takes ~70px: the search box gives it back, not the organization / event pickers,
+   whose names would be cut otherwise */
+@media (min-width: 80rem) {
+  .global-topbar.is-organizer .orgbar-picks > .orgnav-org { min-width: 10.5rem; }
+  .global-topbar.is-organizer .orgbar .orgnav-search { min-width: 9rem; }
+}
+/* below 1280px the organizer bar is already tight: the rabbit mark stands for the name there (as on
+   phones), so the badge costs no room */
+@media (max-width: 79.98rem) {
+  .global-topbar.is-organizer .brand-name { display: none; }
+  .global-topbar.is-organizer .topbar-side-badge { margin-left: 0.375rem; }
+  /* the search box held its full width here and squeezed the organization / event pickers to
+     nothing (seen at 1024px, before the badge too): it shrinks with them now */
+  .global-topbar.is-organizer .orgbar .orgnav-search { flex: 1 1 8rem; min-width: 0; }
+}

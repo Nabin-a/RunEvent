@@ -9,6 +9,7 @@
  * length, and moving the race day / start / place asks for a confirmation first. The server checks
  * everything again (`PUT /api/events/:id/setup`).
  */
+import { RequiredFieldText } from './RequiredFieldText';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { RaceEvent, RegistrationRecord } from '../types';
@@ -400,7 +401,7 @@ export const EventSetupForm: React.FC<Props> = ({
           </h3>
           <div className="ef-grid">
             <div className="ef-field is-full">
-              <label htmlFor="ef-name">{tx('ชื่องาน')}</label>
+              <label htmlFor="ef-name"><RequiredFieldText text={tx('ชื่องาน *')} /></label>
               <input
                 id="ef-name"
                 className="ef-in"
@@ -416,7 +417,7 @@ export const EventSetupForm: React.FC<Props> = ({
             </div>
             <div className="ef-field is-full">
               <span className="ef-lab" id="ef-type-l">
-                {tx('ประเภทงาน')}
+                <RequiredFieldText text={tx('ประเภทงาน *')} />
               </span>
               <div className="ef-chips" role="radiogroup" aria-labelledby="ef-type-l" aria-describedby={describe('raceType', 'ef-type')}>
                 {RACE_TYPE_OPTIONS.map((o, i) => (
@@ -438,7 +439,7 @@ export const EventSetupForm: React.FC<Props> = ({
               {fieldErr('raceType', 'ef-type')}
             </div>
             <div className="ef-field">
-              <label htmlFor="ef-date">{tx('วันจัดงาน')}</label>
+              <label htmlFor="ef-date"><RequiredFieldText text={tx('วันจัดงาน *')} /></label>
               <input
                 id="ef-date"
                 type="date"
@@ -456,7 +457,7 @@ export const EventSetupForm: React.FC<Props> = ({
               )}
             </div>
             <div className="ef-field">
-              <label htmlFor="ef-time">{tx('เวลาปล่อยตัวรอบแรก')}</label>
+              <label htmlFor="ef-time"><RequiredFieldText text={tx('เวลาปล่อยตัวรอบแรก *')} /></label>
               <input
                 id="ef-time"
                 type="time"
@@ -476,6 +477,7 @@ export const EventSetupForm: React.FC<Props> = ({
               <TypeaheadField
                 id="ef-prov"
                 label={tx('จังหวัด')}
+                required
                 value={province}
                 placeholder={tx('พิมพ์หรือเลือกจังหวัด')}
                 options={ALL_THAI_PROVINCES.map((pv) => ({ key: pv, value: pv, data: pv }))}
@@ -489,7 +491,7 @@ export const EventSetupForm: React.FC<Props> = ({
             </div>
             <div className="ef-field">
               <label htmlFor="ef-venue">
-                {tx('สถานที่ปล่อยตัว')} <span className="ef-opt">{tx('· ใส่ทีหลังได้')}</span>
+                {tx('สถานที่ปล่อยตัว')}
               </label>
               <input
                 id="ef-venue"
@@ -521,10 +523,10 @@ export const EventSetupForm: React.FC<Props> = ({
           )}
           <div className="ef-dist">
             <div className="ef-dist-head" aria-hidden="true">
-              <span>{tx('ชื่อระยะ')}</span>
-              <span>{tx('ระยะทาง (กม.)')}</span>
-              <span>{tx('ราคาค่าสมัคร')}</span>
-              <span>{tx('จำนวนรับ (คน)')}</span>
+              <span><RequiredFieldText text={tx('ชื่อระยะ *')} /></span>
+              <span><RequiredFieldText text={tx('ระยะทาง (กม.) *')} /></span>
+              <span><RequiredFieldText text={tx('ราคาค่าสมัคร *')} /></span>
+              <span><RequiredFieldText text={tx('จำนวนรับ (คน) *')} /></span>
               <span />
             </div>
             {rows.length === 0 && <p className="ef-dist-empty">{tx('ยังไม่มีระยะ กด "เพิ่มระยะ" แล้วใส่ระยะทาง')}</p>}
@@ -541,7 +543,7 @@ export const EventSetupForm: React.FC<Props> = ({
                 <div key={r.key} className={`ef-row${Object.keys(e).length ? ' is-bad' : ''}`}>
                   <div className="ef-c-name">
                     <label className="ef-c-lab" htmlFor={`${idp}-n`}>
-                      {tx('ชื่อระยะ')}
+                      <RequiredFieldText text={tx('ชื่อระยะ *')} />
                     </label>
                     <input
                       id={`${idp}-n`}
@@ -557,7 +559,7 @@ export const EventSetupForm: React.FC<Props> = ({
                   </div>
                   <div className="ef-c-km">
                     <label className="ef-c-lab" htmlFor={`${idp}-k`}>
-                      {tx('ระยะทาง (กม.)')}
+                      <RequiredFieldText text={tx('ระยะทาง (กม.) *')} />
                     </label>
                     <input
                       id={`${idp}-k`}
@@ -573,7 +575,7 @@ export const EventSetupForm: React.FC<Props> = ({
                   </div>
                   <div className="ef-c-price">
                     <label className="ef-c-lab" htmlFor={`${idp}-p`}>
-                      {tx('ราคา')}
+                      <RequiredFieldText text={tx('ราคา *')} />
                     </label>
                     <span className="ef-money">
                       <input
@@ -591,7 +593,7 @@ export const EventSetupForm: React.FC<Props> = ({
                   </div>
                   <div className="ef-c-quota">
                     <label className="ef-c-lab" htmlFor={`${idp}-q`}>
-                      {tx('จำนวนรับ (คน)')}
+                      <RequiredFieldText text={tx('จำนวนรับ (คน) *')} />
                     </label>
                     <input
                       id={`${idp}-q`}

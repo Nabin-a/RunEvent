@@ -3275,14 +3275,29 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
           }}
         >
           <div className="brand-lockup">
+            {/* in the organizer pages the logo goes to the organization's event list, not the
+                runners' home page (2 Dec 2026, user request) */}
             <button
               type="button"
               className="brand-home-btn"
-              onClick={() => navigateCustomer('directory', null)}
+              title={surface === 'organizer' && currentUser ? tx('งานทั้งหมด') : undefined}
+              onClick={() => {
+                if (surface === 'organizer' && currentUser) {
+                  if (editor) leaveEditor();
+                  setShowMobileMenu(false);
+                  setActiveEventId(null);
+                  setActiveOrgSection('org_events');
+                  return;
+                }
+                navigateCustomer('directory', null);
+              }}
             >
               <span className="brand-rabbit-mark" aria-hidden="true" />
               <strong className="brand-name">{tx('กระต่าย')}</strong>
             </button>
+            {/* which side this is, in words (2 Dec 2026, user picked option B: a badge, plus a mint
+                line under the organizer bar in organizer-nav.css) */}
+            {surface === 'organizer' && currentUser && <span className="topbar-side-badge">{tx('ระบบผู้จัด')}</span>}
           </div>
 
           {/* organizer pages: organization / event / tabs / search sit here instead of the runner
@@ -3317,6 +3332,14 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
                 <span>{tx("ปฏิทินงานวิ่ง")}</span>
               </button>
 
+              {/* members of an organizer team switch to their side from here (2 Dec 2026, option B) */}
+              {currentUser && currentUser.memberships.length > 0 && (
+                <button type="button" className="surface-switch-btn" onClick={() => navigateOrganizer()}>
+                  <IconBuilding size={15} />
+                  <span>{tx('ระบบผู้จัด')}</span>
+                </button>
+              )}
+
               {/* VISIBLE ONLY WHEN LOGGED IN AS PLATFORM OWNER */}
               {isPlatformOwner && (
                 <button
@@ -3333,6 +3356,12 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
           )}
 
           <div className="topbar-user-actions">
+            {/* back to the runners' site, in sight on wide screens (it is in the account menu too) */}
+            {surface === 'organizer' && currentUser && (
+              <button type="button" className="topbar-site-link" onClick={() => navigateCustomer('directory', null)}>
+                {tx('ดูหน้าเว็บนักวิ่ง')}
+              </button>
+            )}
             {surface !== 'organizer' && (
               <>
                 <LangSwitch lang={lang} setLang={setLang} />

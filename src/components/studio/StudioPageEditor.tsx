@@ -70,6 +70,11 @@ export function pageStart(ev: RaceEvent): EventDetailPage {
   return livePage(ev);
 }
 
+/** where an entry of the "เพิ่ม" panel dragged into the preview lands (2 Dec 2026): a place in the
+ *  page's block list, or a column of a free block in front of a piece (null = its end) */
+type PageDrop = { kind: 'layout'; at: number } | { kind: 'col'; blockId: string; col: number; before: string | null };
+type PalDrag = { kind: 'block'; columns: 1 | 2 | 3 } | { kind: 'piece'; entry: PaletteEntry } | { kind: 'core'; id: EventDetailBlockId };
+
 /** what is selected: a layout key (built-in id or custom:<id>), `item:<blockId>:<itemId>`, or 'card' */
 export type PageSel = string | null;
 const itemParts = (key: PageSel) => {
@@ -202,8 +207,15 @@ export function StudioPageEditor({
     onChange({ ...page, customBlocks: [...page.customBlocks, copy], layout: [...page.layout.slice(0, at), { block: customKey(copy.id), visible: true }, ...page.layout.slice(at)] });
     onSelect(customKey(copy.id));
   };
-  /** a new free block after the selected block (or at the end) */
-  const addBlock = (columns: 1 | 2 | 3, first?: EventPageItem) => {
+  /** the place after the selected block; the end when nothing (or a block no longer on the page, e.g.
+   *  after an undo) is selected */
+  const afterSel = (sel: string | null) => {
+    const i = sel ? page.layout.findIndex((l) => l.block === sel) : -1;
+    return i < 0 ? page.layout.length : i + 1;
+  };
+  /** a new free block after the selected block (or at the end), or at `atIndex` of the layout when
+   *  dropped in the preview (2 Dec 2026) */
+  const addBlock = (columns: 1 | 2 | 3, first?: EventPageItem, atIndex?: number) => {
     if (!canEdit) return;
     if (layoutLocked) return onStatus({ tone: 'err', text: tx('ล็อกโครงหน้าอยู่ ปลดล็อกก่อนจึงเพิ่มได้') });
     if (page.customBlocks.length >= PAGE_LIMITS.customBlocks) {
@@ -211,15 +223,35 @@ export function StudioPageEditor({
     }
     const b: EventCustomBlock = { id: newPageId('blk'), title: tx('หัวข้อใหม่'), columns, cells: Array.from({ length: columns }, (_, i) => (i === 0 && first ? [first] : [])) };
     const sel = blockKeyOf(selected);
-    const at = sel ? page.layout.findIndex((l) => l.block === sel) + 1 : page.layout.length;
+    const at = atIndex ?? afterSel(sel);
     onChange({ ...page, customBlocks: [...page.customBlocks, b], layout: [...page.layout.slice(0, at), { block: customKey(b.id), visible: true }, ...page.layout.slice(at)] });
     onSelect(first ? `item:${b.id}:${first.id}` : customKey(b.id));
     onPanelTab('set');
   };
-  /** a piece into the selected free block (first column, at the end), else in a new block */
-  const addPiece = (entry: PaletteEntry) => {
-    if (entry.id === 'block') return addBlock(1);
+  /** a piece into the selected free block (first column, at the end), else in a new block; dropped
+   *  in the preview: into the column it was let go over, or a new block at that place (2 Dec 2026) */
+  const addPiece = (entry: PaletteEntry, drop?: PageDrop) => {
+    if (entry.id === 'block') return addBlock(1, undefined, drop?.kind === 'layout' ? drop.at : undefined);
     const it = newItem(entry.id as Exclude<PaletteEntry['id'], 'block'>);
+    if (drop?.kind === 'layout') return addBlock(1, it, drop.at);
+    if (drop?.kind === 'col') {
+      const into = page.customBlocks.find((b) => b.id === drop.blockId);
+      if (!into || !editable(customKey(into.id))) return onStatus({ tone: 'err', text: tx('บล็อกนี้ล็อกทั้งหมดอยู่ ปลดล็อกก่อนจึงแก้ได้') });
+      if ((into.cells[drop.col]?.length ?? 0) >= PAGE_LIMITS.itemsPerColumn) {
+        return onStatus({ tone: 'err', text: txf('แต่ละคอลัมน์ใส่ได้ไม่เกิน {0} ชิ้น', PAGE_LIMITS.itemsPerColumn) });
+      }
+      setBlock(into.id, (b) => ({
+        ...b,
+        cells: b.cells.map((c, i) => {
+          if (i !== drop.col) return c;
+          const at = drop.before ? c.findIndex((x) => x.id === drop.before) : -1;
+          return at < 0 ? [...c, it] : [...c.slice(0, at), it, ...c.slice(at)];
+        }),
+      }));
+      onSelect(`item:${into.id}:${it.id}`);
+      onPanelTab('set');
+      return;
+    }
     const key = blockKeyOf(selected);
     const cid = key ? customIdOf(key) : null;
     const target = cid ? page.customBlocks.find((b) => b.id === cid) : undefined;
@@ -231,11 +263,11 @@ export function StudioPageEditor({
     onSelect(`item:${target.id}:${it.id}`);
     onPanelTab('set');
   };
-  /** a built-in block that was removed, back after the selected block */
-  const addCore = (id: EventDetailBlockId) => {
+  /** a built-in block that was removed, back after the selected block (or where it was dropped) */
+  const addCore = (id: EventDetailBlockId, atIndex?: number) => {
     if (!canEdit || layoutLocked) return;
     const sel = blockKeyOf(selected);
-    const at = sel ? page.layout.findIndex((l) => l.block === sel) + 1 : page.layout.length;
+    const at = atIndex ?? afterSel(sel);
     onChange({ ...page, layout: [...page.layout.slice(0, at), { block: id, visible: true }, ...page.layout.slice(at)] });
     onSelect(id);
     onPanelTab('set');
@@ -333,16 +365,45 @@ export function StudioPageEditor({
     if (!moved) return;
     const rest = list.filter((l) => l.block !== key);
     const at = before ? rest.findIndex((l) => l.block === before) : rest.length;
-    setLayout(() => [...rest.slice(0, at < 0 ? rest.length : at), moved, ...rest.slice(at < 0 ? rest.length : at)]);
+    const next = [...rest.slice(0, at < 0 ? rest.length : at), moved, ...rest.slice(at < 0 ? rest.length : at)];
+    // let go where it already was: no change, no message
+    if (next.every((l, i) => l.block === list[i]?.block)) return;
+    setLayout(() => next);
     onSelect(key);
     onStatus({ tone: 'idle', text: tx('ย้ายบล็อกแล้ว') });
   };
   const moveRef = useRef(moveInPage);
   moveRef.current = moveInPage;
+  /** an item of a built-in block's list dragged in the preview (2 Dec 2026): `list` is `racepack`,
+   *  `schedule`, `about.paragraphs` or `about.highlights`; the item at `from` goes to `to` */
+  const moveCoreItem = (list: string, from: number, to: number) => {
+    const [block, field] = list.split('.');
+    if (!canEdit || !isCoreTextKey(block)) return;
+    if (!editable(block)) return onStatus({ tone: 'err', text: tx('บล็อกนี้ล็อกทั้งหมดอยู่ ปลดล็อกก่อนจึงย้ายได้') });
+    const reorder = <T,>(rows: T[]): T[] | null => {
+      if (from < 0 || from >= rows.length || to < 0 || to >= rows.length || from === to) return null;
+      const next = rows.filter((_, i) => i !== from);
+      next.splice(to, 0, rows[from]);
+      return next;
+    };
+    if (block === 'about' && (field === 'paragraphs' || field === 'highlights')) {
+      const rows = reorder(coreText.about[field]);
+      if (!rows) return;
+      setCoreText('about', { ...coreText.about, [field]: rows });
+    } else if (block === 'racepack' || block === 'schedule') {
+      const items = reorder(coreText[block].items as unknown[]);
+      if (!items) return;
+      setCoreText(block, { items } as Required<EventCoreText>[typeof block]);
+    } else return;
+    onSelect(block);
+    onStatus({ tone: 'idle', text: tx('ย้ายรายการแล้ว ย้อนกลับได้ด้วยปุ่มย้อนกลับ') });
+  };
+  const coreMoveRef = useRef(moveCoreItem);
+  coreMoveRef.current = moveCoreItem;
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
       if (e.origin !== window.location.origin || e.source !== frameRef.current?.contentWindow) return;
-      const data = e.data as { type?: string; key?: string; target?: string; value?: string; before?: string | null };
+      const data = e.data as { type?: string; key?: string; target?: string; value?: string; before?: string | null; list?: string; from?: number; to?: number };
       if (data?.type === 'kr-page-ready') {
         setReady(true);
         send();
@@ -353,6 +414,9 @@ export function StudioPageEditor({
       }
       if (data?.type === 'kr-page-text' && data.target && typeof data.value === 'string') textRef.current(data.target, data.value);
       if (data?.type === 'kr-page-move' && data.key && (typeof data.before === 'string' || data.before === null)) moveRef.current(data.key, data.before);
+      if (data?.type === 'kr-page-core-move' && typeof data.list === 'string' && typeof data.from === 'number' && typeof data.to === 'number') {
+        coreMoveRef.current(data.list, data.from, data.to);
+      }
       if (data?.type === 'kr-page-edit-none') onStatus({ tone: 'idle', text: tx('ส่วนนี้แก้ข้อความในตัวอย่างไม่ได้ ใช้แผงตั้งค่าด้านขวา') });
     };
     window.addEventListener('message', onMessage);
@@ -362,6 +426,113 @@ export function StudioPageEditor({
   const fit = boxWidth > 0 ? Math.min(1, boxWidth / width) : 1;
   const [zoom, setZoom] = usePreviewZoom();
   const scale = scaleOf(zoom, fit);
+
+  /* ------ dragging an entry of the "เพิ่ม" panel into the preview (2 Dec 2026, user request "อยากให้
+     drag drop ใน preview ได้ ในส่วนของหน้ารายละเอียดงาน") ------
+     The page in the iframe is same-origin, so the editor measures it directly: a bar shows where the
+     entry would land (in front of a block, or in a free block's column for a piece), and letting go
+     adds it there. A plain click still adds it after the selected block, as before. */
+  const [ghost, setGhost] = useState<{ x: number; y: number; label: string } | null>(null);
+  const swallowPalClick = useRef(false);
+  const clearDropMarks = (doc: Document) =>
+    doc
+      .querySelectorAll('.page-drop-before, .page-drop-after, .page-drop-into')
+      .forEach((x) => x.classList.remove('page-drop-before', 'page-drop-after', 'page-drop-into'));
+  const findDrop = (cx: number, cy: number, what: PalDrag): PageDrop | null => {
+    const frame = frameRef.current;
+    const doc = frame?.contentDocument;
+    if (!frame || !doc) return null;
+    clearDropMarks(doc);
+    const r = frame.getBoundingClientRect();
+    if (cx < r.left || cx > r.right || cy < r.top || cy > r.bottom) return null;
+    // the page is scaled down in the box: pointer -> the page's own pixels
+    const x = (cx - r.left) / scale;
+    const y = (cy - r.top) / scale;
+    const below = (el: HTMLElement) => {
+      const b = el.getBoundingClientRect();
+      return y < b.top + b.height / 2;
+    };
+    if (what.kind === 'piece') {
+      const col = doc.elementFromPoint(x, y)?.closest<HTMLElement>('[data-page-col]');
+      const [blockId, colStr] = (col?.dataset.pageCol ?? '').split(':');
+      if (col && blockId && editable(customKey(blockId))) {
+        const items = [...col.querySelectorAll<HTMLElement>(':scope > [data-page-item]')];
+        const next = items.find(below);
+        if (next) next.classList.add('page-drop-before');
+        else if (items.length) items[items.length - 1].classList.add('page-drop-after');
+        else col.classList.add('page-drop-into');
+        return { kind: 'col', blockId, col: Number(colStr), before: next ? ((next.dataset.pageItem ?? '').split(':')[1] ?? null) : null };
+      }
+    }
+    // the page's own blocks, not the built-in blocks shown inside a free block
+    const blocks = [...doc.querySelectorAll<HTMLElement>('[data-page-key]')].filter(
+      (el) => !el.parentElement?.closest('[data-page-key], [data-page-item]')
+    );
+    const next = blocks.find(below);
+    if (next) next.classList.add('page-drop-before');
+    else if (blocks.length) blocks[blocks.length - 1].classList.add('page-drop-after');
+    const at = next ? page.layout.findIndex((l) => l.block === next.dataset.pageKey) : -1;
+    return { kind: 'layout', at: at < 0 ? page.layout.length : at };
+  };
+  const palDrag = (what: PalDrag, label: string) => ({
+    onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
+      if (e.button !== 0) return;
+      const btn = e.currentTarget;
+      // the iframe would swallow the pointer once it is over the page
+      btn.setPointerCapture(e.pointerId);
+      const sx = e.clientX;
+      const sy = e.clientY;
+      let on = false;
+      let drop: PageDrop | null = null;
+      const stop = (apply: boolean) => {
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+        window.removeEventListener('pointercancel', cancel);
+        window.removeEventListener('keydown', esc);
+        document.body.classList.remove('is-st-pal-drag');
+        const doc = frameRef.current?.contentDocument;
+        if (doc) clearDropMarks(doc);
+        setGhost(null);
+        if (!on) return;
+        swallowPalClick.current = true;
+        window.setTimeout(() => (swallowPalClick.current = false), 0);
+        if (!apply || !drop) return;
+        if (what.kind === 'block') addBlock(what.columns, undefined, drop.kind === 'layout' ? drop.at : undefined);
+        else if (what.kind === 'piece') addPiece(what.entry, drop);
+        else addCore(what.id, drop.kind === 'layout' ? drop.at : undefined);
+      };
+      const move = (ev: PointerEvent) => {
+        if (!on) {
+          if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < 6) return;
+          on = true;
+          document.body.classList.add('is-st-pal-drag');
+        }
+        setGhost({ x: ev.clientX, y: ev.clientY, label });
+        drop = findDrop(ev.clientX, ev.clientY, what);
+        // near the preview's top or bottom edge the page scrolls, so the far end can be reached
+        const frame = frameRef.current;
+        if (frame && drop) {
+          const r = frame.getBoundingClientRect();
+          if (ev.clientY < r.top + 70) frame.contentWindow?.scrollBy(0, -28);
+          else if (ev.clientY > r.bottom - 70) frame.contentWindow?.scrollBy(0, 28);
+        }
+      };
+      const up = () => stop(true);
+      const cancel = () => stop(false);
+      const esc = (ev: KeyboardEvent) => {
+        if (ev.key === 'Escape') stop(false);
+      };
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+      window.addEventListener('pointercancel', cancel);
+      window.addEventListener('keydown', esc);
+    },
+  });
+  /** a click on a panel entry, unless it ended a drag */
+  const palClick = (fn: () => void) => () => {
+    if (swallowPalClick.current) return;
+    fn();
+  };
 
   /* ---------------- the right panel ---------------- */
   const key = selected;
@@ -585,10 +756,11 @@ export function StudioPageEditor({
                 ? txf('ชิ้นส่วนจะเข้าไปในบล็อก "{0}" (คอลัมน์แรก)', selBlock.title)
                 : tx('บล็อกใหม่จะต่อจากบล็อกที่เลือก หรือท้ายหน้า')}
             </p>
+            <p className="fe-hint">{tx('หรือลากไปวางตรงที่ต้องการในตัวอย่าง')}</p>
             {layoutLocked && <p className="fe-hint">{tx('ล็อกโครงหน้าอยู่ ปลดล็อกก่อนจึงเพิ่มได้')}</p>}
             <div className="st-addrow">
               {([1, 2, 3] as const).map((n) => (
-                <button key={n} type="button" className="fe-pal-item" disabled={!canEdit || layoutLocked} onClick={() => addBlock(n)}>
+                <button key={n} type="button" className="fe-pal-item" disabled={!canEdit || layoutLocked} onClick={palClick(() => addBlock(n))} {...palDrag({ kind: 'block', columns: n }, txf('บล็อก {0} คอลัมน์', n))}>
                   <FaIcon name="table-columns" />
                   <span>{txf('บล็อก {0} คอลัมน์', n)}</span>
                 </button>
@@ -598,7 +770,7 @@ export function StudioPageEditor({
               <div key={g.id} className="fe-pal-group">
                 <span className="fe-pal-title">{tx(g.label)}</span>
                 {PALETTE.filter((p) => p.group === g.id).map((p) => (
-                  <button key={p.id} type="button" className="fe-pal-item" disabled={!canEdit || (layoutLocked && !selBlock)} onClick={() => addPiece(p)}>
+                  <button key={p.id} type="button" className="fe-pal-item" disabled={!canEdit || (layoutLocked && !selBlock)} onClick={palClick(() => addPiece(p))} {...palDrag({ kind: 'piece', entry: p }, tx(p.label))}>
                     <FaIcon name={p.icon} />
                     <span>{tx(p.label)}</span>
                   </button>
@@ -609,7 +781,7 @@ export function StudioPageEditor({
               <div className="fe-pal-group">
                 <span className="fe-pal-title">{tx('บล็อกของระบบที่เอาออกไปแล้ว')}</span>
                 {missingCore.map((d) => (
-                  <button key={d.id} type="button" className="fe-pal-item" disabled={!canEdit || layoutLocked} onClick={() => addCore(d.id)}>
+                  <button key={d.id} type="button" className="fe-pal-item" disabled={!canEdit || layoutLocked} onClick={palClick(() => addCore(d.id))} {...palDrag({ kind: 'core', id: d.id }, tx(d.label))}>
                     <FaIcon name={BLOCK_ICON[d.id]} />
                     <span>{tx(d.label)}</span>
                   </button>
@@ -620,6 +792,11 @@ export function StudioPageEditor({
         )}
       </aside>
       <PanelResizeHandle />
+      {ghost && (
+        <div className="st-pal-ghost" style={{ left: ghost.x + 14, top: ghost.y + 14 }} aria-hidden="true">
+          {ghost.label}
+        </div>
+      )}
     </div>
   );
 }

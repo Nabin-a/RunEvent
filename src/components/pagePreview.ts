@@ -22,6 +22,9 @@ import type { EventDetailPage } from '../types';
  *                  { type: 'kr-page-context', key, x, y }     (right-click: the editor opens its menu)
  *                  { type: 'kr-page-move', key, before }      (a block, or a piece `item:<block>:<piece>`,
  *                                                              was dragged in front of `before`; null = the end)
+ *                  { type: 'kr-page-core-move', list, from, to } (an item of a built-in block's list, e.g.
+ *                                                              `racepack`, `schedule`, `about.highlights`,
+ *                                                              dragged from position `from` to `to`)
  */
 export const PREVIEW_PARAM = 'page';
 
@@ -371,7 +374,9 @@ export function usePagePreview(): PagePreviewState {
     // list (30 Nov 2026, user report "เลื่อนไม่ได้" in the page preview, same as the form's
     // canvas). A 6px move starts it; a plain click still picks; the part follows the pointer and the
     // part it would land before / after shows a bar; the editor moves it when the pointer is let go.
-    let drag: { el: HTMLElement; key: string; x: number; y: number; on: boolean; list: HTMLElement[]; target: { el: HTMLElement; after: boolean } | null } | null = null;
+    // `core`: an item of a built-in block's own list (race pack, schedule, about text), moved inside
+    // that list (2 Dec 2026, user report "ลากได้เฉพาะทั้ง card data ที่อยู่ใน card ลากไม่ได้")
+    let drag: { el: HTMLElement; key: string; x: number; y: number; sy: number; on: boolean; list: HTMLElement[]; core?: string; target: { el: HTMLElement; after: boolean } | null } | null = null;
     let swallowClick = false;
     const keyOf = (el: HTMLElement) => (el.dataset.pageItem ? `item:${el.dataset.pageItem}` : el.dataset.pageKey ?? '');
     const clearMarks = () => document.querySelectorAll('.page-drop-before, .page-drop-after').forEach((x) => x.classList.remove('page-drop-before', 'page-drop-after'));
@@ -379,12 +384,24 @@ export function usePagePreview(): PagePreviewState {
       if (lookOnly || e.button !== 0) return;
       const t = e.target as HTMLElement | null;
       if (!t || t.closest('.page-inline-edit')) return;
+      const coreEl = t.closest<HTMLElement>('[data-core-item]');
+      if (coreEl) {
+        const core = (coreEl.dataset.coreItem ?? '').split(':')[0];
+        const at = (el: HTMLElement) => Number((el.dataset.coreItem ?? '').split(':')[1]);
+        const items = [...document.querySelectorAll<HTMLElement>('[data-core-item]')]
+          .filter((x) => (x.dataset.coreItem ?? '').split(':')[0] === core && x.offsetParent !== null)
+          .sort((a, b) => at(a) - at(b));
+        if (items.length >= 2) {
+          drag = { el: coreEl, key: '', x: e.clientX, y: e.clientY, sy: window.scrollY, on: false, list: items, core, target: null };
+          return;
+        }
+      }
       const el = t.closest<HTMLElement>('[data-page-item], [data-page-key]');
       if (!el || !el.parentElement) return;
       const sel = el.dataset.pageItem ? ':scope > [data-page-item]' : ':scope > [data-page-key]';
       const list = [...el.parentElement.querySelectorAll<HTMLElement>(sel)];
       if (list.length < 2) return;
-      drag = { el, key: keyOf(el), x: e.clientX, y: e.clientY, on: false, list, target: null };
+      drag = { el, key: keyOf(el), x: e.clientX, y: e.clientY, sy: window.scrollY, on: false, list, target: null };
     };
     const onMove = (e: PointerEvent) => {
       if (!drag) return;
@@ -398,23 +415,39 @@ export function usePagePreview(): PagePreviewState {
         window.getSelection()?.removeAllRanges();
       }
       e.preventDefault();
-      drag.el.style.transform = `translate(${dx}px, ${dy}px)`;
-      let best: { el: HTMLElement; d: number; after: boolean } | null = null;
-      for (const other of drag.list) {
-        if (other === drag.el) continue;
-        const r = other.getBoundingClientRect();
-        const cx = r.left + r.width / 2;
-        const cy = r.top + r.height / 2;
-        const d = Math.hypot(e.clientX - cx, e.clientY - cy);
-        if (!best || d < best.d) best = { el: other, d, after: Math.abs(e.clientY - cy) > r.height / 4 ? e.clientY > cy : e.clientX > cx };
-      }
+      // the held part stays under the pointer while the page scrolls under it
+      drag.el.style.transform = `translate(${dx}px, ${dy + window.scrollY - drag.sy}px)`;
+      // blocks and the pieces of a column stand one under the other: the drop goes in front of the
+      // first other part whose middle is below the pointer, else after the last one (2 Dec 2026,
+      // was the nearest middle, which missed with tall blocks such as the race pack)
+      const others = drag.list.filter((o) => o !== drag!.el);
+      const boxes = others.map((o) => o.getBoundingClientRect());
+      // a built-in list laid out as a grid (the race pack's cards side by side): the nearest item,
+      // before or after it by the pointer's side
+      const grid = !!drag.core && boxes.some((a, i) => boxes.some((b, j) => i !== j && Math.abs(a.top - b.top) < 4));
       clearMarks();
-      drag.target = best ? { el: best.el, after: best.after } : null;
-      if (best) best.el.classList.add(best.after ? 'page-drop-after' : 'page-drop-before');
+      if (grid) {
+        let best = 0;
+        let bestD = Infinity;
+        boxes.forEach((b, i) => {
+          const d = Math.hypot(e.clientX - (b.left + b.width / 2), e.clientY - (b.top + b.height / 2));
+          if (d < bestD) {
+            bestD = d;
+            best = i;
+          }
+        });
+        const b = boxes[best];
+        const inRow = e.clientY >= b.top && e.clientY <= b.bottom;
+        drag.target = { el: others[best], after: inRow ? e.clientX > b.left + b.width / 2 : e.clientY > b.top + b.height / 2 };
+      } else {
+        const next = others.find((_, i) => e.clientY < boxes[i].top + boxes[i].height / 2);
+        drag.target = next ? { el: next, after: false } : others.length ? { el: others[others.length - 1], after: true } : null;
+      }
+      if (drag.target) drag.target.el.classList.add(drag.target.after ? 'page-drop-after' : 'page-drop-before');
       // near the top or bottom edge the page scrolls, so a block can go far
-      const edge = 60;
-      if (e.clientY < edge) window.scrollBy(0, -18);
-      else if (e.clientY > window.innerHeight - edge) window.scrollBy(0, 18);
+      const edge = 80;
+      if (e.clientY < edge) window.scrollBy(0, -24);
+      else if (e.clientY > window.innerHeight - edge) window.scrollBy(0, 24);
     };
     const onUp = () => {
       const d = drag;
@@ -427,9 +460,17 @@ export function usePagePreview(): PagePreviewState {
       swallowClick = true;
       window.setTimeout(() => (swallowClick = false), 0);
       if (!d.target) return;
-      const i = d.list.indexOf(d.target.el);
-      const next = d.target.after ? d.list[i + 1] : d.target.el;
-      if (next === d.el) return;
+      if (d.core) {
+        const others = d.list.filter((o) => o !== d.el);
+        const to = others.indexOf(d.target.el) + (d.target.after ? 1 : 0);
+        const from = d.list.indexOf(d.el);
+        if (to !== from) window.parent?.postMessage({ type: 'kr-page-core-move', list: d.core, from, to }, window.location.origin);
+        return;
+      }
+      const next = d.target.after ? null : d.target.el;
+      // dropped where it already was: nothing to move
+      const nowNext = d.list[d.list.indexOf(d.el) + 1] ?? null;
+      if (next === nowNext) return;
       window.parent?.postMessage({ type: 'kr-page-move', key: d.key, before: next ? keyOf(next) : null }, window.location.origin);
     };
     const onClickAfterDrag = (e: MouseEvent) => {

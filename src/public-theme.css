@@ -3799,6 +3799,10 @@ body:has(.auth-page-shell.is-scene) .minimal-footer {
 .is-page-drag-on, .is-page-drag-on * { cursor: grabbing !important; user-select: none; }
 .page-drop-before { box-shadow: 0 -3px 0 0 var(--kr-slate); }
 .page-drop-after { box-shadow: 0 3px 0 0 var(--kr-slate); }
+/* an empty column of a free block a piece is dragged over from the editor's panel, and the items of
+   a built-in block's list, which drag inside that list (2 Dec 2026) */
+.page-drop-into { outline: 2px dashed var(--kr-slate); outline-offset: 4px; border-radius: 10px; }
+[data-core-item] { touch-action: pan-y; }
 
 /* history page on phones (1 Dec 2026, user report from the mobile pass): the head was three
    columns (icon, a three-line title, the mascot) that pushed the list half a screen down, and the

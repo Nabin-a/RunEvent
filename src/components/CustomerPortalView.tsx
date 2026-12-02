@@ -2941,7 +2941,9 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
         <section id="sec-about" className="clean-panel">
           <h2>{tx("เกี่ยวกับงาน")}</h2>
           {overviewParas.map((p, idx) => (
-            <p key={idx} className="muted-block" {...coreEd(`about:paragraphs.${idx}`, 'multi', p)}>
+            // each paragraph / highlight can be dragged to another place of its list in the editor's
+            // preview (2 Dec 2026)
+            <p key={idx} className="muted-block" {...coreEd(`about:paragraphs.${idx}`, 'multi', p)} {...(editMarks ? { 'data-core-item': `about.paragraphs:${idx}` } : {})}>
               {tx(p)}
             </p>
           ))}
@@ -2950,7 +2952,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
               <h3>{tx("จุดเด่น")}</h3>
               <ul className="compact-bullet-list">
                 {highlightList.map((h, i) => (
-                  <li key={i} {...coreEd(`about:highlights.${i}`, 'line', h)}>
+                  <li key={i} {...coreEd(`about:highlights.${i}`, 'line', h)} {...(editMarks ? { 'data-core-item': `about.highlights:${i}` } : {})}>
                     {tx(h)}
                   </li>
                 ))}
