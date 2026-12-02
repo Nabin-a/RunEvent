@@ -7,6 +7,8 @@
  */
 import React, { useId, useMemo, useState } from 'react';
 import type {
+  EventShirtSet,
+  OrgSizeSet,
   PlatformShirtSizeOption,
   ProductionInquiry,
   RaceEvent,
@@ -20,6 +22,7 @@ import { formatThb } from '../utils/pricing';
 import { tx, txf } from '../i18n';
 import { FaIcon } from './FaIcon';
 import { SelectMenu } from './SelectMenu';
+import { EventShirtSetsEditor } from './EventShirtSetsEditor';
 import '../event-home.css';
 import '../event-setup.css';
 
@@ -47,6 +50,13 @@ export interface EventKitViewProps {
   }) => void;
   onOpenPageContent: () => void;
   onOpenAllRequests: () => void;
+  /** shirt size sets (1 Dec 2026): the organization's library and saving the event's copies */
+  librarySets?: OrgSizeSet[];
+  onSaveShirtSets?: (sets: EventShirtSet[]) => Promise<{ ok: boolean; error?: string }>;
+  onOpenSizeLibrary?: () => void;
+  libraryManager?: React.ComponentProps<typeof EventShirtSetsEditor>['libraryManager'];
+  /** the Finisher shirt's own sets (2 Dec 2026) */
+  onSaveFinisherSets?: (sets: EventShirtSet[]) => Promise<{ ok: boolean; error?: string }>;
 }
 
 export const EventKitView: React.FC<EventKitViewProps> = (p) => {
@@ -82,7 +92,41 @@ export const EventKitView: React.FC<EventKitViewProps> = (p) => {
       </nav>
 
       <KitItems id={ids.items} event={p.event} canEdit={p.canEdit} onEdit={p.onOpenPageContent} />
-      <ShirtSizes id={ids.sizes} {...p} />
+      {p.onSaveShirtSets ? (
+        <section id={ids.sizes} className="es-panel es-anchor" aria-labelledby={`${ids.sizes}-h`}>
+          <div className="es-panel-head">
+            <h2 id={`${ids.sizes}-h`}>{tx('เสื้อแข่ง')}</h2>
+            <span className="es-sub">{tx('เลือกชุดไซซ์จากคลังขององค์กร แล้วใส่จำนวนเสื้อของแต่ละไซซ์ ระบบนับที่จองแล้วแยกตามชุด')}</span>
+          </div>
+          <EventShirtSetsEditor
+            event={p.event}
+            library={p.librarySets ?? []}
+            canEdit={p.canEdit}
+            onSave={p.onSaveShirtSets}
+            onOpenLibrary={p.onOpenSizeLibrary}
+            libraryManager={p.libraryManager}
+          />
+          {p.onSaveFinisherSets && (
+            <>
+              <div className="es-panel-head" style={{ marginTop: '1.25rem' }}>
+                <h3>{tx('เสื้อ Finisher')}</h3>
+                <span className="es-sub">{tx('ชุดไซซ์ของเสื้อ Finisher แยกจากเสื้อแข่ง ไม่ได้เลือกไว้ = ชาย / หญิง / เด็ก ขนาดมาตรฐาน')}</span>
+              </div>
+              <EventShirtSetsEditor
+                event={p.event}
+                library={p.librarySets ?? []}
+                canEdit={p.canEdit}
+                kind="finisher"
+                onSave={p.onSaveFinisherSets}
+                onOpenLibrary={p.onOpenSizeLibrary}
+                libraryManager={p.libraryManager}
+              />
+            </>
+          )}
+        </section>
+      ) : (
+        <ShirtSizes id={ids.sizes} {...p} />
+      )}
       <div className="kt-grid2">
         <Pickup id={ids.pickup} {...p} />
         <Production id={ids.make} {...p} />

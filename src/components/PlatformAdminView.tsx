@@ -10,6 +10,8 @@ import {
   Organization,
   OrganizerFieldRequest,
   OrgRole,
+  OrganizationType,
+  OrganizerVerificationWorkflowStatus,
   PayoutBatch,
   PayoutStatus,
   PlatformProfileConfig,
@@ -52,6 +54,36 @@ import {
 import { tx, txf } from '../i18n';
 import { FEATURES } from '../config/features';
 import { formatBasisDate } from '../utils/age';
+
+const ORG_TYPE_LABEL: Record<OrganizationType, string> = {
+  'Private Company': 'บริษัทเอกชน / นิติบุคคล',
+  'Government Organization': 'หน่วยงานราชการ / ท้องถิ่น',
+  'Sports Club / Association': 'ชมรมวิ่ง / สมาคมกีฬา',
+  'Independent Organizer': 'ผู้จัดงานอิสระ',
+  'Non-Profit Organization': 'มูลนิธิ / องค์กรการกุศล',
+  Other: 'อื่น ๆ',
+};
+
+const WORKFLOW_STATUS_LABEL: Record<OrganizerVerificationWorkflowStatus, string> = {
+  DRAFT: 'ฉบับร่าง',
+  SUBMITTED: 'ส่งเอกสารแล้ว',
+  UNDER_REVIEW: 'กำลังตรวจเอกสาร',
+  MORE_INFORMATION_REQUIRED: 'รอเอกสารเพิ่มเติม',
+  APPROVED: 'อนุมัติแล้ว',
+  REJECTED: 'ปฏิเสธแล้ว',
+  SUSPENDED: 'ระงับชั่วคราว',
+};
+
+const SIGN_IN_PROVIDER_LABEL: Record<string, string> = {
+  password: 'อีเมลและรหัสผ่าน',
+  google: 'Google',
+  line: 'LINE',
+  facebook: 'Facebook',
+};
+
+const orgTypeLabel = (t: OrganizationType): string => tx(ORG_TYPE_LABEL[t] ?? t);
+const workflowLabel = (st: OrganizerVerificationWorkflowStatus): string =>
+  tx(WORKFLOW_STATUS_LABEL[st] ?? st);
 export type PlatformSection =
   | 'plat_overview'
   | 'plat_orgs'
@@ -345,12 +377,12 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
           <div className="rail-field-label">{tx("โหมดการกำกับดูแลสูงสุด")}</div>
           <div className="rail-role-badge">
             <IconShield size={14} />
-            <span>Platform Owner · {tx(currentUser.fullNameTh)}</span>
+            <span>{tx("เจ้าของแพลตฟอร์ม")} · {tx(currentUser.fullNameTh)}</span>
           </div>
         </div>
 
         <nav className="rail-nav-group" aria-label={tx("เมนูบริหารแพลตฟอร์ม กระต่าย")}>
-          <div className="rail-group-heading">{tx("ระบบส่วนกลาง (Platform HQ)")}</div>
+          <div className="rail-group-heading">{tx("ระบบส่วนกลางแพลตฟอร์ม")}</div>
 
           <button
             type="button"
@@ -398,7 +430,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
           >
             <IconCheckCircle size={16} />
             <span>
-              Registration Form Builder (
+              {tx("ตัวสร้างฟอร์มสมัคร (")}
               {tx(fieldRequests.filter((r) => r.status === 'pending').length)}{' '}
               {tx("คำขอฟิลด์)")}
             </span>
@@ -434,7 +466,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
             onClick={() => onSelectSection('plat_users_audit')}
           >
             <IconUsers size={16} />
-            <span>{tx("ผู้ใช้งาน สิทธิ์ & Audit ทั้งระบบ")}</span>
+            <span>{tx("ผู้ใช้งาน สิทธิ์ และประวัติการใช้งานทั้งระบบ")}</span>
           </button>
         </nav>
       </aside>
@@ -487,7 +519,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
         {activeSection === 'plat_overview' && (
           <div className="canvas-stack">
             <div className="page-guide-header">
-              <h1>{tx("ศูนย์ควบคุมและอนุมัติระดับแพลตฟอร์ม (Platform Owner Console)")}</h1>
+              <h1>{tx("ศูนย์ควบคุมและอนุมัติระดับแพลตฟอร์ม")}</h1>
               <p className="page-purpose-desc">
                 {tx("หน้านี้ใช้ตรวจและอนุมัติองค์กรผู้จัดใหม่ อนุมัติเผยแพร่งานวิ่ง ควบคุมรอบโอนยอดนำส่ง ประสานใบเสนอราคาสั่งผลิตเสื้อ/เหรียญ และจัดการข้อยกเว้นข้ามทุกองค์กรในที่เดียว")}
               </p>
@@ -557,7 +589,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
                         <p>
                           {tx("วันจัดงาน ")} {formatBasisDate(ev.eventDate)} {tx(" · จ.")}{tx(ev.province)} {tx(" · โควตา")}{' '}
                           {isTotalQuotaEnabled(ev) ? <>{tx(ev.totalEventQuota)} {tx(" คน")}</> : tx("ไม่จำกัดยอดรวม")}
-                          {tx(" — รอ Platform Owner กดอนุมัติขึ้นหน้ารวมงานวิ่งสาธารณะ")}
+                          {tx(" — รอเจ้าของแพลตฟอร์มอนุมัติขึ้นหน้ารวมงานวิ่งสาธารณะ")}
                         </p>
                       </div>
                     </div>
@@ -669,7 +701,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
                           {tx("รายการ")}
                         </strong>
                         <p>
-                          {tx("ตรวจอนุมัติคำขอข้อมูลผู้สมัคร กำหนดสิทธิ์ (LOCKED / CONFIGURABLE / CUSTOMIZABLE) และจัดการ Step การสมัคร")}
+                          {tx("ตรวจอนุมัติคำขอข้อมูลผู้สมัคร กำหนดสิทธิ์ผู้จัดรายฟิลด์ และจัดการขั้นตอนการสมัคร")}
                         </p>
                       </div>
                     </div>
@@ -678,7 +710,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
                       className="btn-primary"
                       onClick={() => onSelectSection('plat_form_builder')}
                     >
-                      <span>{tx("เปิด Registration Form Builder")}</span>
+                      <span>{tx("เปิดตัวสร้างฟอร์มสมัคร")}</span>
                       <IconArrowRight size={14} />
                     </button>
                   </div>
@@ -792,23 +824,23 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
             <div className="pill-tabs-bar" role="tablist">
               {(
                 [
-                  ['all', `ทุกองค์กร (${organizations.length})`],
-                  ['pending_review', `รอตรวจอนุมัติ (${pendingOrgs.length})`],
+                  ['all', txf("ทุกองค์กร ({0})", organizations.length)],
+                  ['pending_review', txf("รอตรวจอนุมัติ ({0})", pendingOrgs.length)],
                   [
                     'verified',
-                    `อนุมัติแล้ว (${
+                    txf("อนุมัติแล้ว ({0})",
                       organizations.filter(
                         (o) => o.verificationStatus === 'verified'
                       ).length
-                    })`,
+                    ),
                   ],
                   [
                     'suspended',
-                    `ระงับชั่วคราว (${
+                    txf("ระงับชั่วคราว ({0})",
                       organizations.filter(
                         (o) => o.verificationStatus === 'suspended'
                       ).length
-                    })`,
+                    ),
                   ],
                 ] as const
               ).map(([key, label]) => (
@@ -820,7 +852,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
                   className={`pill-tab ${orgFilter === key ? 'active' : ''}`}
                   onClick={() => setOrgFilter(key)}
                 >
-                  {tx(label)}
+                  {label}
                 </button>
               ))}
             </div>
@@ -873,16 +905,16 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
                     </div>
 
                     <p className="muted-block">
-                      {tx("รหัสอ้างอิง: ")} <span className="mono-code">{org.referenceNumber ?? org.code}</span> {tx(" · สถานะ Workflow:")}{' '}
-                      <span className="mono-code">
-                        {org.workflowStatus ??
+                      {tx("รหัสอ้างอิง: ")} <span className="mono-code">{org.referenceNumber ?? org.code}</span> {tx(" · สถานะการตรวจ:")}{' '}
+                      <span>
+                        {workflowLabel(org.workflowStatus ??
                           (org.verificationStatus === 'verified'
                             ? 'APPROVED'
                             : org.verificationStatus === 'suspended'
                             ? 'SUSPENDED'
-                            : 'SUBMITTED')}
+                            : 'SUBMITTED'))}
                       </span>{' '}
-                      {tx("· ประเภท: ")} <strong>{org.orgType ?? 'Private Company'}</strong> {tx(" · จังหวัด: ")} <strong>{tx(org.province)}</strong> {tx(" · อีเมลประสานงาน:")}{' '}
+                      {tx("· ประเภท: ")} <strong>{orgTypeLabel(org.orgType ?? 'Private Company')}</strong> {tx(" · จังหวัด: ")} <strong>{tx(org.province)}</strong> {tx(" · อีเมลประสานงาน:")}{' '}
                       <code>{tx(org.contactEmail)}</code> {tx(" · งานวิ่งในสังกัด:")}{' '}
                       <strong className="mono-num">{tx(orgEvCount)}</strong> {tx(" งาน · บัญชีปัจจุบัน: ")} <strong>{tx(org.payoutBankSummary)}</strong>
                     </p>
@@ -896,7 +928,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
                               <strong>{tx(doc.docTypeLabel)}</strong>
                               <span className="mono-code">{tx(doc.fileName)}</span>
                               <span className="muted-inline mono-num">
-                                ({tx(doc.fileSizeKb)} KB · Private Storage: {tx(doc.privateStorageKey)})
+                                ({tx(doc.fileSizeKb)} KB · {tx("พื้นที่จัดเก็บส่วนตัว:")} {tx(doc.privateStorageKey)})
                               </span>
                             </div>
                           </div>
@@ -907,7 +939,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
                     <div className="form-grid-2" style={{ marginTop: '0.75rem' }}>
                       <div className="form-row">
                         <label htmlFor={`org-bank-${org.id}`}>
-                          {tx("บันทึกข้อมูลบัญชีธนาคาร / หมายเหตุผู้ตรวจ (Reviewer Note)")}
+                          {tx("บันทึกข้อมูลบัญชีธนาคาร / หมายเหตุผู้ตรวจ")}
                         </label>
                         <input
                           id={`org-bank-${org.id}`}
@@ -933,12 +965,12 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
                               bankVal.trim()
                             );
                             notifyAction(
-                              txf("อนุมัติองค์กร {0} (สถานะ APPROVED) และเปิดสถานะบัญชีรับเงินเรียบร้อยแล้ว", org.nameTh)
+                              txf("อนุมัติองค์กร {0} และเปิดบัญชีรับเงินเรียบร้อยแล้ว", org.nameTh)
                             );
                           }}
                         >
                           <IconCheckCircle size={15} />
-                          <span>Approve (APPROVED)</span>
+                          <span>{tx("อนุมัติองค์กร")}</span>
                         </button>
 
                         <button
@@ -951,11 +983,11 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
                               bankVal.trim()
                             );
                             notifyAction(
-                              txf("เปลี่ยนสถานะของ {0} เป็น UNDER_REVIEW (กำลังตรวจเอกสาร) แล้ว", org.nameTh)
+                              txf("เปลี่ยนสถานะของ {0} เป็นกำลังตรวจเอกสารแล้ว", org.nameTh)
                             );
                           }}
                         >
-                          {tx("รับเรื่องตรวจ (UNDER_REVIEW)")}
+                          {tx("รับเรื่องตรวจ")}
                         </button>
 
                         <button
@@ -968,11 +1000,11 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
                               bankVal.trim()
                             );
                             notifyAction(
-                              txf("ส่งแจ้งขอเอกสารเพิ่มเติม (MORE_INFORMATION_REQUIRED) ไปยัง {0} แล้ว", org.nameTh)
+                              txf("ส่งแจ้งขอเอกสารเพิ่มเติมไปยัง {0} แล้ว", org.nameTh)
                             );
                           }}
                         >
-                          {tx("ขอเอกสารเพิ่ม (MORE_INFO)")}
+                          {tx("ขอเอกสารเพิ่ม")}
                         </button>
 
                         <button
@@ -985,11 +1017,11 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
                               bankVal.trim()
                             );
                             notifyAction(
-                              txf("ปฏิเสธคำขอขึ้นทะเบียนของ {0} (สถานะ REJECTED) เรียบร้อยแล้ว", org.nameTh)
+                              txf("ปฏิเสธคำขอขึ้นทะเบียนของ {0} เรียบร้อยแล้ว", org.nameTh)
                             );
                           }}
                         >
-                          {tx("Reject (ปฏิเสธ)")}
+                          {tx("ปฏิเสธ")}
                         </button>
 
                         {org.payoutReady && (
@@ -1014,11 +1046,11 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
                             onClick={() => {
                               onReviewOrganization(org.id, 'suspend_org');
                               notifyAction(
-                                txf("ระงับองค์กร {0} ชั่วคราวแล้ว (สถานะ SUSPENDED)", org.nameTh)
+                                txf("ระงับองค์กร {0} ชั่วคราวแล้ว", org.nameTh)
                               );
                             }}
                           >
-                            {tx("ระงับองค์กร (SUSPENDED)")}
+                            {tx("ระงับองค์กร")}
                           </button>
                         ) : (
                           <button
@@ -1045,7 +1077,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
                           {org.verificationHistory.map((vh) => (
                             <div key={vh.id} className="audit-row">
                               <span className="mono-code">{tx(vh.timestamp)}</span>
-                              <span className="mono-code">[{tx(vh.status)}]</span>
+                              <span className="mono-code">[{workflowLabel(vh.status)}]</span>
                               <strong>{tx(vh.actorName)}</strong>
                               <span>{tx(vh.note)}</span>
                             </div>
@@ -1095,12 +1127,12 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
                   options={[
                     { value: 'all', label: `${tx("ทุกสถานะ (")}${tx(events.length)})` },
                     { value: 'in_review', label: `${tx("รอตรวจอนุมัติเผยแพร่ (")}${tx(inReviewEvents.length)})` },
-                    { value: 'published', label: tx("เปิดรับสมัคร (Published)") },
-                    { value: 'suspended', label: tx("ระงับชั่วคราว (Suspended)") },
-                    { value: 'draft', label: tx("แบบร่าง (Draft)") },
-                    { value: 'closed', label: tx("ปิดรับสมัคร (Closed)") },
-                    { value: 'completed', label: tx("จบงานแล้ว (Completed)") },
-                    { value: 'cancelled', label: tx("ยกเลิกงาน (Cancelled)") },
+                    { value: 'published', label: tx("เปิดรับสมัครอยู่") },
+                    { value: 'suspended', label: tx("ระงับชั่วคราว") },
+                    { value: 'draft', label: tx("แบบร่าง") },
+                    { value: 'closed', label: tx("ปิดรับสมัครแล้ว") },
+                    { value: 'completed', label: tx("จบงานแล้ว") },
+                    { value: 'cancelled', label: tx("ยกเลิกงานแล้ว") },
                   ]}
                 />
               </div>
@@ -1220,7 +1252,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
 
                       <div className="form-row">
                         <label htmlFor={`ev-res-url-${ev.id}`}>
-                          {tx("ลิงก์ผลการแข่งขันทางการ (เมื่อปิดงาน Completed)")}
+                          {tx("ลิงก์ผลการแข่งขันทางการ (เมื่อจบงานแล้ว)")}
                         </label>
                         <input
                           id={`ev-res-url-${ev.id}`}
@@ -1297,7 +1329,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
                             );
                           }}
                         >
-                          {tx("ตีกลับให้ผู้จัดแก้ไข (Draft)")}
+                          {tx("ตีกลับเป็นแบบร่างให้ผู้จัดแก้ไข")}
                         </button>
                       )}
 
@@ -1337,7 +1369,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
                             notifyAction(txf("ปิดรับสมัครงาน \"{0}\" แล้ว", ev.titleTh));
                           }}
                         >
-                          {tx("ปิดรับสมัคร (Closed)")}
+                          {tx("ปิดรับสมัครงานนี้")}
                         </button>
                       )}
 
@@ -1375,7 +1407,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
                             notifyAction(txf("เปลี่ยนสถานะงาน \"{0}\" เป็นยกเลิกงานแล้ว", ev.titleTh));
                           }}
                         >
-                          {tx("ยกเลิกงาน (Cancelled)")}
+                          {tx("ยกเลิกงาน")}
                         </button>
                       )}
                     </div>
@@ -1439,7 +1471,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
                               <span>
                                 {tx("การผลิต:")}{' '}
                                 {rfq.productionStatus === 'qc_passed'
-                                  ? tx("ตรวจ QC ผ่านพร้อมส่ง")
+                                  ? tx("ผ่านการตรวจคุณภาพ พร้อมส่ง")
                                   : rfq.productionStatus === 'in_production'
                                   ? tx("กำลังเดินสายการผลิต")
                                   : rfq.productionStatus === 'ready_to_produce'
@@ -1475,7 +1507,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
                         <div className="form-grid-2" style={{ marginTop: '0.6rem' }}>
                           <div className="form-row">
                             <label htmlFor={`rfq-thb-${rfq.id}`}>
-                              {tx("ยอดใบเสนอราคารวม (บาท THB)")}
+                              {tx("ยอดใบเสนอราคารวม (บาท)")}
                             </label>
                             <input
                               id={`rfq-thb-${rfq.id}`}
@@ -1574,11 +1606,11 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
                                 productionStatus: 'qc_passed',
                               });
                               notifyAction(
-                                txf("อัปเดตสถานะ {0} เป็น \"ตรวจ QC ผ่านพร้อมส่งมอบ\"", rfq.inquiryCode)
+                                txf("อัปเดตสถานะ {0} เป็น \"ผ่านการตรวจคุณภาพ พร้อมส่งมอบ\"", rfq.inquiryCode)
                               );
                             }}
                           >
-                            {tx("ตรวจ QC ผ่านพร้อมส่ง")}
+                            {tx("ผ่านการตรวจคุณภาพ พร้อมส่ง")}
                           </button>
                         </div>
                       </div>
@@ -1639,7 +1671,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
         {activeSection === 'plat_finance' && (
           <div className="canvas-stack">
             <div className="page-guide-header">
-              <h1>{tx("ควบคุมรอบโอนยอดนำส่งผู้จัด (Payouts) และพิจารณาข้อยกเว้นการคืนเงิน")}</h1>
+              <h1>{tx("ควบคุมรอบโอนยอดนำส่งผู้จัด และพิจารณาข้อยกเว้นการคืนเงิน")}</h1>
               <p className="page-purpose-desc">
                 {tx("อนุมัติโอนรายได้สุทธิให้ผู้จัด พักยอดกรณีงานมีข้อร้องเรียน และพิจารณาคำขอคืนเงินหรือสั่งคืนเงินกรณีพิเศษพร้อมบันทึกเหตุผลตรวจสอบย้อนหลัง")}
               </p>
@@ -1647,7 +1679,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
 
             <section className="clean-panel">
               <h2>
-                {tx("ตารางรอบโอนยอดนำส่งให้ผู้จัดงาน (Payout Batches ·")}{' '}
+                {tx("ตารางรอบโอนยอดนำส่งให้ผู้จัดงาน (")}{' '}
                 <span className="mono-num">{tx(payouts.length)}</span> {tx(" งวด)")}
               </h2>
 
@@ -1660,7 +1692,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
                       <th>{tx("กำหนดโอน")}</th>
                       <th className="num-col">{tx("ยอดนำส่งสุทธิ")}</th>
                       <th>{tx("สถานะปัจจุบัน")}</th>
-                      <th>{tx("การจัดการโดย Platform Owner")}</th>
+                      <th>{tx("การจัดการโดยเจ้าของแพลตฟอร์ม")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1698,7 +1730,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
                                     );
                                   }}
                                 >
-                                  {tx("ยืนยันโอนแล้ว (Paid)")}
+                                  {tx("ยืนยันโอนแล้ว")}
                                 </button>
                               )}
                               {po.status === 'scheduled' && (
@@ -1729,7 +1761,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
                                     );
                                   }}
                                 >
-                                  {tx("พักยอด (Hold)")}
+                                  {tx("พักยอดโอน")}
                                 </button>
                               )}
                               {po.status === 'held' && (
@@ -1759,7 +1791,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
               </div>
 
               <div className="custom-field-creator">
-                <h3>{tx("สร้างรอบโอนยอดนำส่งใหม่ (Create Payout Batch)")}</h3>
+                <h3>{tx("สร้างรอบโอนยอดนำส่งใหม่")}</h3>
                 <div className="form-grid-3">
                   <div className="form-row">
                     <label htmlFor="po-org">{tx("เลือกองค์กรผู้จัด")}</label>
@@ -1790,7 +1822,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
                   </div>
 
                   <div className="form-row">
-                    <label htmlFor="po-amt">{tx("ยอดโอนสุทธิ (บาท THB)")}</label>
+                    <label htmlFor="po-amt">{tx("ยอดโอนสุทธิ (บาท)")}</label>
                     <input
                       id="po-amt"
                       type="number"
@@ -1813,7 +1845,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
                     />
                   </div>
                   <div className="form-row">
-                    <label htmlFor="po-dt">{tx("วันที่กำหนดโอน (YYYY-MM-DD)")}</label>
+                    <label htmlFor="po-dt">{tx("วันที่กำหนดโอน (ปปปป-ดด-วว)")}</label>
                     <input
                       id="po-dt"
                       type="text"
@@ -1886,7 +1918,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
 
               <div className="form-row" style={{ marginBottom: '0.8rem' }}>
                 <label htmlFor="adm-ref-reason">
-                  {tx("บันทึกเหตุผลการอนุมัติ / ปฏิเสธ / คืนเงินกรณีข้อร้องเรียน (บันทึกลง Audit Log)")}
+                  {tx("บันทึกเหตุผลการอนุมัติ / ปฏิเสธ / คืนเงินกรณีข้อร้องเรียน (บันทึกลงประวัติการใช้งาน)")}
                 </label>
                 <input
                   id="adm-ref-reason"
@@ -1904,7 +1936,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
                       <th>{tx("ผู้สมัคร / งานวิ่ง")}</th>
                       <th className="num-col">{tx("ค่าสมัครฐาน (คืนได้ไม่เกินนี้)")}</th>
                       <th>{tx("สถานะเงิน & คืนเงิน")}</th>
-                      <th>{tx("การดำเนินการของ Platform Owner")}</th>
+                      <th>{tx("การดำเนินการของเจ้าของแพลตฟอร์ม")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1994,7 +2026,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
                                       );
                                     }}
                                   >
-                                    {tx("สั่งคืนเงินกรณีพิเศษ (Dispute)")}
+                                    {tx("สั่งคืนเงินกรณีข้อพิพาท")}
                                   </button>
                                 )}
                             </td>
@@ -2013,7 +2045,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
         {activeSection === 'plat_users_audit' && (
           <div className="canvas-stack">
             <div className="page-guide-header">
-              <h1>{tx("บริหารบัญชีผู้ใช้งาน สิทธิ์สมาชิกองค์กร และตรวจสอบ Audit Log ทั้งแพลตฟอร์ม")}</h1>
+              <h1>{tx("บริหารบัญชีผู้ใช้งาน สิทธิ์สมาชิกองค์กร และตรวจสอบประวัติการใช้งานทั้งแพลตฟอร์ม")}</h1>
               <p className="page-purpose-desc">
                 {FEATURES.emailVerification
                   ? tx("ตรวจสอบบัญชีผู้ใช้ทั้งหมด ช่วยยืนยันอีเมลกรณีติดปัญหา กำหนดหรือเพิกถอนสิทธิ์ในองค์กรผู้จัด และตรวจสอบประวัติการทำงานย้อนหลังของทุกบทบาท")
@@ -2052,7 +2084,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
                             {u.isPlatformAdmin && (
                               <span className="status-pill badge-navy">
                                 <IconShield size={13} />
-                                <span>Platform Owner</span>
+                                <span>{tx("เจ้าของแพลตฟอร์ม")}</span>
                               </span>
                             )}
                             {!FEATURES.emailVerification ? null : u.emailVerified ? (
@@ -2100,8 +2132,8 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
                                 }}
                               >
                                 {u.isPlatformAdmin
-                                  ? tx("ถอนสิทธิ์ Platform Admin")
-                                  : tx("แต่งตั้งเป็น Platform Admin")}
+                                  ? tx("ถอนสิทธิ์ผู้ดูแลแพลตฟอร์ม")
+                                  : tx("แต่งตั้งเป็นผู้ดูแลแพลตฟอร์ม")}
                               </button>
                             )}
                           </div>
@@ -2109,7 +2141,7 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
 
                         <p className="muted-inline" style={{ marginTop: '0.25rem' }}>
                           {tx("อีเมล: ")} {u.contactEmail ?? tx("ไม่มี (เข้าผ่าน LINE)")} {tx(" · วิธีเข้าสู่ระบบ:")}{' '}
-                          {u.identities.map((i) => i.provider).join(', ')}
+                          {u.identities.map((i) => tx(SIGN_IN_PROVIDER_LABEL[i.provider] ?? i.provider)).join(', ')}
                         </p>
 
                         {u.memberships.length > 0 && (
@@ -2206,14 +2238,14 @@ export const PlatformAdminView: React.FC<PlatformAdminViewProps> = ({
 
             <section className="clean-panel">
               <div className="section-title-bar">
-                <h2>Global Platform Audit Log ({tx(filteredAuditLogs.length)} {tx(" รายการ)")}</h2>
+                <h2>{tx("ประวัติการใช้งานทั้งแพลตฟอร์ม (")}{tx(filteredAuditLogs.length)} {tx(" รายการ)")}</h2>
                 <SelectMenu
                   ariaLabel={tx("กรองประวัติตามองค์กร")}
                   value={auditOrgFilter}
                   onChange={(v) => setAuditOrgFilter(v)}
                   options={[
                     { value: 'all', label: tx("ทุกองค์กรและส่วนกลางแพลตฟอร์ม") },
-                    { value: 'PLATFORM-HQ', label: tx("เฉพาะการกระทำของ Platform Owner") },
+                    { value: 'PLATFORM-HQ', label: tx("เฉพาะการกระทำของเจ้าของแพลตฟอร์ม") },
                     ...organizations.map((o) => ({ value: o.id, label: tx(o.nameTh) })),
                   ]}
                 />

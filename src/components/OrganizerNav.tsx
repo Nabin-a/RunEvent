@@ -99,6 +99,7 @@ const ORG_SECTIONS: OrgSection[] = [
   'org_merch_production',
   'org_finance',
   'org_team_settings',
+  'org_size_sets',
 ];
 
 export const isOrgSection = (s: OrgSection) => ORG_SECTIONS.includes(s);
@@ -110,6 +111,7 @@ export const ORG_SECTION_LABEL: Record<OrgSection, string> = {
   org_merch_production: 'คำขอผลิตเสื้อ/เหรียญขององค์กร',
   org_finance: 'การเงินและรอบโอน',
   org_team_settings: 'ทีมและข้อมูลองค์กร',
+  org_size_sets: 'ชุดไซซ์เสื้อ',
   evt_overview: 'หน้าหลักของงาน',
   evt_info: 'ข้อมูลงาน',
   evt_page_editor: 'เนื้อหาหน้างาน',
@@ -269,6 +271,8 @@ function useOrgTabs(p: OrgNavProps) {
         label: 'ทีมและข้อมูลองค์กร',
         match: ['org_team_settings'],
       });
+      // the organization's own size tables, reused by its events (1 Dec 2026)
+      tabs.push({ section: 'org_size_sets', label: 'ชุดไซซ์เสื้อ', match: ['org_size_sets'] });
     }
     return tabs;
   }, [p.canViewFinance, p.isStaff]);
@@ -373,6 +377,7 @@ export const OrganizerTopBar: React.FC<OrgNavProps> = (p) => {
   const showList = open && query.trim().length > 0;
 
   // the bar sticks under the site header; publish its height so the event rail sticks below it
+  // (when the bar is drawn into the site header there is nothing to publish)
   const topRef = useRef<HTMLDivElement>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   useEffect(() => {

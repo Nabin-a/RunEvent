@@ -14,7 +14,7 @@ import type {
   RegistrationRecord,
   MerchOrderRecord,
 } from '../types';
-import { tx, txf } from '../i18n';
+import { getLang, tx, txf } from '../i18n';
 import {
   calculateFeeQuote,
   feePolicyLabel,
@@ -26,7 +26,7 @@ import {
 import { evaluateCategoryAge, formatAgeBasis, formatAgeGroupLabel, formatAgeLimit, formatBasisDate } from '../utils/age';
 import { sanitizeEnglishNameInput, sanitizeThaiNameInput } from '../utils/dateFormat';
 import { MAX_EMERGENCY_CONTACTS, resolveShirtSpec } from '../data/runnerProfileDefaults';
-import type { PlatformProfileConfig, StandardFieldKey, StandardOrderKey } from '../types';
+import type { EventShirtSet, OrgSizeSet, PlatformProfileConfig, StandardFieldKey, StandardOrderKey } from '../types';
 import { DateOfBirthInput } from './DateOfBirthInput';
 import { IdNumberInput } from './IdNumberInput';
 import { PhoneInput } from './PhoneInput';
@@ -39,6 +39,12 @@ import { NoteTag, PriceTag } from './RegTags';
 import { RegistrationStepper } from './RegistrationStepper';
 import { ShirtGallery, type ShirtGalleryStyle } from './ProductGallery';
 import { SHIRT_STYLES, shirtStyleName, type ShirtStyleId } from '../data/mockShirtStyles';
+import { LEGACY_SET_ID, setsForCategory, sizeSetTypeLabel, unitLabel } from '../utils/shirtSets';
+import type { SizeSetType } from '../types';
+/** a type tab: one of the event's own sets, or one of its organization's default sets */
+type TabSet = EventShirtSet | OrgSizeSet;
+/** the standard chart to fall back on for a set's type */
+const SET_CUT: Record<SizeSetType, 'Men' | 'Women' | 'Kids' | 'Unisex'> = { men: 'Men', women: 'Women', kids: 'Kids', unisex: 'Unisex', custom: 'Unisex' };
 import { FINISHER_MEDAL_PHOTO, SHIRT_PHOTOS } from '../data/productPhotos';
 
 /** shirt cut picked on the shirt step */
@@ -159,6 +165,8 @@ export interface LabGroupPerson {
   savedId: string;
   catName: string;
   shirtSize: string;
+  /** the shirt set's name when the event has sets (1 Dec 2026) */
+  shirtSetName?: string;
   /** what this person pays (fee + service fee) */
   satang: number;
   baseSatang: number;
@@ -250,6 +258,8 @@ export interface LabShared {
   answers: Pair<Record<string, string | boolean>>;
   shirtSize: Pair<ShirtSizeCode>;
   shirtStyle: Pair<ShirtStyleId>;
+  /** the event's shirt set picked (1 Dec 2026); '' = none picked yet */
+  shirtSetId: Pair<string>;
   addonItems: Pair<CartLine[]>;
   /** '' = not picked yet (every radio choice starts empty, 27 Nov 2026) */
   delivery: Pair<'expo_pickup' | 'postal' | ''>;
@@ -1598,10 +1608,42 @@ export function RegistrationLabView({
   const hasFinisher = !finisherMedal && (event.finisherShirtEnabled ?? true);
   const [finisherSize, setFinisherSize] = useState('');
   const [finisherCutPick, setFinisherCut] = useState<ShirtCut | null>(null);
+  const [finisherSetId, setFinisherSetId] = useState('');
   const finisherCut = unisex ? 'Unisex' : finisherCutPick ?? shirtCut;
   const cutLabel = (c: ShirtCut) => SHIRT_CUTS.find((x) => x.id === c)?.label ?? c;
+
+  /* shirt size sets (1 Dec 2026, size sets layout A): an event whose organizer set up sets asks
+     the type (the sets offered for this distance) instead of the fixed ชาย / หญิง / เด็ก cut, then
+     the size, with what is left of each size */
+  const [shirtSetId, setShirtSetId] = shared.shirtSetId;
+  // only sets the organizer made count: an event that never set them up keeps the old ชาย / หญิง /
+  // เด็ก tabs (the server fills in one set from the old stock, 1 Dec 2026 user report)
+  const ownSets = (event.shirtSets ?? []).filter((st) => st.id !== LEGACY_SET_ID);
+  /* option A (1 Dec 2026): an event with no sets of its own shows its organization's default sets
+     as the tabs; their sizes are those of the event's own shirt pool, and the stock is untouched */
+  // an event set to one unisex shirt keeps its single chart
+  const fromDefaults = !unisex && ownSets.length === 0 && (event.defaultSizeSets?.length ?? 0) > 0;
+  const offeredSets: TabSet[] =
+    ownSets.length > 0 ? setsForCategory(ownSets, category?.id) : fromDefaults ? event.defaultSizeSets! : [];
+  const setMode = offeredSets.length > 0;
+  const defaultSet = () => {
+    const wants = forSelf && profile?.preferredShirtType === 'Women' ? 'women' : forSelf && profile?.preferredShirtType === 'Men' ? 'men' : gender === 'หญิง' ? 'women' : gender === 'ชาย' ? 'men' : null;
+    return offeredSets.find((st) => st.type === wants) ?? offeredSets[0];
+  };
+  const pickedSet = setMode ? offeredSets.find((st) => st.id === shirtSetId) ?? defaultSet() : undefined;
+  useEffect(() => {
+    if (!pickedSet) return;
+    if (pickedSet.id !== shirtSetId) setShirtSetId(pickedSet.id);
+    // a size that is not in the set (another distance, another set) is picked again
+    if (shirtSize && !pickedSet.sizes.some((z) => z.code === shirtSize)) setShirtSize('' as ShirtSizeCode);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pickedSet?.id, shirtSize]);
+  /** the set's name for the summary: its type, or its name when two offered sets share a type */
+  const setLabel = (st: TabSet) =>
+    offeredSets.filter((x) => sizeSetTypeLabel(x) === sizeSetTypeLabel(st)).length > 1 ? st.name : tx(sizeSetTypeLabel(st));
   // "ทรง · แบบ" for the summary; a unisex shirt has no cut to name
-  const withCut = (text: string, c: ShirtCut) => (c === 'Unisex' ? text : `${text} · ${tx(cutLabel(c))}`);
+  const withCut = (text: string, c: ShirtCut) =>
+    pickedSet ? `${text} · ${setLabel(pickedSet)}` : c === 'Unisex' ? text : `${text} · ${tx(cutLabel(c))}`;
 
   const souvenirSummary = shirtSize
     ? `${withCut(tx(shirtStyleName(shirtStyle)), shirtCut)} · ${txf('ไซส์ {0}', shirtSize)}${finisherMedal ? ` · ${tx('เหรียญ Finisher')}` : ''}`
@@ -1617,13 +1659,42 @@ export function RegistrationLabView({
     return cut === 'Kids' ? kidsSampleSpec(spec) : spec;
   };
 
+  /** the chart of a tab set: its sizes (a default set only those the event has shirts of) with the
+   *  organizer's measurements, or the standard chart of its type where none was given */
+  const setSizes = (st: TabSet, left: (code: string, z: TabSet['sizes'][number]) => number | null) => {
+    const unit = tx(unitLabel(st.unit));
+    return st.sizes.flatMap((z) => {
+      const n = left(z.code, z);
+      if (n === null) return [];
+      const std = shirtSpec(z.code, SET_CUT[st.type]);
+      return [
+        {
+          size: z.code,
+          chest: z.chest !== null ? `${z.chest} ${unit}` : std.chestInch,
+          length: z.length !== null ? `${z.length} ${unit}` : std.lengthInch,
+          left: n,
+        },
+      ];
+    });
+  };
+  /** what the event's own pool has left of a size; null = the pool has no such size */
+  const poolLeft = (pool: { size: string; total: number; reservedOrConfirmed: number }[], code: string) => {
+    const p = pool.find((x) => x.size === code);
+    return p ? Math.max(0, p.total - p.reservedOrConfirmed) : null;
+  };
   const allStyles: ShirtGalleryStyle[] = SHIRT_STYLES.map((style) => ({
     id: style.id,
     name: style.nameTh,
     art: style.art,
     photo: style.photo,
     demo: style.demoStock !== null,
-    sizes: (style.demoStock ?? event.shirtStocks).map((st) => {
+    sizes: pickedSet
+      ? setSizes(pickedSet, (code, z) =>
+          'total' in z
+            ? Math.max(0, (z as EventShirtSet['sizes'][number]).total - (z as EventShirtSet['sizes'][number]).reservedOrConfirmed)
+            : poolLeft(style.demoStock ?? event.shirtStocks, code)
+        )
+      : (style.demoStock ?? event.shirtStocks).map((st) => {
       const spec = shirtSpec(st.size, shirtCut);
       return {
         size: st.size,
@@ -1633,25 +1704,33 @@ export function RegistrationLabView({
       };
     }),
   }));
-  // a style sold out in every size is hidden like the sold-out sizes
-  const inStockStyles = allStyles.filter((st) => st.sizes.some((z) => z.left > 0));
-  const galleryStyles = inStockStyles.length > 0 ? inStockStyles : allStyles;
+  // every style is shown, sold out or not, like its sizes (2 Dec 2026, user request "แสดง size
+  // ต่อให้จะมีหรือหมด"); a style sold out in every size says so under its chart
+  const galleryStyles = allStyles;
   useEffect(() => {
     if (!galleryStyles.some((st) => st.id === shirtStyle)) setShirtStyle(galleryStyles[0].id as ShirtStyleId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [galleryStyles.map((st) => st.id).join('|'), shirtStyle]);
 
-  // one style; every size of the event, no stock count shown (stock is not set up yet)
+  // one style; the Finisher shirt has its own sets, separate from the race shirt (2 Dec 2026, user
+  // request "อยากให้ไซส์เสื้อแข่งกับเสื้อ finisher แยกออกจากกัน"); none set = the standard tabs;
+  // no stock count shown (stock is not set up for it)
+  const finisherOffered: TabSet[] = event.finisherSets?.length ? setsForCategory(event.finisherSets, category?.id) : [];
+  const finisherSet = finisherOffered.find((st) => st.id === finisherSetId) ?? finisherOffered[0];
+  const finisherLabel = (st: TabSet) =>
+    finisherOffered.filter((x) => sizeSetTypeLabel(x) === sizeSetTypeLabel(st)).length > 1 ? st.name : tx(sizeSetTypeLabel(st));
   const finisherStyle: ShirtGalleryStyle = {
     id: 'finisher',
     name: 'เสื้อ Finisher',
     art: 'tee',
     photo: SHIRT_PHOTOS.finisher,
     demo: false,
-    sizes: event.shirtStocks.map((st) => {
-      const spec = shirtSpec(st.size, finisherCut);
-      return { size: st.size, chest: spec.chestInch, length: spec.lengthInch, left: 1 };
-    }),
+    sizes: finisherSet
+      ? setSizes(finisherSet, () => 1)
+      : event.shirtStocks.map((st) => {
+          const spec = shirtSpec(st.size, finisherCut);
+          return { size: st.size, chest: spec.chestInch, length: spec.lengthInch, left: 1 };
+        }),
   };
 
   const footer = (back: LabStep | null, next: LabStep | null, nextLabel = next === PAY_STEP ? (live.submitting ? 'กำลังกันที่นั่ง…' : 'ไปชำระเงิน') : 'ถัดไป') => (
@@ -1693,7 +1772,8 @@ export function RegistrationLabView({
           <span>{tx('กลับ')}</span>
         </button>
         <div className="reg-lab-head-copy">
-          <h1>{event.titleEn || event.titleTh}</h1>
+          {/* the event's name in the reader's language (2 Dec 2026, "ห้ามข้ามภาษา") */}
+          <h1>{getLang() === 'en' ? event.titleEn || event.titleTh : event.titleTh}</h1>
           <p className="reg-lab-meta">
             <span>{tx(organization?.nameTh ?? 'องค์กรผู้จัดงานวิ่ง กระต่าย')}</span>
             <span>
@@ -1763,7 +1843,10 @@ export function RegistrationLabView({
                 <h2>{tx('เลือกประเภทการสมัคร')}</h2>
                 <p>{tx('เลือกระยะและประเภทผู้สมัคร ราคาและจำนวนที่ว่างแสดงในแต่ละตัวเลือก')}</p>
               </div>
-              <div className="reg-lab-choices" role="radiogroup" aria-label={tx('เลือกประเภทการสมัคร')} {...zoneMark('cat')} data-form-key="block:category">
+              {/* the editor's canvas: a click picks the distance block and still picks the distance,
+                  so the shirt sizes below follow it (2 Dec 2026, user request "ใน form preview อยากให้
+                  สามารถเลือกระยะทางได้และให้แสดง size table ตามระยะทางที่เลือก") */}
+              <div className="reg-lab-choices" role="radiogroup" aria-label={tx('เลือกประเภทการสมัคร')} {...zoneMark('cat')} data-form-key="block:category" data-form-pass="">
                 {options.map((opt) => {
                   const cat = event.categories.find((c) => c.id === opt.catId) ?? event.categories[0];
                   const t = cat ? getCurrentTier(cat) : null;
@@ -1839,7 +1922,7 @@ export function RegistrationLabView({
                             {pp.isSelf ? ` (${tx('ตัวฉัน')})` : ''}
                           </strong>
                           <small>
-                            {[pp.catName || tx('ยังไม่เลือกระยะ'), pp.shirtSize ? txf('ไซส์ {0}', pp.shirtSize) : '']
+                            {[pp.catName || tx('ยังไม่เลือกระยะ'), pp.shirtSize ? [pp.shirtSetName, txf('ไซส์ {0}', pp.shirtSize)].filter(Boolean).join(' ') : '']
                               .filter(Boolean)
                               .join(' · ')}
                           </small>
@@ -2059,7 +2142,7 @@ export function RegistrationLabView({
                   {/* a group order: the distance is part of each person's general details
                       (30 Nov 2026, user request), the first thing in the group */}
                   {group && (
-                  <div className="form-row reg-lab-friend-pick reg-lab-zone reg-lab-dist" {...zoneMark('cat')} data-form-key="block:category">
+                  <div className="form-row reg-lab-friend-pick reg-lab-zone reg-lab-dist" {...zoneMark('cat')} data-form-key="block:category" data-form-pass="">
                     <label htmlFor="lab-card-dist">
                       <RequiredFieldText text={tx('ระยะ *')} />
                     </label>
@@ -2220,11 +2303,11 @@ export function RegistrationLabView({
                           return (
                             <div key={k} className="reg-lab-full reg-lab-unit">
                               <div className="form-row">
-                                <label htmlFor="lab-fen"><RequiredFieldText text="First Name (EN) *" /></label>
+                                <label htmlFor="lab-fen"><RequiredFieldText text={tx('ชื่อ (ภาษาอังกฤษ) *')} /></label>
                                 <input id="lab-fen" type="text" required value={firstEn} onChange={(e) => setFirstEn(sanitizeEnglishNameInput(e.target.value))} placeholder="e.g. Kanpitcha" />
                               </div>
                               <div className="form-row">
-                                <label htmlFor="lab-len"><RequiredFieldText text="Last Name (EN) *" /></label>
+                                <label htmlFor="lab-len"><RequiredFieldText text={tx('นามสกุล (ภาษาอังกฤษ) *')} /></label>
                                 <input id="lab-len" type="text" required value={lastEn} onChange={(e) => setLastEn(sanitizeEnglishNameInput(e.target.value))} placeholder="e.g. Wattanakul" />
                               </div>
                             </div>
@@ -2250,7 +2333,7 @@ export function RegistrationLabView({
                                 <input id="lab-nth" type="text" required={stdNeed('nickname')} value={nickTh} onChange={(e) => setNickTh(sanitizeThaiNameInput(e.target.value))} placeholder={tx('เช่น กานต์')} />
                               </div>
                               <div className="form-row">
-                                <label htmlFor="lab-nen">Nickname (EN)</label>
+                                <label htmlFor="lab-nen">{tx('ชื่อเล่น (ภาษาอังกฤษ)')}</label>
                                 <input id="lab-nen" type="text" value={nickEn} onChange={(e) => setNickEn(sanitizeEnglishNameInput(e.target.value))} placeholder="e.g. Kan" />
                               </div>
                             </div>
@@ -2530,14 +2613,30 @@ export function RegistrationLabView({
                 }}
                 size={shirtSize}
                 onSizeChange={(z) => setShirtSize(z as ShirtSizeCode)}
-                cuts={unisex ? undefined : SHIRT_CUTS}
-                cut={shirtCut}
-                onCutChange={(c) => {
-                  setShirtCut(c as ShirtCut);
-                  // a new cut starts with no size picked, like a new style (27 Nov 2026, user request)
-                  if (c !== shirtCut) setShirtSize('' as ShirtSizeCode);
-                }}
-                cutNote={unisex ? 'เสื้อแบบ Unisex ทรงเดียว ใส่ได้ทั้งชายและหญิง' : null}
+                {...(pickedSet
+                  ? {
+                      // the organizer's sets for this distance are the tabs (1 Dec 2026)
+                      // the types as the same tabs as before, over the same size chart (1 Dec 2026,
+                      // user request "ให้แสดงเป็น tab ประเภท เหมือนเดิม")
+                      cuts: offeredSets.map((st) => ({ id: st.id, label: setLabel(st) })),
+                      cut: pickedSet.id,
+                      onCutChange: (id: string) => {
+                        if (id === pickedSet.id) return;
+                        setShirtSetId(id);
+                        setShirtSize('' as ShirtSizeCode);
+                      },
+                      cutNote: null,
+                    }
+                  : {
+                      cuts: unisex ? undefined : SHIRT_CUTS,
+                      cut: shirtCut,
+                      onCutChange: (c: string) => {
+                        setShirtCut(c as ShirtCut);
+                        // a new cut starts with no size picked, like a new style (27 Nov 2026, user request)
+                        if (c !== shirtCut) setShirtSize('' as ShirtSizeCode);
+                      },
+                      cutNote: unisex ? 'เสื้อแบบ Unisex ทรงเดียว ใส่ได้ทั้งชายและหญิง' : null,
+                    })}
               />
               </div>
               {finisherMedal && (
@@ -2553,9 +2652,11 @@ export function RegistrationLabView({
                 </section>
               )}
               {hasFinisher && (
-                <section className="reg-lab-section reg-lab-finisher" id="lab-finisher" aria-labelledby="lab-finisher-h" data-form-key="block:shirts" data-form-pass="">
+                // its own pick key: a click in the editor picks the Finisher shirt alone, not the race
+                // shirt too (2 Dec 2026, user request)
+                <section className="reg-lab-section reg-lab-finisher" id="lab-finisher" aria-labelledby="lab-finisher-h" data-form-key="block:finisher" data-form-pass="">
                   <h3 id="lab-finisher-h">
-                    {tx('เสื้อ Finisher (ไม่บังคับ)')}
+                    {tx('เสื้อ Finisher')}
                   </h3>
                   <ShirtGallery
                     idPrefix="pg-fin"
@@ -2567,13 +2668,25 @@ export function RegistrationLabView({
                       setFinisherSize(z);
                       setStepError(null);
                     }}
-                    cuts={unisex ? undefined : SHIRT_CUTS}
-                    cut={finisherCut}
-                    onCutChange={(c) => {
-                      if (c !== finisherCut) setFinisherSize('');
-                      setFinisherCut(c as ShirtCut);
-                    }}
-                    cutNote={unisex ? 'เสื้อแบบ Unisex ทรงเดียว ใส่ได้ทั้งชายและหญิง' : null}
+                    {...(finisherSet
+                      ? {
+                          cuts: finisherOffered.map((st) => ({ id: st.id, label: finisherLabel(st) })),
+                          cut: finisherSet.id,
+                          onCutChange: (id: string) => {
+                            if (id !== finisherSet.id) setFinisherSize('');
+                            setFinisherSetId(id);
+                          },
+                          cutNote: null,
+                        }
+                      : {
+                          cuts: unisex ? undefined : SHIRT_CUTS,
+                          cut: finisherCut,
+                          onCutChange: (c: string) => {
+                            if (c !== finisherCut) setFinisherSize('');
+                            setFinisherCut(c as ShirtCut);
+                          },
+                          cutNote: unisex ? 'เสื้อแบบ Unisex ทรงเดียว ใส่ได้ทั้งชายและหญิง' : null,
+                        })}
                   />
                 </section>
               )}
@@ -2635,7 +2748,7 @@ export function RegistrationLabView({
           {has('souvenir') && hasSouvenirs && (
             <>
               <div className="reg-lab-title" data-form-key="block:souvenir">
-                <h2>{tx('ของที่ระลึก (ไม่บังคับ)')}</h2>
+                <h2>{tx('ของที่ระลึก')}</h2>
                 <p>{tx('สั่งเสื้อหรือเหรียญที่ระลึกเพิ่มพร้อมใบสมัคร ชำระรวมกับค่าสมัคร')}</p>
               </div>
               {/* the editor's canvas lets the shop work like the real form (open a shelf, browse,
@@ -2650,15 +2763,15 @@ export function RegistrationLabView({
           {has('delivery') && (
             <>
               <div className="reg-lab-title" data-form-key="block:delivery">
-                <h2>{tx('วิธีรับอุปกรณ์ (Race Kit)')}</h2>
+                <h2>{tx('วิธีรับชุดแข่ง')}</h2>
                 <p>{tx('รับเองที่หน้างานไม่มีค่าใช้จ่าย หรือให้จัดส่งตามเงื่อนไขของผู้จัด')}</p>
               </div>
-              <div className="reg-lab-choices" role="radiogroup" aria-label={tx('วิธีรับอุปกรณ์ (Race Kit)')} {...zoneMark('kit')} data-form-key="block:delivery">
+              <div className="reg-lab-choices" role="radiogroup" aria-label={tx('วิธีรับชุดแข่ง')} {...zoneMark('kit')} data-form-key="block:delivery">
                 <label className={`reg-category-radio-card ${delivery === 'expo_pickup' ? 'selected' : ''}`}>
                   <input type="radio" name="lab-kit" checked={delivery === 'expo_pickup'} onChange={() => setDelivery('expo_pickup')} />
                   <span className="custom-radio-circle" aria-hidden="true" />
                   <div className="reg-radio-card-copy">
-                    <strong>{tx('รับ Race Kit ด้วยตนเองที่หน้างาน (QR Check-in)')}</strong>
+                    <strong>{tx('รับชุดแข่งด้วยตนเองที่หน้างาน (สแกน QR)')}</strong>
                     <span className="muted-inline">
                       {tx('กำหนดการรับอุปกรณ์: ')}
                       {event.kitPickupWindow ? tx(event.kitPickupWindow) : tx('ผู้จัดจะแจ้งวันและเวลา')}
@@ -2885,7 +2998,7 @@ export function RegistrationLabView({
                   key: pp.key,
                   name: pp.name,
                   isSelf: pp.isSelf,
-                  line: [pp.catName, pp.tierLabel, pp.shirtSize ? txf('ไซส์ {0}', pp.shirtSize) : ''].filter(Boolean).join(' · '),
+                  line: [pp.catName, pp.tierLabel, pp.shirtSize ? [pp.shirtSetName, txf('ไซส์ {0}', pp.shirtSize)].filter(Boolean).join(' ') : ''].filter(Boolean).join(' · '),
                   satang: pp.satang,
                   rows: [{ label: tx('ประเภท'), value: optionLabel(pp.optionId) }, ...pp.details],
                   onEdit: detailsStep
@@ -2900,7 +3013,7 @@ export function RegistrationLabView({
                     key: 'one',
                     name: `${firstEn} ${lastEn}`.trim() || participantName,
                     isSelf: forSelf === true && !!currentUser,
-                    line: [tx(category.name), tx(tier.label), shirtSize ? txf('ไซส์ {0}', shirtSize) : ''].filter(Boolean).join(' · '),
+                    line: [tx(category.name), tx(tier.label), shirtSize ? [pickedSet?.name, txf('ไซส์ {0}', shirtSize)].filter(Boolean).join(' ') : ''].filter(Boolean).join(' · '),
                     satang: quote.runnerNetPaySatang,
                     rows: [
                       { label: tx('ประเภท'), value: picked ? tx(picked.label) : '' },
@@ -2956,7 +3069,7 @@ export function RegistrationLabView({
                 lines: [
                   {
                     key: 'how',
-                    label: delivery === 'postal' ? tx('จัดส่งทางไปรษณีย์') : tx('รับเองที่หน้างาน (QR Check-in)'),
+                    label: delivery === 'postal' ? tx('จัดส่งทางไปรษณีย์') : tx('รับเองที่หน้างาน (สแกน QR)'),
                     sub: delivery === 'postal' ? tx(shipText.trim()) : undefined,
                     ...(shipQuote.kitSatang > 0 ? { satang: shipQuote.kitSatang } : { freeText: tx('ไม่มีค่าจัดส่ง') }),
                   },

@@ -367,7 +367,7 @@ export function CardInspector({
         type="text"
         value={card.promo ?? ''}
         maxLength={CARD_LIMITS.promo}
-        placeholder={tx('เช่น Early bird ถึง 30 พ.ย.')}
+        placeholder={tx('เช่น ราคาจองก่อน ถึง 30 พ.ย.')}
         onChange={(e) => set({ promo: e.target.value || undefined })}
       />
       <span className="pe-label">{tx('แสดงบนการ์ด')}</span>

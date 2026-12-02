@@ -1,0 +1,305 @@
+/* Shirt size sets: the organization's library and the event's sets (1 Dec 2026;
+   output/size-sets-mockup: library layout B, event layout A, runner layout A) */
+
+.ss-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.05rem 0.55rem;
+  border-radius: var(--radius-pill);
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+.ss-tag.is-men { background: var(--navy-soft); color: var(--navy-ink); border-color: var(--navy-border); }
+.ss-tag.is-women { background: var(--mint-soft); color: var(--brand-hover); border-color: var(--mint); }
+.ss-tag.is-kids { background: var(--amber-soft); color: var(--amber-ink); border-color: var(--amber-border); }
+.ss-tag.is-unisex { background: var(--forest-soft); color: var(--forest-ink); border-color: var(--forest-border); }
+.ss-tag.is-custom { background: var(--bg-subtle); color: var(--ink-secondary); border-color: var(--line-light); }
+
+/* library */
+.ss-templates { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin: 0 0 1rem; }
+.ss-templates-label { font-size: 0.8125rem; color: var(--ink-secondary); }
+.ss-tpl {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 2.5rem;
+  padding: 0 0.9rem;
+  border: 1px dashed var(--line-medium);
+  border-radius: var(--radius-pill);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  font: inherit;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+.ss-tpl:hover { border-color: var(--brand); background: var(--mint-soft); }
+.ss-cards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+  gap: 0.8rem;
+}
+.ss-card {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  align-content: start;
+  gap: 0.5rem;
+  padding: 1rem;
+  border: 1px solid var(--line-light);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-sm, none);
+  text-align: left;
+  font: inherit;
+  color: var(--ink-primary);
+}
+button.ss-card { cursor: pointer; }
+button.ss-card:hover { border-color: var(--brand); }
+button.ss-card:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.ss-card-name { font-weight: 700; font-size: 1rem; overflow-wrap: anywhere; }
+.ss-card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; font-size: 0.8125rem; color: var(--ink-secondary); }
+.ss-card-use { font-size: 0.8125rem; color: var(--ink-secondary); }
+.ss-chips { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+.ss-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.25rem;
+  height: 1.75rem;
+  padding: 0 0.45rem;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  border: 1px solid var(--line-light);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.ss-empty {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  padding: 1.25rem;
+  border: 1px dashed var(--line-medium);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
+}
+.ss-empty > i { font-size: 1.5rem; color: var(--ink-secondary); }
+.ss-empty p { margin: 0; }
+.ss-empty strong { color: var(--ink-primary); }
+
+/* dialog */
+.ss-dialog { width: min(42rem, 100%); }
+/* the library over another page: room for two or three cards a row */
+.ss-dialog.ss-lib-dialog { width: min(56rem, 100%); }
+.ss-lib-dialog .ss-templates { margin: 0; }
+.ss-body { display: grid; gap: 0.75rem; }
+.ss-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
+.ss-field { display: grid; gap: 0.3rem; font-size: 0.8125rem; color: var(--ink-secondary); min-width: 0; }
+.ss-field input,
+.ss-table input {
+  width: 100%;
+  min-width: 0;
+  height: 2.5rem;
+  padding: 0 0.65rem;
+  border: 1px solid var(--line-medium);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  font: inherit;
+  font-size: 0.875rem;
+}
+.ss-field input:focus-visible,
+.ss-table input:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+.ss-hint { margin: 0.25rem 0 0; font-size: 0.8125rem; color: var(--ink-secondary); }
+.ss-table-wrap { overflow-x: auto; }
+.ss-table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+.ss-table th { font-size: 0.75rem; font-weight: 600; color: var(--ink-secondary); text-align: left; padding: 0 0.35rem 0.3rem; border-bottom: 1px solid var(--line-light); }
+.ss-table td { padding: 0.3rem 0.35rem; vertical-align: middle; }
+.ss-table tbody tr + tr td { border-top: 1px solid var(--line-light); }
+.ss-table td:first-child,
+.ss-table th:first-child { padding-left: 0; }
+.ss-table .ss-code { font-weight: 700; }
+.ss-table td .mono-num { text-align: right; }
+.ss-row-tools { white-space: nowrap; text-align: right; }
+/* drag to reorder (1 Dec 2026): a handle on each row; the lifted row floats above the others */
+.ss-table .ss-grip-cell { width: 2.25rem; padding-right: 0; }
+.ss-grip {
+  display: inline-grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.5rem;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-secondary);
+  cursor: grab;
+  touch-action: none;
+}
+.ss-grip:hover { background: var(--bg-subtle); color: var(--ink-primary); }
+.ss-grip:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+.ss-table tbody tr { position: relative; background: var(--bg-surface); }
+.ss-table tbody tr.is-dragging {
+  z-index: 2;
+  box-shadow: var(--shadow-md);
+  outline: 1.5px solid var(--brand);
+  outline-offset: -1px;
+  border-radius: var(--radius-sm);
+}
+.ss-table tbody tr.is-dragging .ss-grip { cursor: grabbing; color: var(--brand); }
+.ss-table tbody tr.is-dragging + tr td,
+.ss-table tbody tr.is-dragging td { border-top-color: transparent; }
+.ss-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-secondary);
+  cursor: pointer;
+}
+.ss-icon:hover:not(:disabled) { background: var(--bg-subtle); color: var(--ink-primary); }
+.ss-icon.is-danger:hover:not(:disabled) { color: var(--danger); }
+.ss-icon:disabled { opacity: 0.35; cursor: default; }
+.ss-icon:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+.ss-add { justify-self: start; }
+.ss-error { margin: 0; color: var(--danger-ink); font-weight: 600; font-size: 0.875rem; }
+.ss-footer { flex-wrap: wrap; }
+.ss-spacer { flex: 1; }
+.ss-delete { color: var(--danger-ink); }
+
+@media (max-width: 40rem) {
+  .ss-grid { grid-template-columns: minmax(0, 1fr); }
+  /* the dialog rises from the bottom on phones */
+  /* doubled classes: the shared dialog rules for phones come later in the page's styles */
+  .runner-modal-backdrop.ss-backdrop { align-items: flex-end; padding: 0; }
+  .runner-modal-dialog.ss-dialog { width: 100%; max-height: 92dvh; border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+  .ss-dialog .runner-modal-form { max-height: 92dvh; }
+  .ss-table td { padding: 0.25rem 0.2rem; }
+  .ss-row-tools .ss-icon { width: 2.75rem; height: 2.75rem; }
+  /* phones drag rows by the handle, so the up / down arrows give their room to the size name */
+  .ss-row-tools .ss-icon:not(.is-danger) { display: none; }
+  .ss-grip { width: 2.75rem; height: 2.75rem; }
+  .ss-table .ss-grip-cell { width: 2.75rem; }
+}
+
+/* the event's sets (layout A: copies from the library) */
+.ss-event { display: grid; gap: 0.8rem; }
+.ss-ev-set { border: 1px solid var(--line-light); border-radius: var(--radius-md); padding: 0.8rem 0.9rem; background: var(--bg-surface); }
+.ss-ev-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; margin-bottom: 0.4rem; }
+.ss-ev-head strong { font-size: 0.9375rem; overflow-wrap: anywhere; }
+.ss-ev-src { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.75rem; color: var(--ink-secondary); }
+.ss-muted { font-size: 0.75rem; color: var(--ink-secondary); font-weight: 400; }
+.ss-dist { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; margin: 0.2rem 0 0.5rem; padding: 0; border: 0; }
+.ss-dist legend { float: left; margin-right: 0.3rem; font-size: 0.8125rem; color: var(--ink-secondary); }
+.ss-dist-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 2.25rem;
+  padding: 0 0.7rem;
+  border: 1px solid var(--line-medium);
+  border-radius: var(--radius-pill);
+  font-size: 0.8125rem;
+  color: var(--ink-primary);
+  cursor: pointer;
+}
+.ss-dist-chip:has(input:checked) { border-color: var(--brand); background: var(--mint-soft); }
+.ss-dist-chip input { accent-color: var(--brand); }
+.ss-stock { width: 100%; border-collapse: collapse; font-size: 0.875rem; color: var(--ink-primary); }
+.ss-stock th,
+.ss-stock td { padding: 0.35rem 0.4rem; text-align: right; vertical-align: middle; }
+.ss-stock thead th { font-size: 0.75rem; font-weight: 600; color: var(--ink-secondary); border-bottom: 1px solid var(--line-light); }
+.ss-stock th:first-child,
+.ss-stock td:first-child { text-align: left; padding-left: 0; }
+.ss-stock tbody tr + tr > * { border-top: 1px solid var(--line-light); }
+.ss-stock tbody tr.ss-err-row > td { padding: 0 0 0.35rem; border-top: 0; text-align: left; color: var(--danger-ink); font-size: 0.75rem; font-weight: 600; }
+.ss-stock tfoot th,
+.ss-stock tfoot td { border-top: 1px solid var(--line-medium); font-weight: 700; }
+.ss-stock td:nth-child(2) { width: 5.5rem; }
+.ss-size {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.5rem;
+  height: 1.75rem;
+  padding: 0 0.4rem;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  font-weight: 700;
+}
+.ss-count {
+  width: 100%;
+  height: 2.25rem;
+  padding: 0 0.5rem;
+  text-align: right;
+  border: 1px solid var(--line-medium);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  font: inherit;
+}
+.ss-count[readonly] { background: var(--bg-subtle); color: var(--ink-secondary); }
+.ss-count:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+.ss-stock tr.is-bad .ss-count { border-color: var(--danger-border); }
+.ss-left { white-space: nowrap; }
+.ss-left > .mono-num { font-weight: 700; }
+.ss-out { margin-left: 0.3rem; padding: 0 0.35rem; border-radius: var(--radius-pill); background: var(--amber-soft); color: var(--amber-ink); font-size: 0.75rem; font-weight: 600; }
+.ss-bar { display: block; height: 3px; margin-top: 0.2rem; border-radius: var(--radius-pill); background: var(--line-light); overflow: hidden; }
+.ss-bar > span { display: block; height: 100%; background: var(--forest); }
+.ss-stock tr.is-out .ss-bar > span { background: var(--amber); }
+.ss-stock tr.is-bad .ss-bar > span { background: var(--danger); }
+.ss-msg { margin: 0; font-weight: 600; font-size: 0.875rem; }
+.ss-msg.is-ok { color: var(--forest-ink); }
+.ss-msg.is-err { color: var(--danger-ink); }
+.ss-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.6rem; }
+
+/* compact: the form editor's side panel */
+.ss-event.is-compact .ss-ev-set { padding: 0.6rem; }
+.ss-event.is-compact .ss-stock { font-size: 0.8125rem; }
+.ss-event.is-compact .ss-stock td:nth-child(2) { width: 4.5rem; }
+.ss-event.is-compact .ss-ev-src { flex-basis: 100%; }
+
+/* "เพิ่มชุดจากคลัง" opens a dialog (1 Dec 2026) */
+.ss-add-set {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  width: 100%;
+  min-height: 2.75rem;
+  border: 1.5px dashed var(--line-medium);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ss-add-set:hover { border-color: var(--brand); background: var(--mint-soft); }
+.ss-add-set:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+/* the dialog's cards: the library cards with a tick in the corner */
+.ss-pick-cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); }
+.ss-pick-card { position: relative; padding-right: 2.75rem; cursor: pointer; }
+.ss-pick-card:hover { border-color: var(--brand); }
+.ss-pick-card.is-on { border-color: var(--brand); background: var(--mint-soft); box-shadow: inset 0 0 0 1px var(--brand); }
+.ss-pick-check { position: absolute; top: 0.9rem; right: 0.9rem; width: 1.25rem; height: 1.25rem; margin: 0; accent-color: var(--brand); cursor: pointer; }
+.ss-pick-card:has(.ss-pick-check:focus-visible) { outline: 2px solid var(--brand); outline-offset: 2px; }
+
+/* "ชุดเริ่มต้น" (option A, 1 Dec 2026) */
+.ss-check { display: flex; align-items: flex-start; gap: 0.6rem; padding: 0.7rem 0.8rem; border: 1px solid var(--line-light); border-radius: var(--radius-md); background: var(--bg-subtle); cursor: pointer; }
+.ss-check input { width: 1.25rem; height: 1.25rem; margin: 0.1rem 0 0; accent-color: var(--brand); flex-shrink: 0; }
+.ss-check span { display: grid; gap: 0.1rem; }
+.ss-check small { font-size: 0.8125rem; color: var(--ink-secondary); }
+.ss-check:has(input:focus-visible) { outline: 2px solid var(--brand); outline-offset: 2px; }
+.ss-default { display: inline-flex; align-items: center; gap: 0.25rem; margin-right: 0.5rem; padding: 0 0.45rem; border-radius: var(--radius-pill); background: var(--amber-soft); color: var(--amber-ink); font-weight: 600; font-size: 0.75rem; }
+
+/* the form's current tabs, for an event with no sets of its own (1 Dec 2026) */
+.ss-formtabs { display: grid; gap: 0.35rem; padding: 0.7rem 0.8rem; border: 1px solid var(--line-light); border-radius: var(--radius-md); background: var(--bg-subtle); }
+.ss-formtabs small { font-size: 0.8125rem; color: var(--ink-secondary); }

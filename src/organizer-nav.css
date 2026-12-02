@@ -1213,6 +1213,13 @@
 /* One bar on organizer pages (option A approved 30 Nov 2026):          */
 /* logo · organization / event · organization tabs · search · account  */
 /* ------------------------------------------------------------------ */
+/* The organizer's bar drawn into the site header takes no room of its own, so nothing under the
+   header may subtract its height (2 Dec 2026, user report: after a code change the left rail and
+   the editor ended ~100px short and the page under them showed white). A height left behind by a
+   moment when the bar stood on its own is cancelled here. */
+.app-root:has(.orgbar-slot > .orgbar):not(:has(.orgnav-top)) {
+  --orgnav-top-h: 0px;
+}
 .orgbar-slot {
   flex: 1;
   min-width: 0;

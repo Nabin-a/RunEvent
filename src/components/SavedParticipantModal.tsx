@@ -316,7 +316,7 @@ export const SavedParticipantModal: React.FC<SavedParticipantModalProps> = ({
                   <input
                     id={`${idPrefix}-fn`}
                     type="text"
-                    placeholder={tx('ไม่บังคับสำหรับชาวต่างชาติ')}
+                    placeholder={tx('เช่น กานต์พิชชา')}
                     value={draft.firstName}
                     onChange={(e) =>
                       setDraft({
@@ -335,7 +335,7 @@ export const SavedParticipantModal: React.FC<SavedParticipantModalProps> = ({
                   <input
                     id={`${idPrefix}-ln`}
                     type="text"
-                    placeholder={tx('ไม่บังคับสำหรับชาวต่างชาติ')}
+                    placeholder={tx('เช่น วัฒนากูล')}
                     value={draft.lastName}
                     onChange={(e) =>
                       setDraft({

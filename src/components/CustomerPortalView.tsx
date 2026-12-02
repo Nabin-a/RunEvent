@@ -102,6 +102,8 @@ interface PersonSnap {
   ePhone: string;
   answers: Record<string, string | boolean>;
   shirtSize: ShirtSizeCode;
+  /** the event's shirt set the size is from (1 Dec 2026); '' = the distance's only set */
+  shirtSetId: string;
   shirtStyle: ShirtStyleId;
 }
 /** one person of a group order as the server takes it */
@@ -114,6 +116,7 @@ export interface GroupEntryPayload {
   forFriend: boolean;
   emergencyContact: string;
   shirtSize: ShirtSizeCode;
+  shirtSetId?: string;
   participantSnapshot: RegistrationRecord['participantSnapshot'];
   customAnswers?: Record<string, string | boolean>;
 }
@@ -198,6 +201,7 @@ interface CustomerPortalViewProps {
     forFriend?: boolean;
     emergencyContact?: string;
     shirtSize: ShirtSizeCode;
+    shirtSetId?: string;
     kitDeliveryMethod?: 'pickup_at_expo' | 'postal_shipping';
     shippingAddressSnapshot?: string;
     participantSnapshot?: RegistrationRecord['participantSnapshot'];
@@ -348,6 +352,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
     .join(' ');
   // no size is picked for the runner: they choose it on the shirt step (26 Nov 2026, user request)
   const [shirtSize, setShirtSize] = useState<ShirtSizeCode>('' as ShirtSizeCode);
+  const [shirtSetId, setShirtSetId] = useState('');
   // souvenirs bought with the entry: any products, sizes and quantities (one merch order per line)
   const [addonItems, setAddonItems] = useState<CartLine[]>([]);
   // shirt style in the shirt step (only 'tee' is real stock; see data/mockShirtStyles.ts)
@@ -508,6 +513,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
     // "who is running" starts unpicked too (27 Nov 2026, user request)
     setRegModeChosen(false);
     setShirtSize('' as ShirtSizeCode);
+    setShirtSetId('');
     setSelectedDivisionOption('');
     setSelectedParticipantId('');
     setKitDeliveryOption('');
@@ -960,6 +966,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
       ePhone: emergencyPhone,
       answers: customAnswers,
       shirtSize,
+      shirtSetId,
       shirtStyle,
     };
   };
@@ -993,6 +1000,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
     emergencyPhone,
     customAnswers,
     shirtSize,
+    shirtSetId,
     shirtStyle,
   ]);
   /** puts a filed person back into the form (its card opens for editing) */
@@ -1021,6 +1029,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
     setEmergencyContact(pp.eName, pp.eRel, pp.ePhone);
     setCustomAnswers(pp.answers);
     setShirtSize(pp.shirtSize);
+    setShirtSetId(pp.shirtSetId ?? '');
     setShirtStyle(pp.shirtStyle);
     setFormErrors({});
     setCheckoutError(null);
@@ -1049,6 +1058,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
     setEmergencyContact('', '', '');
     setCustomAnswers({});
     setShirtSize('' as ShirtSizeCode);
+    setShirtSetId('');
     setFormErrors({});
     setCheckoutError(null);
     // yourself: the profile fills the card (names, phone, emergency contact…)
@@ -1199,6 +1209,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
         .join(' ')
         .trim(),
       shirtSize: pp.shirtSize,
+      shirtSetId: pp.shirtSetId || undefined,
       participantSnapshot: {
         firstName: pp.fTh.trim() || undefined,
         lastName: pp.lTh.trim() || undefined,
@@ -1349,6 +1360,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
       forFriend: !registerForSelf,
       emergencyContact: emergencyContactText.trim(),
       shirtSize,
+      shirtSetId: shirtSetId || undefined,
       kitDeliveryMethod: deliveryMode,
       shippingAddressSnapshot:
         deliveryMode === 'postal_shipping'
@@ -1409,6 +1421,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
             forFriend: lastPerson.forFriend,
             emergencyContact: lastPerson.emergencyContact,
             shirtSize: lastPerson.shirtSize,
+            shirtSetId: lastPerson.shirtSetId,
             participantSnapshot: lastPerson.participantSnapshot,
             customAnswers: lastPerson.customAnswers,
           }
@@ -1627,7 +1640,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
             {/* same words as the account menu item (27 Nov 2026, user request) */}
             <h1>{tx("ประวัติการสมัคร & การสั่งซื้อ")}</h1>
             <p className="muted-block">
-              {tx("แยกแสดงระหว่าง ")} <strong>{tx("สิทธิ์เข้าร่วมการแข่งขัน (รับ Race Kit)")}</strong> {tx(" และ")}{' '}
+              {tx("แยกแสดงระหว่าง ")} <strong>{tx("สิทธิ์เข้าร่วมการแข่งขัน (รับชุดแข่ง)")}</strong> {tx(" และ")}{' '}
               <strong>{tx("คำสั่งซื้อสินค้าที่ระลึก")}</strong> {tx(" อย่างชัดเจนเพื่อความสะดวกรวดเร็วในวันรับของ")}
             </p>
           </div>
@@ -1697,7 +1710,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                     <span className="mono-num">{tx(myRegistrations.length)}</span>)
                   </h2>
                   <p className="muted-inline">
-                    {tx("แสดง QR Token นี้ที่จุดเช็กอินนักวิ่งเพื่อรับ Race Kit ตามสิทธิ์สมัคร")}
+                    {tx("แสดง QR นี้ที่จุดเช็กอินนักวิ่งเพื่อรับชุดแข่งตามสิทธิ์สมัคร")}
                   </p>
                 </div>
                 {myRegistrations.length > 0 && (
@@ -2223,6 +2236,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
       emergencyPhone: [emergencyPhone, setEmergencyPhone],
       answers: [customAnswers, setCustomAnswers],
       shirtSize: [shirtSize, setShirtSize],
+      shirtSetId: [shirtSetId, setShirtSetId],
       shirtStyle: [shirtStyle, setShirtStyle],
       addonItems: [addonItems, setAddonItems],
       delivery: [kitDeliveryOption, setKitDeliveryOption],
@@ -2402,6 +2416,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                   })(),
                   savedId: pp.savedId,
                   catName: cat ? tx(cat.name) : '',
+                  shirtSetName: selectedEvent.shirtSets?.find((st) => st.id === pp.shirtSetId)?.name,
                   shirtSize: pp.shirtSize,
                   satang: q?.runnerNetPaySatang ?? 0,
                   baseSatang: q?.baseSatang ?? 0,
@@ -2452,7 +2467,15 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                       },
                       {
                         label: tx('เสื้อตามสิทธิ์'),
-                        value: pp.shirtSize ? `${tx(shirtStyleName(pp.shirtStyle))} · ${txf('ไซส์ {0}', pp.shirtSize)}` : '',
+                        value: pp.shirtSize
+                          ? [
+                              tx(shirtStyleName(pp.shirtStyle)),
+                              selectedEvent.shirtSets?.find((st) => st.id === pp.shirtSetId)?.name ?? '',
+                              txf('ไซส์ {0}', pp.shirtSize),
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')
+                          : '',
                       },
                       ...answers,
                     ];
@@ -2622,7 +2645,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                             <span>
                               <strong>{r.participantNameEn || r.participantNameTh}</strong>
                               <small>
-                                {[rc ? tx(rc.name) : '', txf('ไซส์ {0}', r.shirtSize), r.regCode].filter(Boolean).join(' · ')}
+                                {[rc ? tx(rc.name) : '', r.shirtSetName ?? '', txf('ไซส์ {0}', r.shirtSize), r.regCode].filter(Boolean).join(' · ')}
                               </small>
                             </span>
                           </li>
@@ -3139,7 +3162,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                   )
                 }
               >
-                {tx("จัดการงานนี้ใน Organizer Dashboard")}
+                {tx("จัดการงานนี้ในระบบผู้จัด")}
               </button>
             </div>
           )}
@@ -3715,7 +3738,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
               ['5k', '5K'],
               ['10k', '10K'],
               ['21k', '21K'],
-              ['trail', 'Trail'],
+              ['trail', 'เทรล'],
             ] as const
           ).map(([v, lbl]) => (
             <button

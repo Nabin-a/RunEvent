@@ -2,10 +2,12 @@ import { studioLayers, type PublishCall } from './EventStudio';
 import React, { useMemo, useState } from 'react';
 import {
   AuditLogEntry,
+  EventShirtSet,
   FeeBearerPolicy,
   MerchOrderRecord,
   Organization,
   OrgRole,
+  OrgSizeSet,
   PayoutBatch,
   PlatformProfileConfig,
   ProductionInquiry,
@@ -46,6 +48,7 @@ import { FeeBearerPicker } from './FeeBearerPicker';
 import { EventPricingView } from './EventPricingView';
 import { EventSetupForm, type EventSetupPayload } from './EventSetupForm';
 import { EventKitView } from './EventKitView';
+import { OrgSizeSetsView } from './OrgSizeSetsView';
 import {
   OrganizerMobileContext,
   OrganizerMobileNav,
@@ -61,6 +64,8 @@ export type OrgSection =
   | 'org_merch_production'
   | 'org_finance'
   | 'org_team_settings'
+  /** the organization's shirt size tables, reused by its events (1 Dec 2026) */
+  | 'org_size_sets'
   | 'evt_overview'
   /** the event's name, race day, place and distances (28 Nov 2026) */
   | 'evt_info'
@@ -178,6 +183,10 @@ interface OrganizerDashboardViewProps {
       customSizeChart?: RaceEvent['customSizeChart'];
     }
   ) => void;
+  /** shirt size sets (1 Dec 2026): the organization's library and an event's copies */
+  onSaveOrgSizeSets?: (orgId: string, sets: OrgSizeSet[]) => Promise<{ ok: boolean; error?: string }>;
+  onSaveEventShirtSets?: (eventId: string, sets: EventShirtSet[]) => Promise<{ ok: boolean; error?: string }>;
+  onSaveFinisherSets?: (eventId: string, sets: EventShirtSet[]) => Promise<{ ok: boolean; error?: string }>;
 }
 
 const roleNameMap: Record<OrgRole, string> = {
@@ -444,6 +453,9 @@ export const OrganizerDashboardView: React.FC<OrganizerDashboardViewProps> = ({
   editorOpen = false,
   platformProfileConfig = DEFAULT_PLATFORM_PROFILE_CONFIG,
   onUpdateEventShirtConfig,
+  onSaveOrgSizeSets,
+  onSaveEventShirtSets,
+  onSaveFinisherSets,
 }) => {
   const [timeWindow, setTimeWindow] = useState<TimeWindowFilter>('all_time');
 
@@ -900,7 +912,7 @@ export const OrganizerDashboardView: React.FC<OrganizerDashboardViewProps> = ({
                 </div>
 
                 <section className="clean-panel">
-                  <h2>{tx("คำขอใบเสนอราคาและงานสั่งผลิตเสื้อ/เหรียญ (Production Inquiries)")}</h2>
+                  <h2>{tx("คำขอใบเสนอราคาและงานสั่งผลิตเสื้อ/เหรียญ")}</h2>
                   <p className="muted-block">
                     {tx("แยกสถานะใบเสนอราคา การอนุมัติแบบ และสถานะการผลิตออกจากกัน (คำขอราคายังไม่ใช่คำสั่งเริ่มผลิตจนกว่าจะยืนยันแบบ จำนวน และเงื่อนไขชำระ)")}
                   </p>
@@ -1037,6 +1049,18 @@ export const OrganizerDashboardView: React.FC<OrganizerDashboardViewProps> = ({
               />
             )}
 
+            {/* ================= ORG SHIRT SIZE SETS (1 Dec 2026) ================= */}
+            {activeSection === 'org_size_sets' && (
+              <OrgSizeSetsView
+                orgName={activeOrg.nameTh}
+                sets={activeOrg.sizeSets ?? []}
+                events={events.filter((e) => e.organizationId === activeOrg.id)}
+                platformSizes={platformProfileConfig?.shirtSizes ?? []}
+                canEdit={canManageEventConfig && !!onSaveOrgSizeSets}
+                onSave={(sets) => (onSaveOrgSizeSets ? onSaveOrgSizeSets(activeOrg.id, sets) : Promise.resolve({ ok: false }))}
+              />
+            )}
+
             {/* ================= 5. ORG TEAM AND INFO (24 Nov 2026) ================= */}
             {activeSection === 'org_team_settings' && (
               <OrgTeamView
@@ -1168,6 +1192,21 @@ export const OrganizerDashboardView: React.FC<OrganizerDashboardViewProps> = ({
                 }
                 onOpenPageContent={() => onSelectSection('evt_studio')}
                 onOpenAllRequests={() => onSelectEvent(null, 'org_merch_production')}
+                librarySets={activeOrg.sizeSets ?? []}
+                onSaveShirtSets={onSaveEventShirtSets ? (sets) => onSaveEventShirtSets(selectedEvent.id, sets) : undefined}
+                onSaveFinisherSets={onSaveFinisherSets ? (sets) => onSaveFinisherSets(selectedEvent.id, sets) : undefined}
+                onOpenSizeLibrary={() => onSelectEvent(null, 'org_size_sets')}
+                libraryManager={
+                  onSaveOrgSizeSets
+                    ? {
+                        orgName: activeOrg.nameTh,
+                        events: events.filter((e) => e.organizationId === activeOrg.id),
+                        platformSizes: platformProfileConfig?.shirtSizes ?? [],
+                        canEdit: canManageEventConfig,
+                        onSave: (sets) => onSaveOrgSizeSets(activeOrg.id, sets),
+                      }
+                    : undefined
+                }
               />
             )}
 

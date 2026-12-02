@@ -152,7 +152,7 @@ export const SavedAddressModal: React.FC<SavedAddressModalProps> = ({
               flow={{
                 topLeft: (
                   <div className="form-row">
-                    <label htmlFor={`${idPrefix}-lbl`}>{tx('ชื่อเรียกที่อยู่ (ไม่บังคับ)')}</label>
+                    <label htmlFor={`${idPrefix}-lbl`}>{tx('ชื่อเรียกที่อยู่')}</label>
                     <input
                       id={`${idPrefix}-lbl`}
                       type="text"

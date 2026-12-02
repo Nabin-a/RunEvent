@@ -16,7 +16,6 @@ import {
   ShirtCutType,
 } from '../types';
 import { DEFAULT_PLATFORM_PROFILE_CONFIG } from '../data/runnerProfileDefaults';
-import { policyLabelTh } from '../data/formBuilderData';
 import {
   IconAlert,
   IconCheckCircle,
@@ -66,24 +65,57 @@ interface RegistrationFormBuilderAdminProps {
 }
 
 const inputTypeLabels: Record<CustomFieldType, string> = {
-  text: 'Text Input (ข้อความสั้น)',
-  textarea: 'Textarea (ข้อความหลายบรรทัด)',
-  email: 'Email (อีเมล)',
-  phone: 'Phone Number (เบอร์โทรศัพท์)',
-  number: 'Number (ตัวเลข)',
-  date: 'Date Picker (วันที่)',
-  select: 'Dropdown (ตัวเลือกเดียว)',
-  radio: 'Radio Group (ปุ่มตัวเลือก)',
-  checkbox: 'Checkbox (ช่องติ๊กยืนยัน)',
-  multiselect: 'Multi-select (เลือกได้หลายข้อ)',
-  file: 'File Upload (อัปโหลดไฟล์ส่วนตัว)',
-  image_choice: 'Image Choice (เลือกรูปแบบภาพ)',
-  address: 'Address (ที่อยู่จัดส่ง)',
-  size_selector: 'Size Selector (ตัวเลือกไซส์เสื้อ)',
-  distance_selector: 'Race Distance Selector (ตัวเลือกระยะวิ่ง)',
-  heading: 'Heading (หัวข้อย่อย — ไม่ใช่คำถาม)',
-  note: 'Note (ข้อความอธิบาย — ไม่ใช่คำถาม)',
+  text: 'ข้อความสั้น',
+  textarea: 'ข้อความหลายบรรทัด',
+  email: 'อีเมล',
+  phone: 'เบอร์โทรศัพท์',
+  number: 'ตัวเลข',
+  date: 'วันที่',
+  select: 'รายการเลือกคำตอบเดียว',
+  radio: 'ปุ่มตัวเลือก',
+  checkbox: 'ช่องติ๊กยืนยัน',
+  multiselect: 'เลือกได้หลายข้อ',
+  file: 'อัปโหลดไฟล์ส่วนตัว',
+  image_choice: 'เลือกจากภาพ',
+  address: 'ช่องกรอกที่อยู่',
+  size_selector: 'ตัวเลือกไซส์เสื้อ',
+  distance_selector: 'ตัวเลือกระยะวิ่ง',
+  heading: 'หัวข้อย่อย (ไม่ใช่คำถาม)',
+  note: 'ข้อความอธิบาย (ไม่ใช่คำถาม)',
 };
+
+/** short organizer-permission name shown in badges and pickers */
+const policyShortLabel = (policy?: FormFieldPolicy): string =>
+  policy === 'LOCKED'
+    ? tx('ล็อก')
+    : policy === 'CONFIGURABLE'
+    ? tx('แก้ป้ายได้')
+    : tx('ปรับตัวเลือกได้');
+
+/** organizer-permission name with what it allows */
+const policyLongLabel = (policy?: FormFieldPolicy): string =>
+  policy === 'LOCKED'
+    ? tx('ล็อกโดยระบบ (ผู้จัดแก้หรือลบไม่ได้)')
+    : policy === 'CONFIGURABLE'
+    ? tx('แก้ป้ายได้ (ผู้จัดแก้ชื่อฟิลด์และการบังคับกรอกได้)')
+    : tx('ปรับตัวเลือกได้ (ผู้จัดเปิด/ปิดหรือปรับตัวเลือกในขอบเขตได้)');
+
+const categoryTagLabel = (tag: GlobalFormFieldDef['categoryTag']): string =>
+  tag === 'system'
+    ? tx('ฟิลด์ระบบ')
+    : tag === 'running_standard'
+    ? tx('ฟิลด์มาตรฐานงานวิ่ง')
+    : tx('ฟิลด์เพิ่มเติม');
+
+const SHIRT_CUT_LABEL: Record<ShirtCutType, string> = {
+  Unisex: 'ทรงรวม',
+  Men: 'ทรงชาย',
+  Women: 'ทรงหญิง',
+};
+const shirtCutLabel = (cut: ShirtCutType): string => tx(SHIRT_CUT_LABEL[cut] ?? cut);
+
+const operatorLabel = (op: string): string =>
+  op === 'equals' ? '=' : op === 'not_equals' ? '≠' : tx('มีคำว่า');
 
 const FORBIDDEN_FIELD_KEYWORDS = [
   'password',
@@ -184,7 +216,7 @@ export const RegistrationFormBuilderAdmin: React.FC<
   const handleCreateStep = () => {
     setErrorMsg(null);
     if (!newStepTitle.trim() || !newStepKey.trim()) {
-      setErrorMsg(tx("กรุณาระบุชื่อขั้นตอน (Step Title) และรหัสอ้างอิง (Step Key)"));
+      setErrorMsg(tx("กรุณาระบุชื่อขั้นตอนและรหัสอ้างอิงขั้นตอน"));
       return;
     }
     const cleanKey = newStepKey
@@ -216,7 +248,7 @@ export const RegistrationFormBuilderAdmin: React.FC<
   const handleCreateLibraryField = () => {
     setErrorMsg(null);
     if (!newFieldLabel.trim() || !newFieldKey.trim()) {
-      setErrorMsg(tx("กรุณาระบุป้ายชื่อฟิลด์ (Field Label) และ Unique Field Key"));
+      setErrorMsg(tx("กรุณาระบุชื่อฟิลด์และรหัสฟิลด์"));
       return;
     }
     const combinedCheck = `${newFieldLabel} ${newFieldKey}`.toLowerCase();
@@ -234,7 +266,7 @@ export const RegistrationFormBuilderAdmin: React.FC<
     if (
       globalFields.some((f) => f.fieldKey === cleanKey || f.id === newId)
     ) {
-      setErrorMsg(txf("Field Key \"{0}\" ซ้ำกับฟิลด์ที่มีอยู่ในคลังกลางแล้ว", cleanKey));
+      setErrorMsg(txf("รหัสฟิลด์ \"{0}\" ซ้ำกับฟิลด์ที่มีอยู่ในคลังกลางแล้ว", cleanKey));
       return;
     }
     const parsedOpts =
@@ -266,7 +298,7 @@ export const RegistrationFormBuilderAdmin: React.FC<
     setNewFieldKey('');
     setNewFieldOptions('');
     setBannerMsg(
-      txf("เพิ่มฟิลด์ \"{0}\" ({1}) เข้าสู่ Global Field Library แล้ว", fieldObj.label, fieldObj.fieldKey)
+      txf("เพิ่มฟิลด์ \"{0}\" ({1}) เข้าคลังฟิลด์กลางแล้ว", fieldObj.label, fieldObj.fieldKey)
     );
   };
 
@@ -274,17 +306,17 @@ export const RegistrationFormBuilderAdmin: React.FC<
     <div className="canvas-stack">
       <div className="page-guide-header">
         <h1>
-          {tx("Registration Form Builder — ศูนย์จัดการขั้นตอนและฟอร์มรับสมัครกลาง (Platform Owner)")}
+          {tx("ตัวสร้างฟอร์มสมัคร — ศูนย์จัดการขั้นตอนและฟอร์มรับสมัครกลาง")}
         </h1>
         <p className="page-purpose-desc">
-          {tx("ควบคุมแม่แบบใบสมัคร (Templates), ลำดับขั้นตอนการสมัครของนักวิ่ง (Steps), คลังฟิลด์กลาง (Field Library), เงื่อนไขการแสดงผล (Conditional Logic), เวอร์ชันฟอร์ม และอนุมัติคำขอข้อมูลผู้สมัครจากผู้จัดงาน")}
+          {tx("ควบคุมแม่แบบใบสมัคร ลำดับขั้นตอนการสมัครของนักวิ่ง คลังฟิลด์กลาง เงื่อนไขการแสดงผล เวอร์ชันฟอร์ม และอนุมัติคำขอข้อมูลผู้สมัครจากผู้จัดงาน")}
         </p>
       </div>
 
       {/* Submodule Navigation Bar (7 Submodules) */}
       <nav
         className="clean-panel"
-        aria-label={tx("เมนูย่อยของ Registration Form Builder")}
+        aria-label={tx("เมนูย่อยของตัวสร้างฟอร์มสมัคร")}
         style={{ padding: '0.65rem 0.9rem' }}
       >
         <div className="priority-pill-bar">
@@ -292,20 +324,20 @@ export const RegistrationFormBuilderAdmin: React.FC<
             [
               [
                 'requests_permissions',
-                `1. คำขอจากผู้จัด & สิทธิ์ (${pendingReqCount} รออนุมัติ)`,
+                txf("1. คำขอจากผู้จัดและสิทธิ์ ({0} รออนุมัติ)", pendingReqCount),
               ],
-              ['steps', `2. Step Management (${steps.length} ขั้นตอน)`],
-              ['field_library', `3. Field Library (${globalFields.length} ฟิลด์)`],
-              ['field_config', '4. Field Configuration & Preview'],
+              ['steps', txf("2. จัดการขั้นตอน ({0} ขั้นตอน)", steps.length)],
+              ['field_library', txf("3. คลังฟิลด์ ({0} ฟิลด์)", globalFields.length)],
+              ['field_config', tx("4. ตั้งค่าฟิลด์และตัวอย่าง")],
               [
                 'conditional_logic',
-                `5. Conditional Logic (${conditionalRules.length} กฎ)`,
+                txf("5. เงื่อนไขการแสดงผล ({0} กฎ)", conditionalRules.length),
               ],
-              ['templates', `6. Form Templates (${templates.length} แม่แบบ)`],
-              ['versions', '7. Form Version Management'],
+              ['templates', txf("6. แม่แบบฟอร์ม ({0} แม่แบบ)", templates.length)],
+              ['versions', tx("7. จัดการเวอร์ชันฟอร์ม")],
               [
                 'runner_profile_config',
-                `8. Runner Profile & Shirt Sizes (${platformProfileConfig.shirtSizes.filter((s) => s.enabled).length} ไซส์)`,
+                txf("8. โปรไฟล์นักวิ่งและไซส์เสื้อ ({0} ไซส์)", platformProfileConfig.shirtSizes.filter((s) => s.enabled).length),
               ],
             ] as const
           ).map(([key, label]) => (
@@ -318,7 +350,7 @@ export const RegistrationFormBuilderAdmin: React.FC<
                 setErrorMsg(null);
               }}
             >
-              {tx(label)}
+              {label}
             </button>
           ))}
         </div>
@@ -365,11 +397,11 @@ export const RegistrationFormBuilderAdmin: React.FC<
             <div className="section-title-bar">
               <div>
                 <h2>
-                  {tx("คำขอเพิ่ม/ปรับฟิลด์ใบสมัครจากผู้จัดงาน (Organizer Field Requests · รออนุมัติ")}{' '}
+                  {tx("คำขอเพิ่ม/ปรับฟิลด์ใบสมัครจากผู้จัดงาน (รออนุมัติ")}{' '}
                   <span className="mono-num">{tx(pendingReqCount)}</span> {tx(" รายการ)")}
                 </h2>
                 <p className="muted-block">
-                  {tx("ผู้จัดงานไม่สามารถแก้โครงสร้างระบบเองโดยตรง แต่จะส่งคำขอว่าต้องการให้นักวิ่งกรอกข้อมูลใดบ้าง เมื่อ Platform Owner กดอนุมัติ ระบบจะสร้างฟิลด์เข้าคลังกลางและอัปเดตเวอร์ชันฟอร์มของงานนั้นทันที")}
+                  {tx("ผู้จัดงานไม่สามารถแก้โครงสร้างระบบเองโดยตรง แต่จะส่งคำขอว่าต้องการให้นักวิ่งกรอกข้อมูลใดบ้าง เมื่อเจ้าของแพลตฟอร์มกดอนุมัติ ระบบจะสร้างฟิลด์เข้าคลังกลางและอัปเดตเวอร์ชันฟอร์มของงานนั้นทันที")}
                 </p>
               </div>
             </div>
@@ -380,7 +412,7 @@ export const RegistrationFormBuilderAdmin: React.FC<
                   <tr>
                     <th>{tx("รหัสคำขอ / งานวิ่ง")}</th>
                     <th>{tx("ข้อมูลที่ผู้จัดขอให้นักวิ่งกรอก")}</th>
-                    <th>{tx("ชนิด Input / ขั้นตอนที่แสดง")}</th>
+                    <th>{tx("ชนิดช่องกรอก / ขั้นตอนที่แสดง")}</th>
                     <th>{tx("เหตุผลของผู้จัด & เงื่อนไข")}</th>
                     <th>{tx("สถานะ")}</th>
                     <th>{tx("การอนุมัติและกำหนดสิทธิ์")}</th>
@@ -409,7 +441,7 @@ export const RegistrationFormBuilderAdmin: React.FC<
                         <td>
                           <strong>{tx(req.requestedLabelTh)}</strong>
                           <div className="mono-code">
-                            key: {tx(req.requestedFieldKey)}
+                            {tx("รหัสฟิลด์:")} {tx(req.requestedFieldKey)}
                           </div>
                           {req.options && req.options.length > 0 && (
                             <div className="muted-inline">
@@ -420,7 +452,7 @@ export const RegistrationFormBuilderAdmin: React.FC<
                         <td>
                           <div>{tx(inputTypeLabels[req.inputType])}</div>
                           <div className="muted-inline">
-                            Step: <span className="mono-code">{tx(req.targetStepKey)}</span>
+                            {tx("ขั้นตอน:")} <span className="mono-code">{tx(req.targetStepKey)}</span>
                           </div>
                           <div className="cta-inline-row" style={{ marginTop: '0.25rem' }}>
                             {req.required && (
@@ -430,7 +462,7 @@ export const RegistrationFormBuilderAdmin: React.FC<
                             )}
                             {req.isSensitive && (
                               <span className="status-pill badge-navy">
-                                {tx("ข้อมูลอ่อนไหว (PII)")}
+                                {tx("ข้อมูลส่วนบุคคลอ่อนไหว")}
                               </span>
                             )}
                           </div>
@@ -458,7 +490,7 @@ export const RegistrationFormBuilderAdmin: React.FC<
                                 ? tx("อนุมัติและเปิดใช้แล้ว")
                                 : req.status === 'rejected'
                                 ? tx("ปฏิเสธคำขอ")
-                                : tx("รอ Platform Owner อนุมัติ")}
+                                : tx("รอเจ้าของแพลตฟอร์มอนุมัติ")}
                             </span>
                           </span>
                           {req.adminNote && (
@@ -485,14 +517,14 @@ export const RegistrationFormBuilderAdmin: React.FC<
                                   }))
                                 }
                                 options={[
-                                  { value: 'CONFIGURABLE', label: tx("สิทธิ์: CONFIGURABLE (แก้ป้าย/Required ได้)") },
-                                  { value: 'CUSTOMIZABLE', label: tx("สิทธิ์: CUSTOMIZABLE (ปรับตัวเลือกได้)") },
-                                  { value: 'LOCKED', label: tx("สิทธิ์: LOCKED (ห้ามผู้จัดแก้หลังอนุมัติ)") },
+                                  { value: 'CONFIGURABLE', label: tx("สิทธิ์: แก้ป้ายได้ (แก้ชื่อฟิลด์และการบังคับกรอกได้)") },
+                                  { value: 'CUSTOMIZABLE', label: tx("สิทธิ์: ปรับตัวเลือกได้ (เปิด/ปิดและแก้ตัวเลือกได้)") },
+                                  { value: 'LOCKED', label: tx("สิทธิ์: ล็อก (ผู้จัดแก้ไม่ได้หลังอนุมัติ)") },
                                 ]}
                               />
                               <input
                                 type="text"
-                                placeholder={tx("หมายเหตุแจ้งผู้จัด (ถ้ามี)")}
+                                placeholder={tx("หมายเหตุแจ้งผู้จัด")}
                                 value={reqNotes[req.id] ?? ''}
                                 onChange={(e) =>
                                   setReqNotes((prev) => ({
@@ -557,20 +589,20 @@ export const RegistrationFormBuilderAdmin: React.FC<
           {/* Organizer Permission Policies Table */}
           <section className="clean-panel">
             <h2>
-              {tx("ตารางควบคุมสิทธิ์ผู้จัดงานรายฟิลด์ (Organizer Field Permission Matrix: LOCKED / CONFIGURABLE / CUSTOMIZABLE)")}
+              {tx("ตารางควบคุมสิทธิ์ผู้จัดงานรายฟิลด์ (ล็อก / แก้ป้ายได้ / ปรับตัวเลือกได้)")}
             </h2>
             <p className="muted-block">
-              {tx("กำหนดว่าฟิลด์ใดที่ระบบบังคับล็อกตายตัว (LOCKED), ฟิลด์ใดที่ผู้จัดปรับป้ายชื่อหรือความจำเป็นได้ (CONFIGURABLE), และฟิลด์ใดที่ผู้จัดปรับตัวเลือกหรือเปิด-ปิดเองได้ (CUSTOMIZABLE)")}
+              {tx("กำหนดว่าฟิลด์ใดที่ระบบล็อกตายตัว (ล็อก) ฟิลด์ใดที่ผู้จัดแก้ชื่อฟิลด์หรือการบังคับกรอกได้ (แก้ป้ายได้) และฟิลด์ใดที่ผู้จัดปรับตัวเลือกหรือเปิด-ปิดเองได้ (ปรับตัวเลือกได้)")}
             </p>
             <div className="table-scroll">
               <table className="ops-table">
                 <thead>
                   <tr>
-                    <th>Field Key</th>
-                    <th>{tx("ชื่อฟิลด์ (Label)")}</th>
-                    <th>{tx("ขั้นตอน (Step)")}</th>
-                    <th>{tx("ชนิด Input")}</th>
-                    <th>{tx("นโยบายสิทธิ์ของผู้จัด (Policy)")}</th>
+                    <th>{tx("รหัสฟิลด์")}</th>
+                    <th>{tx("ชื่อฟิลด์")}</th>
+                    <th>{tx("ขั้นตอน")}</th>
+                    <th>{tx("ชนิดช่องกรอก")}</th>
+                    <th>{tx("นโยบายสิทธิ์ของผู้จัด")}</th>
                     <th>{tx("เปลี่ยนระดับสิทธิ์")}</th>
                   </tr>
                 </thead>
@@ -582,7 +614,7 @@ export const RegistrationFormBuilderAdmin: React.FC<
                         <strong>{tx(gf.label)}</strong>
                         {gf.categoryTag === 'system' && (
                           <div className="muted-inline">
-                            {tx("ฟิลด์แกนกลางของระบบ (System Field)")}
+                            {tx("ฟิลด์แกนกลางของระบบ")}
                           </div>
                         )}
                       </td>
@@ -599,7 +631,7 @@ export const RegistrationFormBuilderAdmin: React.FC<
                           }`}
                         >
                           {gf.policy === 'LOCKED' && <IconLock size={13} />}
-                          <span>{policyLabelTh(gf.policy)}</span>
+                          <span>{policyLongLabel(gf.policy)}</span>
                         </span>
                       </td>
                       <td>
@@ -617,13 +649,13 @@ export const RegistrationFormBuilderAdmin: React.FC<
                                 policy: v as FormFieldPolicy,
                               });
                               setBannerMsg(
-                                txf("อัปเดตสิทธิ์ของฟิลด์ \"{0}\" เป็น {1} แล้ว", gf.label, v)
+                                txf("อัปเดตสิทธิ์ของฟิลด์ \"{0}\" เป็น {1} แล้ว", gf.label, policyShortLabel(v as FormFieldPolicy))
                               );
                             }}
                             options={[
-                              { value: 'LOCKED', label: 'LOCKED' },
-                              { value: 'CONFIGURABLE', label: 'CONFIGURABLE' },
-                              { value: 'CUSTOMIZABLE', label: 'CUSTOMIZABLE' },
+                              { value: 'LOCKED', label: policyShortLabel('LOCKED') },
+                              { value: 'CONFIGURABLE', label: policyShortLabel('CONFIGURABLE') },
+                              { value: 'CUSTOMIZABLE', label: policyShortLabel('CUSTOMIZABLE') },
                             ]}
                           />
                         )}
@@ -645,10 +677,10 @@ export const RegistrationFormBuilderAdmin: React.FC<
           <div className="two-col-ops-grid">
             <section className="clean-panel">
               <h2>
-                {tx("จัดการลำดับขั้นตอนการสมัครของนักวิ่ง (Step Management · Drag & Drop / จัดลำดับ)")}
+                {tx("จัดการลำดับขั้นตอนการสมัครของนักวิ่ง (ลากวางหรือเลื่อนลำดับ)")}
               </h2>
               <p className="muted-block">
-                {tx("ลากสลับลำดับหรือใช้ปุ่มเลื่อนขึ้น/ลงเพื่อจัดขั้นตอนการสมัครของนักวิ่ง ขั้นตอนที่ติดป้าย SYSTEM LOCKED (เช่น ตรวจสอบยืนยันและชำระเงิน) จะไม่สามารถปิดหรือลบได้ตามกฎแพลตฟอร์ม")}
+                {tx("ลากสลับลำดับหรือใช้ปุ่มเลื่อนขึ้น/ลงเพื่อจัดขั้นตอนการสมัครของนักวิ่ง ขั้นตอนที่ติดป้าย “ล็อกโดยระบบ” (เช่น ตรวจสอบยืนยันและชำระเงิน) จะไม่สามารถปิดหรือลบได้ตามกฎแพลตฟอร์ม")}
               </p>
 
               <div className="checklist-rows">
@@ -675,13 +707,13 @@ export const RegistrationFormBuilderAdmin: React.FC<
                     >
                       <div>
                         <div className="cta-inline-row">
-                          <span className="mono-code">Step {tx(st.order)}</span>
+                          <span className="mono-code">{txf("ขั้นที่ {0}", st.order)}</span>
                           <strong>{tx(st.titleTh)}</strong>
                           <span className="mono-code">({tx(st.key)})</span>
                           {st.isSystemLocked ? (
                             <span className="status-pill badge-navy">
                               <IconLock size={13} />
-                              <span>SYSTEM LOCKED</span>
+                              <span>{tx("ล็อกโดยระบบ")}</span>
                             </span>
                           ) : (
                             <span
@@ -746,10 +778,10 @@ export const RegistrationFormBuilderAdmin: React.FC<
               </div>
 
               <div className="custom-field-creator" style={{ marginTop: '1rem' }}>
-                <h3>{tx("เพิ่มขั้นตอนการสมัครใหม่ (Create Registration Step)")}</h3>
+                <h3>{tx("เพิ่มขั้นตอนการสมัครใหม่")}</h3>
                 <div className="form-grid-2">
                   <div className="form-row">
-                    <label htmlFor="stp-title">{tx("ชื่อขั้นตอน (Step Title)")}</label>
+                    <label htmlFor="stp-title">{tx("ชื่อขั้นตอน")}</label>
                     <input
                       id="stp-title"
                       type="text"
@@ -759,7 +791,7 @@ export const RegistrationFormBuilderAdmin: React.FC<
                     />
                   </div>
                   <div className="form-row">
-                    <label htmlFor="stp-key">{tx("รหัสอ้างอิง (Step Key ภาษาอังกฤษ)")}</label>
+                    <label htmlFor="stp-key">{tx("รหัสอ้างอิงขั้นตอน (ภาษาอังกฤษ)")}</label>
                     <input
                       id="stp-key"
                       type="text"
@@ -795,7 +827,7 @@ export const RegistrationFormBuilderAdmin: React.FC<
 
             {/* Interactive Registration Step Flow Preview */}
             <section className="clean-panel">
-              <h2>{tx("ตัวอย่างลำดับขั้นตอนที่นักวิ่งจะเห็น (Interactive Flow Preview)")}</h2>
+              <h2>{tx("ตัวอย่างลำดับขั้นตอนที่นักวิ่งจะเห็น")}</h2>
               <p className="muted-block">
                 {tx("คลิกแต่ละขั้นตอนเพื่อดูว่านักวิ่งจะเห็นหัวข้อและฟิลด์ใดบ้างเมื่อเปิดหน้าสมัครวิ่ง")}
               </p>
@@ -847,11 +879,11 @@ export const RegistrationFormBuilderAdmin: React.FC<
                             </span>
                             {f.required && (
                               <span className="status-pill badge-amber">
-                                Required
+                                {tx("บังคับกรอก")}
                               </span>
                             )}
                           </div>
-                          <span className="mono-code">{tx(f.policy)}</span>
+                          <span className="mono-code">{policyShortLabel(f.policy)}</span>
                         </div>
                       ))}
                   </div>
@@ -871,11 +903,11 @@ export const RegistrationFormBuilderAdmin: React.FC<
             <div className="section-title-bar">
               <div>
                 <h2>
-                  {tx("Global Field Library — คลังฟิลด์มาตรฐานและฟิลด์เฉพาะงานวิ่ง (")}{tx(globalFields.length)}{' '}
+                  {tx("คลังฟิลด์กลาง — ฟิลด์มาตรฐานและฟิลด์เฉพาะงานวิ่ง (")}{tx(globalFields.length)}{' '}
                   {tx("รายการ)")}
                 </h2>
                 <p className="muted-block">
-                  {tx("คลังฟิลด์กลางที่รองรับ Input ครบทั้ง 15 ชนิด พร้อมฟิลด์เฉพาะงานวิ่ง (T-shirt Size, Race Distance, Running Experience, Running Club, Emergency Contact, Nationality, Food Preference, Transportation)")}
+                  {tx("คลังฟิลด์กลางที่รองรับช่องกรอกครบทุกชนิด พร้อมฟิลด์เฉพาะงานวิ่ง (ไซส์เสื้อ ระยะวิ่ง ประสบการณ์วิ่ง ชมรมวิ่ง ผู้ติดต่อฉุกเฉิน สัญชาติ อาหารที่รับประทาน การเดินทาง)")}
                 </p>
               </div>
             </div>
@@ -884,10 +916,10 @@ export const RegistrationFormBuilderAdmin: React.FC<
               <table className="ops-table">
                 <thead>
                   <tr>
-                    <th>Unique Key</th>
-                    <th>Field Label</th>
-                    <th>{tx("ชนิด Input")}</th>
-                    <th>{tx("อยู่ในขั้นตอน (Step)")}</th>
+                    <th>{tx("รหัสฟิลด์")}</th>
+                    <th>{tx("ชื่อฟิลด์")}</th>
+                    <th>{tx("ชนิดช่องกรอก")}</th>
+                    <th>{tx("อยู่ในขั้นตอน")}</th>
                     <th>{tx("หมวดหมู่")}</th>
                     <th>{tx("สิทธิ์ผู้จัด")}</th>
                     <th>{tx("ตั้งค่าเชิงลึก")}</th>
@@ -908,7 +940,7 @@ export const RegistrationFormBuilderAdmin: React.FC<
                       <td>{tx(inputTypeLabels[f.type])}</td>
                       <td className="mono-code">{tx(f.stepKey)}</td>
                       <td>
-                        <span className="mono-code">{tx(f.categoryTag)}</span>
+                        <span>{categoryTagLabel(f.categoryTag)}</span>
                       </td>
                       <td>
                         <span
@@ -920,7 +952,7 @@ export const RegistrationFormBuilderAdmin: React.FC<
                               : 'badge-forest'
                           }`}
                         >
-                          <span>{tx(f.policy)}</span>
+                          <span>{policyShortLabel(f.policy)}</span>
                         </span>
                       </td>
                       <td>
@@ -932,7 +964,7 @@ export const RegistrationFormBuilderAdmin: React.FC<
                             setSubTab('field_config');
                           }}
                         >
-                          {tx("แก้ไข / Preview")}
+                          {tx("แก้ไข / ดูตัวอย่าง")}
                         </button>
                       </td>
                     </tr>
@@ -942,10 +974,10 @@ export const RegistrationFormBuilderAdmin: React.FC<
             </div>
 
             <div className="custom-field-creator" style={{ marginTop: '1rem' }}>
-              <h3>{tx("สร้างฟิลด์ใหม่เข้าสู่ Global Field Library")}</h3>
+              <h3>{tx("สร้างฟิลด์ใหม่เข้าคลังฟิลด์กลาง")}</h3>
               <div className="form-grid-3">
                 <div className="form-row">
-                  <label htmlFor="lib-lbl">{tx("Field Label (ชื่อคำถาม)")}</label>
+                  <label htmlFor="lib-lbl">{tx("ชื่อฟิลด์ (คำถาม)")}</label>
                   <input
                     id="lib-lbl"
                     type="text"
@@ -955,7 +987,7 @@ export const RegistrationFormBuilderAdmin: React.FC<
                   />
                 </div>
                 <div className="form-row">
-                  <label htmlFor="lib-key">{tx("Unique Field Key (ภาษาอังกฤษ)")}</label>
+                  <label htmlFor="lib-key">{tx("รหัสฟิลด์ (ภาษาอังกฤษ)")}</label>
                   <input
                     id="lib-key"
                     type="text"
@@ -966,7 +998,7 @@ export const RegistrationFormBuilderAdmin: React.FC<
                   />
                 </div>
                 <div className="form-row">
-                  <label htmlFor="lib-type">{tx("ชนิด Input (Input Type)")}</label>
+                  <label htmlFor="lib-type">{tx("ชนิดช่องกรอก")}</label>
                   <SelectMenu
                     id="lib-type"
                     value={newFieldType}
@@ -983,7 +1015,7 @@ export const RegistrationFormBuilderAdmin: React.FC<
 
               <div className="form-grid-3" style={{ marginTop: '0.6rem' }}>
                 <div className="form-row">
-                  <label htmlFor="lib-step">{tx("แสดงในขั้นตอน (Step)")}</label>
+                  <label htmlFor="lib-step">{tx("แสดงในขั้นตอน")}</label>
                   <SelectMenu
                     id="lib-step"
                     value={newFieldStepKey}
@@ -992,7 +1024,7 @@ export const RegistrationFormBuilderAdmin: React.FC<
                       .filter((s) => s.key !== 'step_review_payment')
                       .map((s) => ({
                         value: s.key,
-                        label: `Step ${tx(s.order)}: ${tx(s.titleTh)}`,
+                        label: `${txf("ขั้นที่ {0}", s.order)}: ${tx(s.titleTh)}`,
                       }))}
                   />
                 </div>
@@ -1005,15 +1037,15 @@ export const RegistrationFormBuilderAdmin: React.FC<
                       setNewFieldPolicy(v as FormFieldPolicy)
                     }
                     options={[
-                      { value: 'CONFIGURABLE', label: 'CONFIGURABLE' },
-                      { value: 'CUSTOMIZABLE', label: 'CUSTOMIZABLE' },
-                      { value: 'LOCKED', label: 'LOCKED' },
+                      { value: 'CONFIGURABLE', label: policyShortLabel('CONFIGURABLE') },
+                      { value: 'CUSTOMIZABLE', label: policyShortLabel('CUSTOMIZABLE') },
+                      { value: 'LOCKED', label: policyShortLabel('LOCKED') },
                     ]}
                   />
                 </div>
                 <div className="form-row">
                   <label htmlFor="lib-opts">
-                    {tx("ตัวเลือก (คั่นด้วยจุลภาค , เมื่อใช้ Dropdown/Radio)")}
+                    {tx("ตัวเลือก (คั่นด้วยจุลภาค เมื่อเป็นรายการเลือกหรือปุ่มตัวเลือก)")}
                   </label>
                   <input
                     id="lib-opts"
@@ -1032,7 +1064,7 @@ export const RegistrationFormBuilderAdmin: React.FC<
                     checked={newFieldRequired}
                     onChange={(e) => setNewFieldRequired(e.target.checked)}
                   />
-                  <span>{tx("บังคับกรอก (Required)")}</span>
+                  <span>{tx("บังคับกรอก")}</span>
                 </label>
                 <label className="checkbox-row">
                   <input
@@ -1048,7 +1080,7 @@ export const RegistrationFormBuilderAdmin: React.FC<
                   onClick={handleCreateLibraryField}
                 >
                   <IconPlus size={15} />
-                  <span>{tx("บันทึกเข้าสู่ Global Field Library")}</span>
+                  <span>{tx("บันทึกเข้าคลังฟิลด์กลาง")}</span>
                 </button>
               </div>
             </div>
@@ -1062,7 +1094,7 @@ export const RegistrationFormBuilderAdmin: React.FC<
       {subTab === 'field_config' && selectedField && (
         <div className="two-col-ops-grid">
           <section className="clean-panel">
-            <h2>{tx("Field Configuration Editor — ตั้งค่าคุณสมบัติและกฎตรวจสอบ (Validation)")}</h2>
+            <h2>{tx("ตั้งค่าฟิลด์ — คุณสมบัติและกฎตรวจสอบข้อมูล")}</h2>
             <div className="form-row">
               <label htmlFor="fc-pick">{tx("เลือกฟิลด์ที่ต้องการปรับแต่ง")}</label>
               <SelectMenu
@@ -1071,14 +1103,14 @@ export const RegistrationFormBuilderAdmin: React.FC<
                 onChange={(v) => setSelectedFieldId(v)}
                 options={globalFields.map((gf) => ({
                   value: gf.id,
-                  label: `[${tx(gf.fieldKey)}] ${tx(gf.label)} (${tx(gf.policy)})`,
+                  label: `[${tx(gf.fieldKey)}] ${tx(gf.label)} (${policyShortLabel(gf.policy)})`,
                 }))}
               />
             </div>
 
             <div className="form-grid-2" style={{ marginTop: '0.75rem' }}>
               <div className="form-row">
-                <label htmlFor="fc-lbl">Field Label</label>
+                <label htmlFor="fc-lbl">{tx("ชื่อฟิลด์")}</label>
                 <input
                   id="fc-lbl"
                   type="text"
@@ -1092,7 +1124,7 @@ export const RegistrationFormBuilderAdmin: React.FC<
                 />
               </div>
               <div className="form-row">
-                <label htmlFor="fc-ph">Placeholder</label>
+                <label htmlFor="fc-ph">{tx("ข้อความตัวอย่างในช่องกรอก")}</label>
                 <input
                   id="fc-ph"
                   type="text"
@@ -1108,7 +1140,7 @@ export const RegistrationFormBuilderAdmin: React.FC<
             </div>
 
             <div className="form-row" style={{ marginTop: '0.6rem' }}>
-              <label htmlFor="fc-desc">{tx("คำอธิบายช่วยเหลือผู้สมัคร (Description)")}</label>
+              <label htmlFor="fc-desc">{tx("คำอธิบายช่วยเหลือผู้สมัคร")}</label>
               <input
                 id="fc-desc"
                 type="text"
@@ -1124,7 +1156,7 @@ export const RegistrationFormBuilderAdmin: React.FC<
 
             <div className="form-grid-3" style={{ marginTop: '0.6rem' }}>
               <div className="form-row">
-                <label htmlFor="fc-min">{tx("ความยาวขั้นต่ำ (Min Length)")}</label>
+                <label htmlFor="fc-min">{tx("ความยาวขั้นต่ำ")}</label>
                 <input
                   id="fc-min"
                   type="number"
@@ -1139,7 +1171,7 @@ export const RegistrationFormBuilderAdmin: React.FC<
                 />
               </div>
               <div className="form-row">
-                <label htmlFor="fc-max">{tx("ความยาวสูงสุด (Max Length)")}</label>
+                <label htmlFor="fc-max">{tx("ความยาวสูงสุด")}</label>
                 <input
                   id="fc-max"
                   type="number"
@@ -1154,7 +1186,7 @@ export const RegistrationFormBuilderAdmin: React.FC<
                 />
               </div>
               <div className="form-row">
-                <label htmlFor="fc-def">{tx("ค่าเริ่มต้น (Default Value)")}</label>
+                <label htmlFor="fc-def">{tx("ค่าเริ่มต้น")}</label>
                 <input
                   id="fc-def"
                   type="text"
@@ -1171,7 +1203,7 @@ export const RegistrationFormBuilderAdmin: React.FC<
 
             <div className="form-row" style={{ marginTop: '0.6rem' }}>
               <label htmlFor="fc-valmsg">
-                {tx("ข้อความแจ้งเตือนเมื่อกรอกไม่ผ่านเกณฑ์ (Validation Error Message)")}
+                {tx("ข้อความแจ้งเตือนเมื่อกรอกไม่ผ่านเกณฑ์")}
               </label>
               <input
                 id="fc-valmsg"
@@ -1200,7 +1232,7 @@ export const RegistrationFormBuilderAdmin: React.FC<
                     })
                   }
                 />
-                <span>{tx("บังคับกรอก (Required)")}</span>
+                <span>{tx("บังคับกรอก")}</span>
               </label>
               <label className="checkbox-row">
                 <input
@@ -1213,19 +1245,19 @@ export const RegistrationFormBuilderAdmin: React.FC<
                     })
                   }
                 />
-                <span>{tx("ซ่อนจากจุดรับอุปกรณ์ (PII Protection)")}</span>
+                <span>{tx("ซ่อนจากจุดรับอุปกรณ์ (ปกป้องข้อมูลส่วนบุคคล)")}</span>
               </label>
             </div>
           </section>
 
           {/* Live Input Preview */}
           <section className="clean-panel">
-            <h2>{tx("Live Field Preview — ตัวอย่างการแสดงผลที่หน้านักวิ่ง")}</h2>
+            <h2>{tx("ตัวอย่างฟิลด์ — การแสดงผลที่หน้านักวิ่ง")}</h2>
             <div className="custom-field-creator">
               <div className="form-row">
                 <label htmlFor="live-prev-input">
                   {tx(selectedField.label)}{' '}
-                  {selectedField.required ? <RequiredFieldText text="*" /> : tx("(ไม่บังคับ)")}
+                  {selectedField.required && <RequiredFieldText text="*" />}
                 </label>
                 {selectedField.descriptionTh && (
                   <span className="muted-inline">
@@ -1282,9 +1314,9 @@ export const RegistrationFormBuilderAdmin: React.FC<
               </div>
 
               <div className="muted-inline" style={{ marginTop: '0.65rem' }}>
-                Key: <span className="mono-code">{tx(selectedField.fieldKey)}</span> ·
-                Step: <span className="mono-code">{tx(selectedField.stepKey)}</span> ·
-                Policy: <span className="mono-code">{tx(selectedField.policy)}</span>
+                {tx("รหัสฟิลด์:")} <span className="mono-code">{tx(selectedField.fieldKey)}</span> ·{' '}
+                {tx("ขั้นตอน:")} <span className="mono-code">{tx(selectedField.stepKey)}</span> ·{' '}
+                {tx("สิทธิ์:")} <span>{policyShortLabel(selectedField.policy)}</span>
               </div>
             </div>
           </section>
@@ -1298,10 +1330,10 @@ export const RegistrationFormBuilderAdmin: React.FC<
         <div className="canvas-stack">
           <section className="clean-panel">
             <h2>
-              {tx("Visual Conditional Logic Builder — เงื่อนไขการแสดงผลฟิลด์และขั้นตอนอัตโนมัติ")}
+              {tx("ตัวสร้างเงื่อนไขการแสดงผล — แสดงฟิลด์และขั้นตอนอัตโนมัติตามเงื่อนไข")}
             </h2>
             <p className="muted-block">
-              {tx("กำหนดกฎการแสดงผลแบบมีเงื่อนไข เช่น ถ้านักวิ่งเลือกระยะ 21.1 km จึงแสดงคำถามประสบการณ์วิ่งระยะไกล หรือถ้าเลือก &ldquo;มีโรคประจำตัวหรือแพ้ยา&rdquo; จึงแสดงช่องกรอกรายละเอียดทางการแพทย์")}
+              {tx("กำหนดกฎการแสดงผลแบบมีเงื่อนไข เช่น ถ้านักวิ่งเลือกระยะ 21.1 กม. จึงแสดงคำถามประสบการณ์วิ่งระยะไกล หรือถ้าเลือก “มีโรคประจำตัวหรือแพ้ยา” จึงแสดงช่องกรอกรายละเอียดทางการแพทย์")}
             </p>
 
             <div className="checklist-rows">
@@ -1313,8 +1345,9 @@ export const RegistrationFormBuilderAdmin: React.FC<
                 >
                   <div>
                     <span className="mono-code">
-                      IF {tx(rule.sourceFieldKey)} {rule.operator.toUpperCase()} &ldquo;
-                      {tx(rule.value)}&rdquo; &rarr; SHOW {rule.targetType.toUpperCase()}{' '}
+                      {tx("ถ้า")} {tx(rule.sourceFieldKey)} {operatorLabel(rule.operator)} &ldquo;
+                      {tx(rule.value)}&rdquo; &rarr;{' '}
+                      {rule.targetType === 'step' ? tx("แสดงขั้นตอน") : tx("แสดงฟิลด์")}{' '}
                       [{tx(rule.targetKey)}]
                     </span>
                   </div>
@@ -1330,10 +1363,10 @@ export const RegistrationFormBuilderAdmin: React.FC<
             </div>
 
             <div className="custom-field-creator" style={{ marginTop: '1rem' }}>
-              <h3>{tx("สร้างกฎเงื่อนไขใหม่ (IF ... THEN SHOW ...)")}</h3>
+              <h3>{tx("สร้างกฎเงื่อนไขใหม่ (ถ้า ... ให้แสดง ...)")}</h3>
               <div className="form-grid-3">
                 <div className="form-row">
-                  <label htmlFor="cnd-src">{tx("IF ฟิลด์ต้นทาง (Source Field)")}</label>
+                  <label htmlFor="cnd-src">{tx("ถ้าฟิลด์ต้นทาง")}</label>
                   <SelectMenu
                     id="cnd-src"
                     value={condSourceKey}
@@ -1350,7 +1383,7 @@ export const RegistrationFormBuilderAdmin: React.FC<
                 </div>
 
                 <div className="form-row">
-                  <label htmlFor="cnd-op">{tx("ตัวดำเนินการ (Operator)")}</label>
+                  <label htmlFor="cnd-op">{tx("ตัวดำเนินการ")}</label>
                   <SelectMenu
                     id="cnd-op"
                     value={condOperator}
@@ -1362,13 +1395,13 @@ export const RegistrationFormBuilderAdmin: React.FC<
                     options={[
                       { value: 'equals', label: tx("เท่ากับ (=)") },
                       { value: 'not_equals', label: tx("ไม่เท่ากับ (!=)") },
-                      { value: 'contains', label: tx("มีคำว่า (CONTAINS)") },
+                      { value: 'contains', label: tx("มีคำว่า") },
                     ]}
                   />
                 </div>
 
                 <div className="form-row">
-                  <label htmlFor="cnd-val">{tx("ค่าที่เปรียบเทียบ (Value)")}</label>
+                  <label htmlFor="cnd-val">{tx("ค่าที่เปรียบเทียบ")}</label>
                   <input
                     id="cnd-val"
                     type="text"
@@ -1381,7 +1414,7 @@ export const RegistrationFormBuilderAdmin: React.FC<
 
               <div className="form-grid-2" style={{ marginTop: '0.6rem' }}>
                 <div className="form-row">
-                  <label htmlFor="cnd-ttype">{tx("THEN SHOW ประเภทเป้าหมาย")}</label>
+                  <label htmlFor="cnd-ttype">{tx("ให้แสดง")}</label>
                   <SelectMenu
                     id="cnd-ttype"
                     value={condTargetType}
@@ -1389,8 +1422,8 @@ export const RegistrationFormBuilderAdmin: React.FC<
                       setCondTargetType(v as 'field' | 'step')
                     }
                     options={[
-                      { value: 'field', label: tx("แสดงฟิลด์ (Field)") },
-                      { value: 'step', label: tx("แสดงขั้นตอน (Step)") },
+                      { value: 'field', label: tx("แสดงฟิลด์") },
+                      { value: 'step', label: tx("แสดงขั้นตอน") },
                     ]}
                   />
                 </div>
@@ -1426,7 +1459,7 @@ export const RegistrationFormBuilderAdmin: React.FC<
                   onClick={() => {
                     if (condSourceKey === condTargetKey) {
                       setErrorMsg(
-                        tx("ตรวจพบ Circular Dependency: ฟิลด์ต้นทางและฟิลด์ปลายทางต้องไม่เป็นฟิลด์เดียวกัน")
+                        tx("ตรวจพบการอ้างอิงวนซ้ำ: ฟิลด์ต้นทางและฟิลด์ปลายทางต้องไม่เป็นฟิลด์เดียวกัน")
                       );
                       return;
                     }
@@ -1438,11 +1471,11 @@ export const RegistrationFormBuilderAdmin: React.FC<
                       targetType: condTargetType,
                       targetKey: condTargetKey,
                     });
-                    setBannerMsg(tx("เพิ่มกฎเงื่อนไข Conditional Logic เรียบร้อยแล้ว"));
+                    setBannerMsg(tx("เพิ่มกฎเงื่อนไขการแสดงผลเรียบร้อยแล้ว"));
                   }}
                 >
                   <IconPlus size={15} />
-                  <span>{tx("ตรวจ Dependency และบันทึกกฎเงื่อนไข")}</span>
+                  <span>{tx("ตรวจการอ้างอิงและบันทึกกฎเงื่อนไข")}</span>
                 </button>
               </div>
             </div>
@@ -1457,10 +1490,10 @@ export const RegistrationFormBuilderAdmin: React.FC<
         <div className="canvas-stack">
           <section className="clean-panel">
             <h2>
-              {tx("Form Templates — แม่แบบฟอร์มรับสมัครมาตรฐาน (Fun Run / Mini / Half / Marathon / Custom)")}
+              {tx("แม่แบบฟอร์มรับสมัครมาตรฐาน (ฟันรัน / มินิมาราธอน / ฮาล์ฟมาราธอน / มาราธอน / กำหนดเอง)")}
             </h2>
             <p className="muted-block">
-              {tx("ผู้จัดงานสามารถเลือกแม่แบบที่เผยแพร่แล้ว (Published) ไปใช้ตั้งต้นกับงานวิ่งของตนได้โดยไม่กระทบแม่แบบกลางของระบบ")}
+              {tx("ผู้จัดงานสามารถเลือกแม่แบบที่เผยแพร่แล้วไปใช้ตั้งต้นกับงานวิ่งของตนได้โดยไม่กระทบแม่แบบกลางของระบบ")}
             </p>
 
             <div className="table-scroll">
@@ -1496,13 +1529,13 @@ export const RegistrationFormBuilderAdmin: React.FC<
                         >
                           <span>
                             {tpl.status === 'published'
-                              ? tx("Published (พร้อมใช้)")
-                              : tx("Draft (ฉบับร่าง)")}
+                              ? tx("เผยแพร่แล้ว (พร้อมใช้)")
+                              : tx("ฉบับร่าง")}
                           </span>
                         </span>
                       </td>
                       <td className="mono-num">
-                        {tx(tpl.steps.length)} Steps · {tx(tpl.fieldIds.length)} {tx(" ฟิลด์เสริม")}
+                        {txf("{0} ขั้นตอน · {1} ฟิลด์เสริม", tpl.steps.length, tpl.fieldIds.length)}
                       </td>
                       <td className="mono-num">{tx(tpl.updatedAt)}</td>
                       <td>
@@ -1512,14 +1545,14 @@ export const RegistrationFormBuilderAdmin: React.FC<
                           onClick={() => {
                             onPublishTemplateVersion(
                               tpl.id,
-                              'อัปเดตชุดฟิลด์และเผยแพร่เวอร์ชันแม่แบบใหม่โดย Platform Owner'
+                              'อัปเดตชุดฟิลด์และเผยแพร่เวอร์ชันแม่แบบใหม่โดยเจ้าของแพลตฟอร์ม'
                             );
                             setBannerMsg(
                               txf("เผยแพร่เวอร์ชันใหม่ของแม่แบบ \"{0}\" เรียบร้อยแล้ว", tpl.nameTh)
                             );
                           }}
                         >
-                          {tx("Publish เวอร์ชันใหม่")}
+                          {tx("เผยแพร่เวอร์ชันใหม่")}
                         </button>
                       </td>
                     </tr>
@@ -1529,14 +1562,14 @@ export const RegistrationFormBuilderAdmin: React.FC<
             </div>
 
             <div className="custom-field-creator" style={{ marginTop: '1rem' }}>
-              <h3>{tx("สร้างแม่แบบฟอร์มรับสมัครใหม่ (Create Form Template)")}</h3>
+              <h3>{tx("สร้างแม่แบบฟอร์มรับสมัครใหม่")}</h3>
               <div className="form-grid-3">
                 <div className="form-row">
                   <label htmlFor="nt-name">{tx("ชื่อแม่แบบ")}</label>
                   <input
                     id="nt-name"
                     type="text"
-                    placeholder={tx("เช่น Ultra Trail 100K Template")}
+                    placeholder={tx("เช่น แม่แบบอัลตราเทรล 100K")}
                     value={tplName}
                     onChange={(e) => setTplName(e.target.value)}
                   />
@@ -1572,7 +1605,7 @@ export const RegistrationFormBuilderAdmin: React.FC<
                     onCreateTemplate(
                       tplName.trim(),
                       tplCode.trim().toUpperCase(),
-                      tplDesc.trim() || 'แม่แบบที่สร้างโดย Platform Owner'
+                      tplDesc.trim() || 'แม่แบบที่สร้างโดยเจ้าของแพลตฟอร์ม'
                     );
                     setTplName('');
                     setTplCode('');
@@ -1596,10 +1629,10 @@ export const RegistrationFormBuilderAdmin: React.FC<
         <div className="canvas-stack">
           <section className="clean-panel">
             <h2>
-              {tx("Form Version Management — ประวัติเวอร์ชันฟอร์มแบบไม่แก้ไขย้อนหลัง (Immutable Versions)")}
+              {tx("ประวัติเวอร์ชันฟอร์ม — แก้ไขย้อนหลังไม่ได้")}
             </h2>
             <p className="muted-block">
-              {tx("ทุกใบสมัครของนักวิ่งจะถูกผูกไว้กับเลขเวอร์ชันของฟอร์ม ณ เวลาที่กดส่งใบสมัคร (formVersionUsed) เมื่อมีการเพิ่มฟิลด์หรืออนุมัติคำขอใหม่ ระบบจะออกเลขเวอร์ชันใหม่โดยไม่ทำลายคำตอบของผู้สมัครเดิม")}
+              {tx("ทุกใบสมัครของนักวิ่งจะถูกผูกไว้กับเลขเวอร์ชันของฟอร์ม ณ เวลาที่กดส่งใบสมัคร เมื่อมีการเพิ่มฟิลด์หรืออนุมัติคำขอใหม่ ระบบจะออกเลขเวอร์ชันใหม่โดยไม่ทำลายคำตอบของผู้สมัครเดิม")}
             </p>
 
             <div className="table-scroll">
@@ -1608,7 +1641,7 @@ export const RegistrationFormBuilderAdmin: React.FC<
                   <tr>
                     <th>{tx("งานวิ่ง")}</th>
                     <th>{tx("แม่แบบที่ใช้อ้างอิง")}</th>
-                    <th>{tx("เวอร์ชันฟอร์มที่เปิดใช้ (Published)")}</th>
+                    <th>{tx("เวอร์ชันฟอร์มที่เปิดใช้")}</th>
                     <th>{tx("จำนวนฟิลด์ในเวอร์ชันปัจจุบัน")}</th>
                     <th>{tx("จำนวนใบสมัครที่ผูกกับฟอร์มงานนี้")}</th>
                     <th>{tx("การรับประกันข้อมูลเดิม")}</th>
@@ -1629,7 +1662,7 @@ export const RegistrationFormBuilderAdmin: React.FC<
                           <strong>{tx(ev.titleTh)}</strong>
                           <div className="mono-code">{tx(ev.code)}</div>
                         </td>
-                        <td>{tpl?.nameTh ?? 'Half Marathon Template'}</td>
+                        <td>{tpl ? tx(tpl.nameTh) : tx("แม่แบบฮาล์ฟมาราธอน")}</td>
                         <td>
                           <span className="status-pill badge-forest">
                             <span className="mono-code">
@@ -1644,7 +1677,7 @@ export const RegistrationFormBuilderAdmin: React.FC<
                         <td>
                           <span className="status-pill badge-navy">
                             <IconShield size={13} />
-                            <span>{tx("Immutable Snapshot (ไม่ลบคำตอบเดิม)")}</span>
+                            <span>{tx("เก็บคำตอบเดิมไว้ ไม่ลบ")}</span>
                           </span>
                         </td>
                       </tr>
@@ -1665,12 +1698,12 @@ export const RegistrationFormBuilderAdmin: React.FC<
               <div>
                 <h2>
                   {tx(
-                    'จัดการตัวเลือกไซส์เสื้อกลางและตารางไซส์ตามทรงเสื้อ (Platform Shirt Sizes & Size Charts)'
+                    'จัดการตัวเลือกไซส์เสื้อกลางและตารางไซส์ตามทรงเสื้อ'
                   )}
                 </h2>
                 <p className="muted-block">
                   {tx(
-                    'เพิ่ม แก้ไข หรือเปิด/ปิดไซส์เสื้อมาตรฐาน (XS–5XL) พร้อมกำหนดขนาดรอบอกและความยาวแยกตาม Unisex, Men และ Women สำหรับใช้ใน Runner Profile และเป็นค่าเริ่มต้นของทุกงานวิ่ง'
+                    'เพิ่ม แก้ไข หรือเปิด/ปิดไซส์เสื้อมาตรฐาน (XS–5XL) พร้อมกำหนดขนาดรอบอกและความยาวแยกตามทรงรวม ทรงชาย และทรงหญิง สำหรับใช้ในโปรไฟล์นักวิ่งและเป็นค่าเริ่มต้นของทุกงานวิ่ง'
                   )}
                 </p>
               </div>
@@ -1682,7 +1715,7 @@ export const RegistrationFormBuilderAdmin: React.FC<
                     className={`filter-pill ${chartCutEdit === cut ? 'active' : ''}`}
                     onClick={() => setChartCutEdit(cut)}
                   >
-                    {tx('ตารางทรง')} {cut}
+                    {txf('ตาราง{0}', shirtCutLabel(cut))}
                   </button>
                 ))}
               </div>
@@ -1693,9 +1726,9 @@ export const RegistrationFormBuilderAdmin: React.FC<
                 <thead>
                   <tr>
                     <th>{tx('รหัสไซส์')}</th>
-                    <th>{tx('สถานะใน Runner Profile')}</th>
-                    <th>{tx(`รอบอก (${chartCutEdit})`)}</th>
-                    <th>{tx(`ความยาวเสื้อ (${chartCutEdit})`)}</th>
+                    <th>{tx('สถานะในโปรไฟล์นักวิ่ง')}</th>
+                    <th>{txf('รอบอก ({0})', shirtCutLabel(chartCutEdit))}</th>
+                    <th>{txf('ความยาวเสื้อ ({0})', shirtCutLabel(chartCutEdit))}</th>
                     <th>{tx('การจัดการ')}</th>
                   </tr>
                 </thead>
@@ -1722,7 +1755,7 @@ export const RegistrationFormBuilderAdmin: React.FC<
                           <td>
                             <input
                               type="text"
-                              aria-label={`${sz.code} chest`}
+                              aria-label={txf('รอบอกไซส์ {0}', sz.code)}
                               value={spec.chestInch}
                               onChange={(e) => {
                                 if (!onUpdatePlatformProfileConfig) return;
@@ -1751,7 +1784,7 @@ export const RegistrationFormBuilderAdmin: React.FC<
                           <td>
                             <input
                               type="text"
-                              aria-label={`${sz.code} length`}
+                              aria-label={txf('ความยาวเสื้อไซส์ {0}', sz.code)}
                               value={spec.lengthInch}
                               onChange={(e) => {
                                 if (!onUpdatePlatformProfileConfig) return;
@@ -1898,22 +1931,22 @@ export const RegistrationFormBuilderAdmin: React.FC<
           <section className="clean-panel canvas-stack">
             <h2>
               {tx(
-                'เกณฑ์ความสมบูรณ์ของโปรไฟล์นักวิ่ง (Required Sections for Profile Completion)'
+                'เกณฑ์ความสมบูรณ์ของโปรไฟล์นักวิ่ง'
               )}
             </h2>
             <p className="muted-block">
               {tx(
-                'กำหนดว่าหมวดข้อมูลใดใน Runner Profile ที่นำมาคำนวณเป็นเปอร์เซ็นต์ความครบถ้วน (Profile Completion %) เพื่อเตรียมข้อมูลสมัครงานวิ่งอัตโนมัติ'
+                'กำหนดว่าหมวดข้อมูลใดในโปรไฟล์นักวิ่งที่นำมาคำนวณเป็นเปอร์เซ็นต์ความครบถ้วน เพื่อเตรียมข้อมูลสมัครงานวิ่งอัตโนมัติ'
               )}
             </p>
             <div className="form-grid-2">
               {(
                 [
-                  ['personal', 'ข้อมูลส่วนตัวพื้นฐาน (Personal Information)'],
-                  ['contact', 'อีเมลและเบอร์โทรที่ยืนยันแล้ว (Contact Verification)'],
-                  ['running_prefs', 'ไซส์เสื้อและระยะวิ่งที่ชอบ (Running Preferences)'],
-                  ['emergency', 'ผู้ติดต่อกรณีฉุกเฉินหลัก (Primary Emergency Contact)'],
-                  ['address', 'ที่อยู่จัดส่งอุปกรณ์เริ่มต้น (Default Address)'],
+                  ['personal', 'ข้อมูลส่วนตัวพื้นฐาน'],
+                  ['contact', 'อีเมลและเบอร์โทรที่ยืนยันแล้ว'],
+                  ['running_prefs', 'ไซส์เสื้อและระยะวิ่งที่ชอบ'],
+                  ['emergency', 'ผู้ติดต่อกรณีฉุกเฉินหลัก'],
+                  ['address', 'ที่อยู่จัดส่งอุปกรณ์เริ่มต้น'],
                 ] as [ProfileCompletionSectionKey, string][]
               ).map(([secKey, label]) => {
                 const checked =
@@ -1936,7 +1969,7 @@ export const RegistrationFormBuilderAdmin: React.FC<
                           requiredProfileSections: nextSecs,
                         });
                         setBannerMsg(
-                          tx('อัปเดตเกณฑ์คำนวณความสมบูรณ์ของ Runner Profile แล้ว')
+                          tx('อัปเดตเกณฑ์คำนวณความสมบูรณ์ของโปรไฟล์นักวิ่งแล้ว')
                         );
                       }}
                     />

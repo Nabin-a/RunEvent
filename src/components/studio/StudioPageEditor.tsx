@@ -26,6 +26,7 @@ import { coreTextOf, mergedCoreText } from '../../data/eventDataPieces';
 import { isTotalQuotaEnabled } from '../../utils/eventConfig';
 import { tx, txf } from '../../i18n';
 import { FaIcon } from '../FaIcon';
+import { PanelFoldButton, PanelResizeHandle, panelWidthStyle, usePanelFold } from './panelFold';
 import { PREVIEW_PARAM } from '../pagePreview';
 import {
   BLOCK_ICON,
@@ -157,6 +158,7 @@ export function StudioPageEditor({
   const editable = (key: string | null) => canEdit && lockOf(key) !== 'all';
   const coreText = mergedCoreText(event, page.coreText);
 
+  const fold = usePanelFold();
   /* ---------------- changes ---------------- */
   const setLayout = (fn: (l: EventDetailLayoutItem[]) => EventDetailLayoutItem[]) => onChange({ ...page, layout: fn(page.layout) });
   const setBlock = (id: string, fn: (b: EventCustomBlock) => EventCustomBlock) =>
@@ -507,7 +509,7 @@ export function StudioPageEditor({
   }
 
   return (
-    <div className="st-form">
+    <div className="st-form" style={panelWidthStyle(fold.width)}>
       <div className="st-center">
         <div className="st-center-bar">
           <span className="fe-seg" role="group" aria-label={tx('ขนาดจอของตัวอย่าง')}>
@@ -542,14 +544,31 @@ export function StudioPageEditor({
         </div>
       </div>
 
-      <aside className="st-panel" aria-label={tx('ตั้งค่าและเพิ่มส่วนของหน้า')}>
-        <div className="st-ptabs" role="tablist">
-          <button type="button" role="tab" aria-selected={panelTab === 'set'} onClick={() => onPanelTab('set')}>
-            {tx('ตั้งค่า')}
-          </button>
-          <button type="button" role="tab" aria-selected={panelTab === 'add'} onClick={() => onPanelTab('add')}>
-            {tx('เพิ่ม')}
-          </button>
+      <aside className={`st-panel is-page${fold.mini ? ' is-mini' : ''}`} aria-label={tx('ตั้งค่าและเพิ่มส่วนของหน้า')}>
+        <PanelFoldButton />
+        <div className="st-ptabs" role="tablist" aria-orientation={fold.mini ? 'vertical' : 'horizontal'}>
+          {(
+            [
+              ['set', 'sliders', 'ตั้งค่า'],
+              ['add', 'plus', 'เพิ่ม'],
+            ] as const
+          ).map(([k, icon, label]) => (
+            <button
+              key={k}
+              type="button"
+              role="tab"
+              aria-selected={panelTab === k}
+              aria-label={fold.mini ? tx(label) : undefined}
+              title={fold.mini ? tx(label) : undefined}
+              onClick={() => {
+                onPanelTab(k);
+                if (fold.mini) fold.setMini(false);
+              }}
+            >
+              <FaIcon name={icon} />
+              <span>{tx(label)}</span>
+            </button>
+          ))}
         </div>
         {panelTab === 'set' ? (
           <>
@@ -600,6 +619,7 @@ export function StudioPageEditor({
           </div>
         )}
       </aside>
+      <PanelResizeHandle />
     </div>
   );
 }

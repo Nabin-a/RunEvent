@@ -428,7 +428,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     if (!emailPattern.test(regEmail.trim())) {
       setStatusAlert({
         tone: 'err',
-        text: tx("รูปแบบอีเมลไม่ถูกต้อง (ตัวอย่าง: runner@example.com)"),
+        text: tx("รูปแบบอีเมลไม่ถูกต้อง เช่น runner@example.com"),
       });
       return false;
     }
@@ -608,7 +608,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         JSON.stringify(draftPayload)
       );
       setDraftSavedNotice(
-        tx("บันทึกแบบร่างคำขอขึ้นทะเบียนผู้จัด (สถานะ DRAFT) ลงในเครื่องเรียบร้อยแล้ว สามารถกลับมาทำต่อได้ทุกเมื่อ")
+        tx("บันทึกแบบร่างคำขอขึ้นทะเบียนผู้จัดลงในเครื่องแล้ว กลับมาทำต่อได้ทุกเมื่อ")
       );
     } catch {
       // ignore storage error
@@ -670,7 +670,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     if (isAuthorizedRep && !uploadedDocs.some((d) => d.category === 'authorization')) {
       setStatusAlert({
         tone: 'err',
-        text: tx("กรณีผู้ยื่นคำขอเป็นผู้รับมอบอำนาจ กรุณาแนบหนังสือมอบอำนาจ (Power of Attorney)"),
+        text: tx("กรณีผู้ยื่นคำขอเป็นผู้รับมอบอำนาจ กรุณาแนบหนังสือมอบอำนาจ"),
       });
       return;
     }
@@ -1295,8 +1295,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                         </p>
                         <ul className="feature-bullet-list">
                           <li>{tx("กรอกข้อมูลผู้ติดต่อ ข้อมูลองค์กร/ที่อยู่ และอัปโหลดเอกสารยืนยันตัวตน (KYC)")}</li>
-                          <li>{tx("รองรับการบันทึกแบบร่าง (Save Draft) เพื่อกลับมาทำต่อ")}</li>
-                          <li>{tx("เข้าสู่กระบวนการตรวจสอบ 7 สถานะโดย Platform Owner ก่อนเปิดขายจริง")}</li>
+                          <li>{tx("บันทึกแบบร่างไว้กลับมาทำต่อได้")}</li>
+                          <li>{tx("ทีมผู้ดูแลแพลตฟอร์มตรวจสอบก่อนเปิดขายจริง")}</li>
                         </ul>
                       </div>
                       <button
@@ -1349,7 +1349,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                           }
                         }}
                       >
-                        <span>{tx("สลับไปสมัครเป็น Organizer (รักษาข้อมูลที่กรอกไว้)")}</span>
+                        <span>{tx("สลับไปสมัครเป็นผู้จัดงาน (เก็บข้อมูลที่กรอกไว้)")}</span>
                         <IconArrowRight size={13} />
                       </button>
                     </div>
@@ -1489,7 +1489,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                         {/* 4. Phone Number */}
                         <div className="form-row">
                           <label htmlFor="rn-phone">
-                            {tx("เบอร์โทรศัพท์ (ไม่บังคับ)")}
+                            {tx("เบอร์โทรศัพท์")}
                           </label>
                           <PhoneInput
                             id="rn-phone"
@@ -1630,7 +1630,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                         <>
                           <div className="form-row">
                             <label htmlFor="rn-alt-fn-th">
-                              {tx("ชื่อจริงภาษาไทย (ไม่บังคับ)")}
+                              {tx("ชื่อจริงภาษาไทย")}
                             </label>
                             <input
                               id="rn-alt-fn-th"
@@ -1647,7 +1647,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
                           <div className="form-row">
                             <label htmlFor="rn-alt-ln-th">
-                              {tx("นามสกุลภาษาไทย (ไม่บังคับ)")}
+                              {tx("นามสกุลภาษาไทย")}
                             </label>
                             <input
                               id="rn-alt-ln-th"
@@ -1704,7 +1704,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
                       <div className="form-row">
                         <label htmlFor="rn-dob">
-                          {tx("วันเกิด (ไม่บังคับ)")}
+                          {tx("วันเกิด")}
                         </label>
                         <DateOfBirthInput
                           id="rn-dob"
@@ -1714,7 +1714,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                       </div>
 
                       <fieldset className="runner-gender-field">
-                        <legend>{tx("เพศ (ไม่บังคับ)")}</legend>
+                        <legend>{tx("เพศ")}</legend>
                         <div className="runner-gender-options">
                           {(['ชาย', 'หญิง'] as const).map((opt) => (
                             <label key={opt}>
@@ -1766,8 +1766,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                         <div className="form-row">
                           <label htmlFor="rn-idnum">
                             {runnerIdType === 'thai_id'
-                              ? tx("เลขบัตรประจำตัวประชาชน (13 หลัก · ไม่บังคับ)")
-                              : tx("เลขหนังสือเดินทาง (ไม่บังคับ)")}
+                              ? tx("เลขบัตรประจำตัวประชาชน (13 หลัก)")
+                              : tx("เลขหนังสือเดินทาง")}
                           </label>
                           <IdNumberInput
                             id="rn-idnum"
@@ -1785,7 +1785,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                       )}
 
                       <fieldset className="runner-shirt-radio-field">
-                        <legend>{tx("ไซส์เสื้อวิ่งเริ่มต้น (ไม่บังคับ)")}</legend>
+                        <legend>{tx("ไซส์เสื้อวิ่งเริ่มต้น")}</legend>
                         <div className="runner-shirt-radio-group">
                           <label
                             className={`runner-shirt-radio-option ${
@@ -1909,7 +1909,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                           className="btn-secondary"
                           onClick={handleSaveOrganizerDraft}
                         >
-                          {tx("บันทึกแบบร่าง (Save Draft)")}
+                          {tx("บันทึกแบบร่าง")}
                         </button>
                       </div>
                     </div>
@@ -1929,7 +1929,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                           }`}
                         onClick={() => setOrgStep(1)}
                       >
-                        Step 1: Account & Contact
+                        {tx("ขั้นที่ 1: บัญชีและผู้ติดต่อ")}
                       </button>
                       <button
                         type="button"
@@ -1945,7 +1945,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                           }
                         }}
                       >
-                        Step 2: Organization Details
+                        {tx("ขั้นที่ 2: ข้อมูลองค์กร")}
                       </button>
                       <button
                         type="button"
@@ -1960,12 +1960,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                           } else {
                             setStatusAlert({
                               tone: 'err',
-                              text: tx("กรุณากรอกข้อมูลใน Step 1 และ Step 2 (ชื่อองค์กรและที่อยู่สำนักงาน) ให้ครบก่อนไปขั้นตอนที่ 3"),
+                              text: tx("กรุณากรอกขั้นที่ 1 และขั้นที่ 2 (ชื่อองค์กรและที่อยู่สำนักงาน) ให้ครบก่อนไปขั้นที่ 3"),
                             });
                           }
                         }}
                       >
-                        Step 3: Identity & Verification
+                        {tx("ขั้นที่ 3: ยืนยันตัวตน")}
                       </button>
                     </div>
 
@@ -1973,7 +1973,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     {orgStep === 1 && (
                       <div className="custom-field-creator">
                         <h2>
-                          {tx("Step 1 — Account & Contact Information (ข้อมูลบัญชีและผู้ยื่นคำขอ)")}
+                          {tx("ขั้นที่ 1 — ข้อมูลบัญชีและผู้ยื่นคำขอ")}
                         </h2>
                         <div className="auth-social-grid">
                           <button
@@ -1986,7 +1986,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                               setSocialAuthPrepopulated('google');
                               setStatusAlert({
                                 tone: 'ok',
-                                text: tx("ดึงชื่อและอีเมลจาก Google Account เรียบร้อยแล้ว คุณสามารถแก้ไขข้อมูลก่อนกดถัดไปได้"),
+                                text: tx("ดึงชื่อและอีเมลจากบัญชี Google แล้ว แก้ไขได้ก่อนกดถัดไป"),
                               });
                             }}
                           >
@@ -2030,7 +2030,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                         </div>
                         <div className="form-grid-3">
                           <div className="form-row">
-                            <label htmlFor="og-fn">{<RequiredFieldText text={tx("First Name (ชื่อจริง) *")} />}</label>
+                            <label htmlFor="og-fn">{<RequiredFieldText text={tx("ชื่อจริง *")} />}</label>
                             <input
                               id="og-fn"
                               type="text"
@@ -2041,7 +2041,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                             />
                           </div>
                           <div className="form-row">
-                            <label htmlFor="og-ln">{<RequiredFieldText text={tx("Last Name (นามสกุล) *")} />}</label>
+                            <label htmlFor="og-ln">{<RequiredFieldText text={tx("นามสกุล *")} />}</label>
                             <input
                               id="og-ln"
                               type="text"
@@ -2053,14 +2053,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                           </div>
                           <div className="form-row">
                             <label htmlFor="og-pos">
-                              {<RequiredFieldText text={tx("Position / Job Title (ตำแหน่งในองค์กร) *")} />}
+                              {<RequiredFieldText text={tx("ตำแหน่งในองค์กร *")} />}
                             </label>
                             <input
                               id="og-pos"
                               type="text"
                               value={jobTitle}
                               onChange={(e) => setJobTitle(e.target.value)}
-                              placeholder={tx("เช่น Race Director / กรรมการผู้จัดการ")}
+                              placeholder={tx("เช่น ผู้อำนวยการจัดงาน / กรรมการผู้จัดการ")}
                               required
                             />
                           </div>
@@ -2071,7 +2071,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                           style={{ marginTop: '0.6rem' }}
                         >
                           <div className="form-row">
-                            <label htmlFor="og-em">{<RequiredFieldText text={tx("Email (อีเมลติดต่อหลัก) *")} />}</label>
+                            <label htmlFor="og-em">{<RequiredFieldText text={tx("อีเมลติดต่อหลัก *")} />}</label>
                             <input
                               id="og-em"
                               type="email"
@@ -2082,7 +2082,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                             />
                           </div>
                           <div className="form-row">
-                            <label htmlFor="og-ph">{<RequiredFieldText text={tx("Phone Number (เบอร์โทรศัพท์) *")} />}</label>
+                            <label htmlFor="og-ph">{<RequiredFieldText text={tx("เบอร์โทรศัพท์ *")} />}</label>
                             <PhoneInput
                               id="og-ph"
                               value={regPhone}
@@ -2146,7 +2146,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                               }
                             }}
                           >
-                            <span>{tx("ถัดไป: Step 2 ข้อมูลองค์กรและที่อยู่")}</span>
+                            <span>{tx("ถัดไป: ขั้นที่ 2 ข้อมูลองค์กรและที่อยู่")}</span>
                             <IconArrowRight size={15} />
                           </button>
                         </div>
@@ -2156,16 +2156,16 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     {/* STEP 2: ORGANIZATION DETAILS (SECTIONS A, B, C, D) */}
                     {orgStep === 2 && (
                       <div className="custom-field-creator">
-                        <h2>{tx("Step 2 — Organization Details (ข้อมูลองค์กรผู้จัดงานวิ่ง)")}</h2>
+                        <h2>{tx("ขั้นที่ 2 — ข้อมูลองค์กรผู้จัดงานวิ่ง")}</h2>
 
                         {/* Section A */}
                         <h3 style={{ margin: '0.6rem 0 0.45rem', fontSize: '0.96rem' }}>
-                          {tx("Section A — Organization Profile (ข้อมูลพื้นฐานองค์กร)")}
+                          {tx("ส่วน ก — ข้อมูลพื้นฐานองค์กร")}
                         </h3>
                         <div className="form-grid-3">
                           <div className="form-row">
                             <label htmlFor="og-nameth">
-                              <RequiredFieldText text="Organization Name (Thai) *" />
+                              <RequiredFieldText text={tx("ชื่อองค์กร (ภาษาไทย) *")} />
                             </label>
                             <input
                               id="og-nameth"
@@ -2178,7 +2178,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                           </div>
                           <div className="form-row">
                             <label htmlFor="og-nameen">
-                              {tx("Organization Name (English · ไม่บังคับ)")}
+                              {tx("ชื่อองค์กร (ภาษาอังกฤษ)")}
                             </label>
                             <input
                               id="og-nameen"
@@ -2189,7 +2189,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                             />
                           </div>
                           <div className="form-row">
-                            <label htmlFor="og-type"><RequiredFieldText text="Organization Type *" /></label>
+                            <label htmlFor="og-type"><RequiredFieldText text={tx("ประเภทองค์กร *")} /></label>
                             <SelectMenu
                               id="og-type"
                               value={orgType}
@@ -2197,12 +2197,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                                 setOrgType(v as OrganizationType)
                               }
                               options={[
-                                { value: 'Private Company', label: tx("Private Company (บริษัทเอกชน / นิติบุคคล)") },
-                                { value: 'Government Organization', label: tx("Government Organization (หน่วยงานราชการ / ท้องถิ่น)") },
-                                { value: 'Sports Club / Association', label: tx("Sports Club / Association (ชมรมวิ่ง / สมาคมกีฬา)") },
-                                { value: 'Independent Organizer', label: tx("Independent Organizer (ผู้จัดงานอิสระ)") },
-                                { value: 'Non-Profit Organization', label: tx("Non-Profit Organization (มูลนิธิ / องค์กรการกุศล)") },
-                                { value: 'Other', label: tx("Other (อื่น ๆ)") },
+                                { value: 'Private Company', label: tx("บริษัทเอกชน / นิติบุคคล") },
+                                { value: 'Government Organization', label: tx("หน่วยงานราชการ / ท้องถิ่น") },
+                                { value: 'Sports Club / Association', label: tx("ชมรมวิ่ง / สมาคมกีฬา") },
+                                { value: 'Independent Organizer', label: tx("ผู้จัดงานอิสระ") },
+                                { value: 'Non-Profit Organization', label: tx("มูลนิธิ / องค์กรการกุศล") },
+                                { value: 'Other', label: tx("อื่น ๆ") },
                               ]}
                             />
                           </div>
@@ -2214,11 +2214,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                         >
                           <div className="form-row">
                             <label htmlFor="og-regno">
-                              Business Registration Number{' '}
+                              {tx("เลขทะเบียนนิติบุคคล")}{' '}
                               {orgType === 'Private Company' ||
                                 orgType === 'Non-Profit Organization'
                                 ? <RequiredFieldText text={tx("(บังคับตามประเภทองค์กร) *")} />
-                                : tx("(เลขทะเบียนนิติบุคคล/ชมรม ถ้ามี)")}
+                                : null}
                             </label>
                             <input
                               id="og-regno"
@@ -2230,7 +2230,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                             />
                           </div>
                           <div className="form-row">
-                            <label htmlFor="og-oem"><RequiredFieldText text="Organization Email *" /></label>
+                            <label htmlFor="og-oem"><RequiredFieldText text={tx("อีเมลองค์กร *")} /></label>
                             <input
                               id="og-oem"
                               type="email"
@@ -2239,7 +2239,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                             />
                           </div>
                           <div className="form-row">
-                            <label htmlFor="og-oph"><RequiredFieldText text="Organization Phone *" /></label>
+                            <label htmlFor="og-oph"><RequiredFieldText text={tx("เบอร์โทรองค์กร *")} /></label>
                             <PhoneInput
                               id="og-oph"
                               value={orgPhone || regPhone}
@@ -2250,7 +2250,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
                         {/* Section B: Cascading Postal Code Address */}
                         <h3 style={{ margin: '0.95rem 0 0.45rem', fontSize: '0.9375rem' }}>
-                          {tx("Section B — Office Address (ที่อยู่สำนักงานแบบไล่จากรหัสไปรษณีย์ -> จังหวัด -> อำเภอ -> ตำบล)")}
+                          {tx("ส่วน ข — ที่อยู่สำนักงาน (เลือกจากรหัสไปรษณีย์ จังหวัด อำเภอ ตำบล)")}
                         </h3>
                         <ThaiPostalAddressSelector
                           idPrefix="og-office"
@@ -2277,7 +2277,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
                         {/* Section C: Organization Description */}
                         <h3 style={{ margin: '0.95rem 0 0.45rem', fontSize: '0.96rem' }}>
-                          Section C — Organization Description & Previous Events
+                          {tx("ส่วน ค — คำอธิบายองค์กรและงานที่เคยจัด")}
                         </h3>
                         <div className="form-grid-2">
                           <div className="form-row">
@@ -2301,14 +2301,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                               rows={2}
                               value={previousEvents}
                               onChange={(e) => setPreviousEvents(e.target.value)}
-                              placeholder={tx("เช่น งานวิ่ง Chiang Mai City Run 2024–2025, fb.com/...")}
+                              placeholder={tx("เช่น งานวิ่งเชียงใหม่ซิตี้รัน 2567–2568, fb.com/...")}
                             />
                           </div>
                         </div>
 
                         {/* Section D: Main Contact Person */}
                         <h3 style={{ margin: '0.95rem 0 0.45rem', fontSize: '0.96rem' }}>
-                          {tx("Section D — Main Contact Person (ผู้ประสานงานหลัก)")}
+                          {tx("ส่วน ง — ผู้ประสานงานหลัก")}
                         </h3>
                         <label className="checkbox-row">
                           <input
@@ -2319,7 +2319,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                             }
                           />
                           <span>
-                            {tx("Same as account contact (ใช้ข้อมูลเดียวกับผู้ติดต่อในขั้นตอนที่ 1:")}{' '}
+                            {tx("ใช้ข้อมูลเดียวกับผู้ติดต่อในขั้นที่ 1 (")}
                             {tx(firstName)} {tx(lastName)})
                           </span>
                         </label>
@@ -2330,7 +2330,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                             style={{ marginTop: '0.5rem' }}
                           >
                             <div className="form-row">
-                              <label htmlFor="og-mc-n"><RequiredFieldText text="Contact Person Name *" /></label>
+                              <label htmlFor="og-mc-n"><RequiredFieldText text={tx("ชื่อผู้ประสานงาน *")} /></label>
                               <input
                                 id="og-mc-n"
                                 type="text"
@@ -2341,7 +2341,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                               />
                             </div>
                             <div className="form-row">
-                              <label htmlFor="og-mc-pos">{<RequiredFieldText text={tx("Position (ตำแหน่ง) *")} />}</label>
+                              <label htmlFor="og-mc-pos">{<RequiredFieldText text={tx("ตำแหน่ง *")} />}</label>
                               <input
                                 id="og-mc-pos"
                                 type="text"
@@ -2352,7 +2352,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                               />
                             </div>
                             <div className="form-row">
-                              <label htmlFor="og-mc-p"><RequiredFieldText text="Contact Phone *" /></label>
+                              <label htmlFor="og-mc-p"><RequiredFieldText text={tx("เบอร์โทรผู้ประสานงาน *")} /></label>
                               <PhoneInput
                                 id="og-mc-p"
                                 value={mainContactPhone}
@@ -2361,7 +2361,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                               />
                             </div>
                             <div className="form-row">
-                              <label htmlFor="og-mc-em"><RequiredFieldText text="Contact Email *" /></label>
+                              <label htmlFor="og-mc-em"><RequiredFieldText text={tx("อีเมลผู้ประสานงาน *")} /></label>
                               <input
                                 id="og-mc-em"
                                 type="email"
@@ -2380,7 +2380,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                             className="btn-secondary"
                             onClick={() => setOrgStep(1)}
                           >
-                            {tx("ย้อนกลับ Step 1")}
+                            {tx("ย้อนกลับขั้นที่ 1")}
                           </button>
                           <button
                             type="button"
@@ -2400,7 +2400,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                               ) {
                                 setStatusAlert({
                                   tone: 'err',
-                                  text: txf("ประเภทองค์กร \"{0}\" ต้องระบุเลขทะเบียนนิติบุคคล (Business Registration Number)", orgType),
+                                  text: txf("ประเภทองค์กร \"{0}\" ต้องระบุเลขทะเบียนนิติบุคคล", orgType),
                                 });
                                 return;
                               }
@@ -2408,7 +2408,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                               setOrgStep(3);
                             }}
                           >
-                            <span>{tx("ถัดไป: Step 3 ยืนยันตัวตนและอัปโหลดเอกสาร")}</span>
+                            <span>{tx("ถัดไป: ขั้นที่ 3 ยืนยันตัวตนและอัปโหลดเอกสาร")}</span>
                             <IconArrowRight size={15} />
                           </button>
                         </div>
@@ -2419,30 +2419,30 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     {orgStep === 3 && (
                       <div className="custom-field-creator">
                         <h2>
-                          {tx("Step 3 — Identity & Organization Verification (อัปโหลดเอกสารยืนยันตัวตนใน Private Storage)")}
+                          {tx("ขั้นที่ 3 — ยืนยันตัวตนและองค์กร (อัปโหลดเอกสารเข้าที่เก็บแบบส่วนตัว)")}
                         </h2>
                         <p className="muted-block">
-                          {tx("รองรับไฟล์ PDF, JPG, JPEG, PNG ขนาดไม่เกิน 10 MB ต่อไฟล์ เอกสารทั้งหมดถูกจัดเก็บใน Private Storage และไม่เปิดเผยผ่าน Public URL")}
+                          {tx("รองรับไฟล์ PDF, JPG, JPEG, PNG ขนาดไม่เกิน 10 MB ต่อไฟล์ เอกสารทั้งหมดเก็บแบบส่วนตัวและไม่เปิดเผยผ่านลิงก์สาธารณะ")}
                         </p>
 
                         <div className="form-grid-2" style={{ marginTop: '0.6rem' }}>
                           <div className="form-row">
                             <label htmlFor="og-iddoc">
-                              {tx("Section B — ประเภทเอกสารยืนยันตัวตนบุคคล")}
+                              {tx("ส่วน ข — ประเภทเอกสารยืนยันตัวตนบุคคล")}
                             </label>
                             <SelectMenu
                               id="og-iddoc"
                               value={idDocType}
                               onChange={(v) => setIdDocType(v)}
                               options={[
-                                { value: 'บัตรประจำตัวประชาชน', label: tx("บัตรประจำตัวประชาชน (Thai National ID)") },
+                                { value: 'บัตรประจำตัวประชาชน', label: tx("บัตรประจำตัวประชาชน") },
                                 { value: 'หนังสือเดินทาง (Passport)', label: tx("หนังสือเดินทาง (Passport)") },
                               ]}
                             />
                           </div>
                           <div className="form-row">
                             <label htmlFor="og-idexp">
-                              {tx("วันหมดอายุเอกสาร (Document Expiry Date)")}
+                              {tx("วันหมดอายุเอกสาร")}
                             </label>
                             <input
                               id="og-idexp"
@@ -2487,7 +2487,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                             }}
                           />
                           <span>
-                            {tx("Section D (ตามเงื่อนไข) — ผู้ยื่นคำขอเป็นผู้รับมอบอำนาจ (ต้องแนบหนังสือมอบอำนาจ Power of Attorney)")}
+                            {tx("ส่วน ง (ตามเงื่อนไข) — ผู้ยื่นคำขอเป็นผู้รับมอบอำนาจ (ต้องแนบหนังสือมอบอำนาจ)")}
                           </span>
                         </label>
 
@@ -2506,7 +2506,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                                   ({tx(doc.fileSizeKb)} KB · {tx(doc.mimeType)})
                                 </span>
                                 <span className="status-pill badge-forest">
-                                  <span>{tx("อัปโหลดเข้า Private Vault 100%")}</span>
+                                  <span>{tx("อัปโหลดเข้าที่เก็บส่วนตัวแล้ว 100%")}</span>
                                 </span>
                               </div>
                               <button
@@ -2585,7 +2585,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                               onChange={(e) => setConsentPrivacy(e.target.checked)}
                             />
                             <span>
-                              <strong>{tx("[จำเป็น]")}</strong> {tx(" รับทราบประกาศความเป็นส่วนตัวสำหรับผู้จัดงาน (Privacy Notice v2.1)")}
+                              <strong>{tx("[จำเป็น]")}</strong> {tx(" รับทราบประกาศความเป็นส่วนตัวสำหรับผู้จัดงาน (ฉบับ 2.1)")}
                             </span>
                           </label>
                           <label className="checkbox-row">
@@ -2606,7 +2606,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                             className="btn-secondary"
                             onClick={() => setOrgStep(2)}
                           >
-                            {tx("ย้อนกลับ Step 2")}
+                            {tx("ย้อนกลับขั้นที่ 2")}
                           </button>
                           <button
                             type="button"
@@ -2614,7 +2614,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                             onClick={handleFinalSubmitOrganizerWizard}
                           >
                             <IconCheckCircle size={15} />
-                            <span>{tx("ส่งคำขอขึ้นทะเบียนผู้จัดงาน (สถานะ SUBMITTED)")}</span>
+                            <span>{tx("ส่งคำขอขึ้นทะเบียนผู้จัดงาน")}</span>
                           </button>
                         </div>
                       </div>
@@ -2632,7 +2632,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                         {tx("ส่งคำขอขึ้นทะเบียนองค์กรผู้จัดงานสำเร็จ!")}
                       </h2>
                       <p className="muted-inline">
-                        {tx("ระบบบันทึกคำขอของคุณในสถานะ SUBMITTED (PENDING_REVIEW) เรียบร้อยแล้ว โดยจะไม่อนุมัติอัตโนมัติจนกว่า Platform Owner จะตรวจสอบเอกสารครบถ้วน")}
+                        {tx("บันทึกคำขอของคุณแล้ว สถานะ \"ส่งคำขอแล้ว รอตรวจ\" ระบบไม่อนุมัติอัตโนมัติจนกว่าทีมผู้ดูแลแพลตฟอร์มจะตรวจเอกสารครบ")}
                       </p>
                     </div>
                   </div>
@@ -2644,7 +2644,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     </div>
                     <div>
                       <span className="muted-inline">
-                        {tx("หมายเลขอ้างอิงคำขอ (Reference Number)")}
+                        {tx("หมายเลขอ้างอิงคำขอ")}
                       </span>
                       <strong className="mono-code">
                         {completedOrgResult.organization.referenceNumber ??
@@ -2661,7 +2661,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     <div>
                       <span className="muted-inline">{tx("สถานะการตรวจสอบเริ่มต้น")}</span>
                       <span className="status-pill badge-amber">
-                        <span>SUBMITTED / PENDING_REVIEW</span>
+                        <span>{tx("ส่งคำขอแล้ว รอตรวจ")}</span>
                       </span>
                     </div>
                   </div>
@@ -2669,7 +2669,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   <div className="status-explanation-banner">
                     <IconShield size={16} />
                     <span>
-                      <strong>{tx("ขั้นตอนถัดไป (Next Steps):")}</strong> {tx(" ทีม Platform Owner จะตรวจสอบเอกสารนิติบุคคลและบัญชีรับเงินภายใน 1–2 วันทำการ (ผ่านสถานะ SUBMITTED &rarr; UNDER_REVIEW &rarr; APPROVED) ระหว่างนี้คุณสามารถเข้าสู่ Organizer Dashboard เพื่อเตรียมงานวิ่งแบบร่างไว้ล่วงหน้าได้ทันที")}
+                      <strong>{tx("ขั้นตอนถัดไป:")}</strong> {tx(" ทีมผู้ดูแลแพลตฟอร์มจะตรวจเอกสารนิติบุคคลและบัญชีรับเงินภายใน 1–2 วันทำการ (ส่งคำขอแล้ว → กำลังตรวจ → อนุมัติ) ระหว่างนี้เข้าระบบผู้จัดเพื่อเตรียมงานวิ่งแบบร่างได้ทันที")}
                     </span>
                   </div>
 
@@ -2688,7 +2688,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                       }}
                     >
                       <IconBuilding size={15} />
-                      <span>{tx("เข้าสู่ Organizer Dashboard ขององค์กรนี้")}</span>
+                      <span>{tx("เข้าระบบผู้จัดขององค์กรนี้")}</span>
                     </button>
                   </div>
                 </div>

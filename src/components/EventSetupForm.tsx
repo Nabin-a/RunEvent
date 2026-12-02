@@ -469,7 +469,7 @@ export const EventSetupForm: React.FC<Props> = ({
               />
               {fieldErr('startTime', 'ef-time')}
               <span className="ef-hint" id="ef-time-hint">
-                {tx('ใช้นับถอยหลังบนหน้างาน · เวลาไทย (GMT+7)')}
+                {tx('ใช้นับถอยหลังบนหน้างาน · เวลาประเทศไทย')}
               </span>
             </div>
             <div className="ef-field ef-typeahead">
@@ -660,7 +660,7 @@ export const EventSetupForm: React.FC<Props> = ({
           <section className="ef-sec" aria-labelledby="ef-s4">
             <h3 id="ef-s4" className="ef-sec-title">
               <b>4</b>
-              {tx('ให้ทีมกระต่ายช่วย')} <span className="ef-opt">{tx('ไม่บังคับ')}</span>
+              {tx('ให้ทีมกระต่ายช่วย')}
             </h3>
             <label className="ef-check">
               <input type="checkbox" checked={wantQuote} onChange={(e) => setWantQuote(e.target.checked)} />

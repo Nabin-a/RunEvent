@@ -1,4 +1,5 @@
 import { PhoneInput } from './PhoneInput';
+import { ROLE_LABEL } from '../data/orgRoles';
 import { MascotAnim } from './MascotAnim';
 import personalMascot from '../assets/mascot/profile/personal.webp';
 import emergencyMascot from '../assets/mascot/profile/emergency.webp';
@@ -1267,7 +1268,7 @@ export const RunnerProfileView: React.FC<RunnerProfileViewProps> = ({
                 ],
                 organizer: [
                   tx('องค์กรผู้จัดงาน: ร่วมเป็นผู้จัดงาน / กรอกรหัสคำเชิญ'),
-                  tx('บัญชีเดียวใช้ได้ทั้งนักวิ่งและผู้จัดงาน กรอกรหัสคำเชิญจากทีมผู้จัด หรือยื่นขอเปิดองค์กรใหม่เพื่อรอ Platform Owner ตรวจสอบ'),
+                  tx('บัญชีเดียวใช้ได้ทั้งนักวิ่งและผู้จัดงาน กรอกรหัสคำเชิญจากทีมผู้จัด หรือยื่นขอเปิดองค์กรใหม่เพื่อรอผู้ดูแลแพลตฟอร์มตรวจสอบ'),
                 ],
                 participants: [
                   tx('รายชื่อเพื่อนที่สมัครให้'),
@@ -1568,7 +1569,7 @@ export const RunnerProfileView: React.FC<RunnerProfileViewProps> = ({
               </div>
 
               {/* National ID / Passport (PII Masked) */}
-              <h3>{tx('เอกสารระบุตัวตน (ไม่บังคับ)')}</h3>
+              <h3>{tx('เอกสารระบุตัวตน')}</h3>
               <div className="form-grid-2">
                 <div className="form-row">
                   <label htmlFor="rp-idt">
@@ -2025,7 +2026,7 @@ export const RunnerProfileView: React.FC<RunnerProfileViewProps> = ({
                 <div className="kr-sec-head">
                   <h2>{tx('องค์กรผู้จัดงาน: ร่วมเป็นผู้จัดงาน / กรอกรหัสคำเชิญ')}</h2>
                   <p className="muted-block">
-                    {tx('บัญชีเดียวใช้ได้ทั้งนักวิ่งและผู้จัดงาน กรอกรหัสคำเชิญจากทีมผู้จัด หรือยื่นขอเปิดองค์กรใหม่เพื่อรอ Platform Owner ตรวจสอบ')}
+                    {tx('บัญชีเดียวใช้ได้ทั้งนักวิ่งและผู้จัดงาน กรอกรหัสคำเชิญจากทีมผู้จัด หรือยื่นขอเปิดองค์กรใหม่เพื่อรอผู้ดูแลแพลตฟอร์มตรวจสอบ')}
                   </p>
                 </div>
                 {user.memberships.length === 0 && (
@@ -2049,7 +2050,7 @@ export const RunnerProfileView: React.FC<RunnerProfileViewProps> = ({
                               {tx(org?.nameTh ?? m.organizationId)}
                             </strong>
                             <div className="muted-inline">
-                              Role: <span className="mono-code">{m.role}</span>
+                              {tx('บทบาท')}: {tx(ROLE_LABEL[m.role] ?? m.role)}
                             </div>
                           </div>
                           <button
@@ -2057,7 +2058,7 @@ export const RunnerProfileView: React.FC<RunnerProfileViewProps> = ({
                             className="btn-secondary"
                             onClick={() => onEnterOrganizerOrg(m.organizationId)}
                           >
-                            {tx('เปิด Organizer Dashboard')}
+                            {tx('เปิดระบบผู้จัด')}
                           </button>
                         </div>
                       );

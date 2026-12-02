@@ -73,7 +73,7 @@ export const PrivacyNoticeModal: React.FC<PrivacyNoticeModalProps> = ({
             <IconShield size={20} />
             <div>
               <h3 id="privacy-modal-title" ref={headingRef} tabIndex={-1}>
-                {tx('ประกาศความเป็นส่วนตัว (Privacy Notice)')}
+                {tx('ประกาศความเป็นส่วนตัว')}
               </h3>
               <span className="muted-inline">
                 {tx('มีผลตั้งแต่')} {PRIVACY_NOTICE_EFFECTIVE_TH} · {tx('เวอร์ชัน')}{' '}

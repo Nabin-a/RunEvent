@@ -98,6 +98,21 @@ export function txf(template: string, ...args: unknown[]): string {
   });
 }
 
+/**
+ * English for names that live in the data, not in the dictionary (2 Dec 2026, user request
+ * "ห้ามข้ามภาษา ทั้งระบบ"): an event's Thai title → its English title, an organization's Thai
+ * name → its English name. A dictionary entry always wins; an empty English name is skipped.
+ */
+export function addEnTerms(pairs: Iterable<[string | undefined, string | undefined]>): void {
+  let added = false;
+  for (const [th, en] of pairs) {
+    if (!th || !en || th === en || EN_DICT[th] !== undefined) continue;
+    EN_DICT[th] = en;
+    added = true;
+  }
+  if (added) dynamicMissCache.clear();
+}
+
 export function getLang(): Lang {
   return currentLang;
 }

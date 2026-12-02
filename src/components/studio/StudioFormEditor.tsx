@@ -25,6 +25,7 @@ import { tx, txf } from '../../i18n';
 import { FaIcon } from '../FaIcon';
 import { useFlipMove } from '../useFlipMove';
 import { FormDataPanel, type FormDataActions, type FormDataPart } from './FormDataPanel';
+import { PanelFoldButton, PanelResizeHandle, panelWidthStyle, usePanelFold } from './panelFold';
 import {
   CategoryPicker,
   PaletteItem,
@@ -89,6 +90,7 @@ export function StudioFormEditor({
   const [mode, setMode] = useState<'edit' | 'try'>('edit');
   // the right panel's tab (block editor style, 30 Nov 2026)
   const [panelTab, setPanelTab] = useState<'add' | 'block' | 'form'>('block');
+  const fold = usePanelFold();
   const [findBlock, setFindBlock] = useState('');
   /** the question cards of the block tab: a card moved with its arrows slides to its place */
   const qFlip = useFlipMove<HTMLDivElement>('.fe-card[data-q]', 'data-q');
@@ -518,7 +520,7 @@ export function StudioFormEditor({
         setNodeOver(null);
       }}
     >
-      <div className="st-form">
+      <div className="st-form" style={panelWidthStyle(fold.width)}>
         <div className="st-center">
           <div className="st-center-bar">
             <span className="fe-seg" role="group" aria-label={tx('โหมด')}>
@@ -574,8 +576,9 @@ export function StudioFormEditor({
           </div>
         </div>
 
-        <aside className="st-panel is-tabbed" aria-label={tx('แผงบล็อก')}>
-          <div className="st-ptabs" role="tablist" aria-label={tx('แผงบล็อก')}>
+        <aside className={`st-panel is-tabbed${fold.mini ? ' is-mini' : ''}`} aria-label={tx('แผงบล็อก')}>
+          <PanelFoldButton />
+          <div className="st-ptabs" role="tablist" aria-label={tx('แผงบล็อก')} aria-orientation={fold.mini ? 'vertical' : 'horizontal'}>
             {(
               [
                 ['add', 'plus', 'เพิ่มบล็อก'],
@@ -583,7 +586,20 @@ export function StudioFormEditor({
                 ['form', 'sliders', 'ตั้งค่าขั้น'],
               ] as const
             ).map(([k, icon, label]) => (
-              <button key={k} type="button" role="tab" aria-selected={panelTab === k} className={panelTab === k ? 'is-on' : ''} onClick={() => setPanelTab(k)}>
+              <button
+                key={k}
+                type="button"
+                role="tab"
+                aria-selected={panelTab === k}
+                className={panelTab === k ? 'is-on' : ''}
+                // folded: the icon still names the tab, and picking one opens the panel on it
+                aria-label={fold.mini ? tx(label) : undefined}
+                title={fold.mini ? tx(label) : undefined}
+                onClick={() => {
+                  setPanelTab(k);
+                  if (fold.mini) fold.setMini(false);
+                }}
+              >
                 <FaIcon name={icon} />
                 <span>{tx(label)}</span>
               </button>
@@ -801,6 +817,7 @@ export function StudioFormEditor({
             </div>
           )}
         </aside>
+        <PanelResizeHandle />
       </div>
       <DragOverlay dropAnimation={null} style={{ pointerEvents: 'none' }}>
         {draggedKind ? (
@@ -1137,7 +1154,7 @@ function StepSettings({
         <input type="text" value={step.title} maxLength={FORM_LIMITS.stepTitle} disabled={!editable} onChange={(e) => onChange({ title: e.target.value })} />
       </label>
       <label className="st-field">
-        <span>{tx('คำอธิบายใต้ชื่อ (ไม่บังคับ)')}</span>
+        <span>{tx('คำอธิบายใต้ชื่อ')}</span>
         <textarea rows={2} value={step.description ?? ''} maxLength={FORM_LIMITS.stepDescription} disabled={!editable} onChange={(e) => onChange({ description: e.target.value || undefined })} />
       </label>
 

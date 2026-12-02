@@ -31,6 +31,7 @@ import {
 import { SEEDED_SAVED_BOOKS } from '../src/data/seededSavedBooks';
 import { coreTextFromFreeBlocks } from '../src/data/eventPageConvert';
 import { BLOOD_GROUP_OPTIONS } from '../src/data/registrationForm';
+import { withOrgDefaults, withShirtCounts } from '../src/utils/shirtSets';
 import type {
   AuditLogEntry,
   ConditionalRule,
@@ -1442,7 +1443,8 @@ export function readSystemState(): SystemStatePayload {
     users,
     organizations,
     invitations,
-    events,
+    // shirts taken are counted from the entries (1 Dec 2026, src/utils/shirtSets.ts)
+    events: events.map((e) => withOrgDefaults(withShirtCounts(e, registrations), organizations)),
     registrations,
     merchOrders,
     productionInquiries,

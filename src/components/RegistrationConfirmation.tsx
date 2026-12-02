@@ -48,7 +48,7 @@ export function confirmationItems(params: {
       : []),
     { label: tx('ผู้เข้าแข่งขัน'), value: tx(reg.participantNameTh) },
     ...(category ? [{ label: tx('ระยะ'), value: tx(category.name) }] : []),
-    { label: tx('เสื้อตามสิทธิ์สมัคร'), value: `${tx('ไซส์')} ${tx(reg.shirtSize)}` },
+    { label: tx('เสื้อตามสิทธิ์สมัคร'), value: `${reg.shirtSetName ? `${reg.shirtSetName} · ` : ''}${tx('ไซส์')} ${tx(reg.shirtSize)}` },
     ...addonOrders.map((o) => ({
       label: `${tx(o.productNameTh)}${o.variantSize !== '-' ? ` · ${o.variantSize}` : ''} × ${o.quantity}`,
       value: o.merchOrderCode,

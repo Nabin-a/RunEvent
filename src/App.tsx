@@ -36,6 +36,7 @@ import {
   AuthProviderType,
   ConditionalRule,
   EventProduct,
+  EventShirtSet,
   EventStatus,
   FeeBearerPolicy,
   FormFieldPolicy,
@@ -48,6 +49,7 @@ import {
   OrganizerFieldRequest,
   OrganizerVerificationWorkflowStatus,
   OrgRole,
+  OrgSizeSet,
   PayoutBatch,
   PayoutStatus,
   PlatformProfileConfig,
@@ -118,7 +120,7 @@ import {
   PlatformSection,
 } from './components/PlatformAdminView';
 
-import { tx, txf, useI18n } from './i18n';
+import { addEnTerms, tx, txf, useI18n } from './i18n';
 import { apiRequest } from './api/client';
 import { LangSwitch } from './components/LangSwitch';
 import { DefaultAvatarImg } from './components/DefaultAvatar';
@@ -405,6 +407,12 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
   const { lang, setLang } = useI18n();
   const { theme, toggleTheme } = useTheme();
   const [sys, setSys] = useState<PersistedSystemState>(loadSystemState);
+  // event titles and organization names show in English in EN mode wherever they pass through tx
+  // (2 Dec 2026, "ห้ามข้ามภาษา ทั้งระบบ"); runs during render so the first EN paint has them
+  addEnTerms([
+    ...sys.events.map((ev): [string, string] => [ev.titleTh, ev.titleEn]),
+    ...sys.organizations.map((o): [string, string] => [o.nameTh, o.nameEn]),
+  ]);
   // Off until the server says otherwise, so production never flashes the dev tools.
   const [sandboxTools, setSandboxTools] = useState(false);
 
@@ -428,9 +436,15 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
     const ro = new ResizeObserver(apply);
     ro.observe(header);
     window.addEventListener('resize', apply);
+    // while developing, a hot update can swap the stylesheets after the header was measured (its
+    // size unchanged, so the observer stays quiet): measure again after each update (2 Dec 2026)
+    const afterUpdate = () => requestAnimationFrame(apply);
+    const hot = (import.meta as ImportMeta & { hot?: { on: (e: string, cb: () => void) => void; off?: (e: string, cb: () => void) => void } }).hot;
+    hot?.on('vite:afterUpdate', afterUpdate);
     return () => {
       ro.disconnect();
       window.removeEventListener('resize', apply);
+      hot?.off?.('vite:afterUpdate', afterUpdate);
     };
   }, []);
 
@@ -1495,6 +1509,20 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
     void syncApi('PATCH', `/api/events/${eventId}`, patch);
   };
 
+  // shirt size sets (1 Dec 2026): the server checks the role and answers with the new state
+  const handleSaveOrgSizeSets = async (orgId: string, sets: OrgSizeSet[]) => {
+    const res = await syncApi('PUT', `/api/organizations/${encodeURIComponent(orgId)}/size-sets`, { sets });
+    return { ok: Boolean(res.ok), error: res.error as string | undefined };
+  };
+  const handleSaveFinisherSets = async (eventId: string, sets: EventShirtSet[]) => {
+    const res = await syncApi('PUT', `/api/events/${encodeURIComponent(eventId)}/finisher-sets`, { sets });
+    return { ok: Boolean(res.ok), error: res.error as string | undefined };
+  };
+  const handleSaveEventShirtSets = async (eventId: string, sets: EventShirtSet[]) => {
+    const res = await syncApi('PUT', `/api/events/${encodeURIComponent(eventId)}/shirt-sets`, { sets });
+    return { ok: Boolean(res.ok), error: res.error as string | undefined };
+  };
+
   const handleSubmitOrganizerOnboarding = async (payload: {
     firstName: string;
     lastName: string;
@@ -1766,6 +1794,7 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
     forFriend?: boolean;
     emergencyContact?: string;
     shirtSize: ShirtSizeCode;
+    shirtSetId?: string;
     kitDeliveryMethod?: 'pickup_at_expo' | 'postal_shipping';
     shippingAddressSnapshot?: string;
     participantSnapshot?: RegistrationRecord['participantSnapshot'];
@@ -1793,6 +1822,7 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
         forFriend: _f,
         emergencyContact: _ec,
         shirtSize: _s,
+        shirtSetId: _ss,
         participantSnapshot: _ps,
         customAnswers: _a,
         ...order
@@ -1821,6 +1851,7 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
                 forFriend: rest.forFriend,
                 emergencyContact: rest.emergencyContact,
                 shirtSize: rest.shirtSize,
+                shirtSetId: rest.shirtSetId,
                 participantSnapshot: rest.participantSnapshot,
                 customAnswers: rest.customAnswers,
               },
@@ -3186,7 +3217,7 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
               <span className="brand-rabbit-mark" aria-hidden="true" />
               <strong className="brand-name">{tx('กระต่าย')}</strong>
             </span>
-            <span className="admin-topbar-tag">{tx('ศูนย์ควบคุม Platform Owner')}</span>
+            <span className="admin-topbar-tag">{tx('ศูนย์ควบคุมผู้ดูแลแพลตฟอร์ม')}</span>
           </div>
           {currentUser && (
             <>
@@ -3512,7 +3543,7 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
                           onClick={() => navigatePlatformAdmin()}
                         >
                           <IconShield size={15} />
-                          <span>{tx("ศูนย์ควบคุม Platform Owner")}</span>
+                          <span>{tx("ศูนย์ควบคุมผู้ดูแลแพลตฟอร์ม")}</span>
                         </button>
                       </div>
                     )}
@@ -3897,12 +3928,21 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
                       onRequestOpen={(part) => openEditor(ev.id, part)}
                       dataActions={{
                         saveSetup: (payload) => handleSaveEventSetup(ev.id, payload),
-                        saveShirts: (stocks) => handleUpdateEventShirtConfig(ev.id, { shirtStocks: stocks }),
                         saveShippingFee: async (satang) => {
                           const res = await syncApi('PATCH', `/api/events/${ev.id}`, { kitShippingFeeSatang: satang });
                           return res.ok ? { ok: true } : { ok: false, error: res.error ?? tx('บันทึกไม่สำเร็จ') };
                         },
                         saveFeeBearer: (policy) => handleUpdateFeeBearerPolicy(ev.id, policy),
+                        librarySets: sys.organizations.find((o) => o.id === ev.organizationId)?.sizeSets ?? [],
+                        saveShirtSets: (sets) => handleSaveEventShirtSets(ev.id, sets),
+                        saveFinisherSets: (sets) => handleSaveFinisherSets(ev.id, sets),
+                        manageLibrary: {
+                          orgName: sys.organizations.find((o) => o.id === ev.organizationId)?.nameTh ?? '',
+                          events: sys.events.filter((e) => e.organizationId === ev.organizationId),
+                          platformSizes: (sys.platformProfileConfig ?? DEFAULT_PLATFORM_PROFILE_CONFIG).shirtSizes,
+                          canEdit: canEditEv,
+                          onSave: (sets) => handleSaveOrgSizeSets(ev.organizationId, sets),
+                        },
                       }}
                       embedded
                       treeHost={treeHost}
@@ -4018,6 +4058,9 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
                   sys.platformProfileConfig ?? DEFAULT_PLATFORM_PROFILE_CONFIG
                 }
                 onUpdateEventShirtConfig={handleUpdateEventShirtConfig}
+                onSaveOrgSizeSets={handleSaveOrgSizeSets}
+                onSaveEventShirtSets={handleSaveEventShirtSets}
+                onSaveFinisherSets={handleSaveFinisherSets}
               />
             ) : (
               <main className="customer-container">
@@ -4025,13 +4068,12 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
                   <div className="cta-inline-row" style={{ marginBottom: '0.45rem' }}>
                     <span className="status-pill badge-danger">
                       <IconAlert size={14} />
-                      <span>{tx("ไม่มีสิทธิ์เข้าถึง (403 Forbidden)")}</span>
+                      <span>{tx("ไม่มีสิทธิ์เข้าถึง")}</span>
                     </span>
                   </div>
                   <h1>{tx("บัญชีนี้ยังไม่ได้สังกัดองค์กรผู้จัดงานวิ่ง")}</h1>
                   <p>
-                    {tx("ระบบผู้จัดงานจำกัดเฉพาะสมาชิกที่ได้รับสิทธิ์ในองค์กรผู้จัด (")}
-                    <code>OrganizationMembership</code>{tx(") เท่านั้น หากคุณได้รับรหัสคำเชิญเข้าทีม หรือต้องการยื่นขอเปิดองค์กรผู้จัดงานใหม่ สามารถดำเนินการต่อได้ที่หน้าบัญชีและความปลอดภัย")}
+                    {tx("ระบบผู้จัดงานจำกัดเฉพาะสมาชิกที่ได้รับสิทธิ์ในองค์กรผู้จัดเท่านั้น หากคุณได้รับรหัสคำเชิญเข้าทีม หรือต้องการยื่นขอเปิดองค์กรผู้จัดงานใหม่ ดำเนินการต่อได้ที่หน้าบัญชีและความปลอดภัย")}
                   </p>
                   <div className="cta-inline-row">
                     <button
@@ -4109,10 +4151,10 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
                   <div className="cta-inline-row" style={{ marginBottom: '0.45rem' }}>
                     <span className="status-pill badge-danger">
                       <IconAlert size={14} />
-                      <span>{tx("ไม่มีสิทธิ์เข้าถึงส่วนกลางแพลตฟอร์ม (403 Forbidden)")}</span>
+                      <span>{tx("ไม่มีสิทธิ์เข้าถึงส่วนกลางแพลตฟอร์ม")}</span>
                     </span>
                   </div>
-                  <h1>{tx("หน้านี้จำกัดเฉพาะผู้ดูแลระบบสูงสุดของแพลตฟอร์ม (Platform Owner)")}</h1>
+                  <h1>{tx("หน้านี้จำกัดเฉพาะผู้ดูแลระบบสูงสุดของแพลตฟอร์ม")}</h1>
                   <p>
                     {tx("บัญชีผู้จัดงานและลูกค้าทั่วไปไม่สามารถเข้าถึงศูนย์อนุมัติกลางของ กระต่าย ได้")}
                   </p>

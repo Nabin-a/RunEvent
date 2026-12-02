@@ -36,6 +36,16 @@ import {
 import { calculateFeeQuote, getCurrentTier, quoteRegistrationShipping } from '../src/utils/pricing';
 import { PRIVACY_NOTICE_VERSION } from '../src/data/privacyNotice';
 import { isOwnSelfEntry } from '../src/utils/selfEntry';
+import {
+  LEGACY_SET_ID,
+  eventShirtSets,
+  entrySetId,
+  setsForCategory,
+  shirtUsage,
+  sizeSetProblem,
+  sizeSetTypeLabel,
+  usageKey,
+} from '../src/utils/shirtSets';
 import { normalizeDetailPage, normalizePageContent } from '../src/data/eventDetailLayout';
 import { missingRequiredData } from '../src/data/eventPageConvert';
 import { answeredIndex, normalizeForm, validateAnswers, standardProblem } from '../src/data/registrationForm';
@@ -71,6 +81,7 @@ import type {
   ConditionalRule,
   CustomRegistrationField,
   EventProduct,
+  EventShirtSet,
   EventStatus,
   FeeBearerPolicy,
   FormFieldPolicy,
@@ -81,6 +92,7 @@ import type {
   OrganizerFieldRequest,
   OrganizerVerificationWorkflowStatus,
   OrgRole,
+  OrgSizeSet,
   PayoutBatch,
   PayoutStatus,
   PlatformProfileConfig,
@@ -1580,6 +1592,8 @@ interface OrderEntryInput {
   phone: string;
   emergencyContact: string;
   shirtSize: string;
+  /** the event's shirt set the size is from (1 Dec 2026); may be empty when the distance has one set */
+  shirtSetId: string;
   participantSnapshot: RegistrationRecord['participantSnapshot'];
   customAnswers: unknown;
 }
@@ -1607,7 +1621,8 @@ const entryFrom = (raw: Record<string, unknown>): OrderEntryInput => ({
   participantNameEn: String(raw.participantNameEn ?? '').slice(0, 200),
   phone: String(raw.phone ?? '').slice(0, 40),
   emergencyContact: String(raw.emergencyContact ?? '').slice(0, 300),
-  shirtSize: String(raw.shirtSize ?? ''),
+  shirtSize: String(raw.shirtSize ?? '').slice(0, 20),
+  shirtSetId: String(raw.shirtSetId ?? '').slice(0, 80),
   participantSnapshot:
     raw.participantSnapshot && typeof raw.participantSnapshot === 'object'
       ? (raw.participantSnapshot as RegistrationRecord['participantSnapshot'])
@@ -1787,8 +1802,29 @@ function bookOrderInTx(user: UserAccount | null, o: OrderInput): BookFail | Book
     dob: string;
     gender: string | null;
     shirtSize: RegistrationRecord['shirtSize'];
+    shirtSet: EventShirtSet;
+    /** the name and type booked: the event's set, or the organization's default set shown as a
+     *  tab on an event with no sets of its own (its stock stays the event's pool) */
+    shirtLabel: { id: string; name: string; type: string };
   };
   const ready: Ready[] = [];
+  // shirts: counted from the entries holding a place, per (set, size) (1 Dec 2026)
+  const shirtSets = eventShirtSets(ev);
+  // an event with no sets of its own offers its organization's default sets as the type tabs
+  // (1 Dec 2026, option A); the size must be in that set and in the event's own pool
+  const orgRowForSets = db.prepare('SELECT detail_json FROM organizations WHERE id = ?').get(ev.organizationId) as
+    | { detail_json: string }
+    | undefined;
+  const orgDefaults = shirtSets.some((st) => st.id !== LEGACY_SET_ID)
+    ? []
+    : ((orgRowForSets ? (JSON.parse(orgRowForSets.detail_json) as Organization).sizeSets : undefined) ?? []).filter((st) => st.isDefault);
+  const shirtUsed = shirtUsage(
+    shirtSets,
+    (db
+      .prepare(`SELECT detail_json FROM registrations WHERE event_id = ? AND registration_status IN ('confirmed', 'pending_payment')`)
+      .all(ev.id) as { detail_json: string }[]).map((row) => JSON.parse(row.detail_json) as RegistrationRecord),
+    ev.id
+  );
   for (const [i, e] of o.entries.entries()) {
     const cat = ev.categories.find((c) => c.id === e.categoryId);
     if (!cat) return fail(400, `${who(i)}ไม่พบระยะการแข่งขันที่เลือก`, { entryIndex: i });
@@ -1856,18 +1892,39 @@ function bookOrderInTx(user: UserAccount | null, o: OrderInput): BookFail | Book
     }
     seatsByCat.set(cat.id, catSeats + 1);
 
-    // shirts: the stock of each size, counting this order's people
+    // shirts: the set must be one of this event's, offered for this distance, and hold the size;
+    // names come from the server's copy, never from the page (1 Dec 2026)
     const shirtSize = e.shirtSize as RegistrationRecord['shirtSize'];
-    const slot = ev.shirtStocks.find((st) => st.size === shirtSize);
-    const taken = shirtsTaken.get(shirtSize) ?? 0;
-    if (slot && slot.reservedOrConfirmed + taken >= slot.total) {
-      return fail(409, many ? `${who(i)}เสื้อไซส์ ${shirtSize} หมดแล้ว เลือกไซส์อื่นแล้วลองอีกครั้ง` : 'สต็อกไซส์นี้เต็มแล้ว', {
+    const offered = setsForCategory(shirtSets, cat.id);
+    const asDefault = e.shirtSetId ? orgDefaults.find((st) => st.id === e.shirtSetId) : undefined;
+    const shirtSet = asDefault
+      ? offered[0]
+      : e.shirtSetId
+        ? offered.find((st) => st.id === e.shirtSetId)
+        : offered.length === 1
+          ? offered[0]
+          : undefined;
+    if (!shirtSet) {
+      return fail(400, `${who(i)}เลือกประเภทเสื้อของระยะ ${cat.name} อีกครั้ง`, { entryIndex: i });
+    }
+    if (asDefault && !asDefault.sizes.some((z) => z.code === shirtSize)) {
+      return fail(400, `${who(i)}ไม่มีเสื้อไซส์ ${shirtSize} ใน${asDefault.name}`, { entryIndex: i });
+    }
+    const shirtLabel = asDefault
+      ? { id: asDefault.id, name: asDefault.name, type: sizeSetTypeLabel(asDefault) }
+      : { id: shirtSet.id, name: shirtSet.name, type: sizeSetTypeLabel(shirtSet) };
+    const slot = shirtSet.sizes.find((z) => z.code === shirtSize);
+    if (!slot) return fail(400, `${who(i)}ไม่มีเสื้อไซส์ ${shirtSize} ใน${shirtLabel.name}`, { entryIndex: i });
+    const k = usageKey(shirtSet.id, shirtSize);
+    const taken = (shirtUsed.get(k) ?? 0) + (shirtsTaken.get(k) ?? 0);
+    if (taken >= slot.total) {
+      return fail(409, many ? `${who(i)}${shirtSet.name} ไซส์ ${shirtSize} หมดแล้ว เลือกไซส์อื่นแล้วลองอีกครั้ง` : `${shirtSet.name} ไซส์ ${shirtSize} หมดแล้ว`, {
         entryIndex: i,
         full: 'shirt',
       });
     }
-    shirtsTaken.set(shirtSize, taken + 1);
-    ready.push({ e, cat, answers, ageCheck, dob, gender, shirtSize });
+    shirtsTaken.set(k, (shirtsTaken.get(k) ?? 0) + 1);
+    ready.push({ e, cat, answers, ageCheck, dob, gender, shirtSize, shirtSet, shirtLabel });
   }
 
   if (o.kitByPost && !String(o.shippingAddressSnapshot ?? '').trim()) {
@@ -1946,6 +2003,9 @@ function bookOrderInTx(user: UserAccount | null, o: OrderInput): BookFail | Book
             : 'ผู้ติดต่อฉุกเฉิน 089-•••-0011')
       ),
       shirtSize: r.shirtSize,
+      shirtSetId: r.shirtLabel.id,
+      shirtSetName: r.shirtLabel.name,
+      shirtSetTypeLabel: r.shirtLabel.type,
       kitDeliveryMethod: o.kitByPost ? 'postal_shipping' : 'pickup_at_expo',
       shippingAddressSnapshot: o.shippingAddressSnapshot,
       participantSnapshot: r.e.participantSnapshot,
@@ -2032,9 +2092,6 @@ function bookOrderInTx(user: UserAccount | null, o: OrderInput): BookFail | Book
 
   upsertEventRow({
     ...ev,
-    shirtStocks: ev.shirtStocks.map((st) =>
-      shirtsTaken.has(st.size) ? { ...st, reservedOrConfirmed: st.reservedOrConfirmed + (shirtsTaken.get(st.size) ?? 0) } : st
-    ),
     products: ev.products.map((x) =>
       addonQtyByProduct.has(x.id) ? { ...x, soldCount: x.soldCount + (addonQtyByProduct.get(x.id) ?? 0) } : x
     ),
@@ -2155,20 +2212,33 @@ app.patch('/api/registrations/:id/shirt-size', (req, res) => {
     const ev = JSON.parse(evRow.detail_json) as RaceEvent;
     const oldSize = reg.shirtSize;
     if (oldSize !== newSize) {
-      const updatedReg: RegistrationRecord = { ...reg, shirtSize: newSize };
-      const updatedEv: RaceEvent = {
-        ...ev,
-        shirtStocks: ev.shirtStocks.map((st) => {
-          if (st.size === oldSize) {
-            return { ...st, reservedOrConfirmed: Math.max(0, st.reservedOrConfirmed - 1) };
-          }
-          if (st.size === newSize) {
-            return { ...st, reservedOrConfirmed: st.reservedOrConfirmed + 1 };
-          }
-          return st;
-        }),
+      // the new size must be in the entry's own set and still have a shirt left (1 Dec 2026)
+      const sets = eventShirtSets(ev);
+      const setId = entrySetId(reg, sets);
+      const set = sets.find((st) => st.id === setId);
+      const slot = set?.sizes.find((z) => z.code === newSize);
+      if (!set || !slot) {
+        db.exec('ROLLBACK');
+        return res.status(400).json({ ok: false, error: `ไม่มีไซส์ ${String(newSize)} ในชุดเสื้อของใบสมัครนี้` });
+      }
+      const used = shirtUsage(
+        sets,
+        (db
+          .prepare(`SELECT detail_json FROM registrations WHERE event_id = ? AND registration_status IN ('confirmed', 'pending_payment')`)
+          .all(ev.id) as { detail_json: string }[]).map((row) => JSON.parse(row.detail_json) as RegistrationRecord),
+        ev.id
+      );
+      if ((used.get(usageKey(set.id, newSize)) ?? 0) >= slot.total) {
+        db.exec('ROLLBACK');
+        return res.status(409).json({ ok: false, error: `${set.name} ไซส์ ${newSize} หมดแล้ว` });
+      }
+      const updatedReg: RegistrationRecord = {
+        ...reg,
+        shirtSize: newSize,
+        shirtSetId: set.id,
+        shirtSetName: reg.shirtSetName ?? set.name,
+        shirtSetTypeLabel: reg.shirtSetTypeLabel ?? sizeSetTypeLabel(set),
       };
-      upsertEventRow(updatedEv);
       upsertRegistrationRow(updatedReg);
       recordAudit(
         user,
@@ -3202,6 +3272,212 @@ app.post('/api/events', (req, res) => {
  * cannot be removed or change length, seats cannot drop below the ones taken, and a new price only
  * applies to new sign-ups (each registration keeps its own price snapshot).
  */
+/* ==================== SHIRT SIZE SETS (1 Dec 2026, docs/size-sets-plan.md) ==================== */
+const num = (v: unknown): number | null => {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : NaN;
+};
+const setFields = (raw: Record<string, unknown>) => ({
+  id: String(raw.id ?? ''),
+  name: String(raw.name ?? '').trim(),
+  type: String(raw.type ?? '') as OrgSizeSet['type'],
+  customType: raw.type === 'custom' ? String(raw.customType ?? '').trim().slice(0, 40) : undefined,
+  unit: (raw.unit === 'cm' ? 'cm' : raw.unit === 'inch' ? 'inch' : String(raw.unit ?? '')) as OrgSizeSet['unit'],
+});
+
+// the organization's library: owners and event managers of that organization only
+app.put('/api/organizations/:id/size-sets', (req, res) => {
+  const { user } = resolveSessionUser(req);
+  const oRow = db.prepare('SELECT detail_json FROM organizations WHERE id = ?').get(req.params.id) as
+    | { detail_json: string }
+    | undefined;
+  if (!oRow) return res.status(404).json({ ok: false, error: 'ไม่พบองค์กรผู้จัด' });
+  const org = JSON.parse(oRow.detail_json) as Organization;
+  if (!hasOrgRole(user, org.id, ['owner', 'event_manager'])) {
+    return res.status(403).json({ ok: false, error: 'ไม่มีสิทธิ์แก้ชุดไซซ์ขององค์กรนี้' });
+  }
+  const list = Array.isArray(req.body?.sets) ? (req.body.sets as Record<string, unknown>[]) : null;
+  if (!list) return res.status(400).json({ ok: false, error: 'ข้อมูลชุดไซซ์ไม่ถูกต้อง' });
+  if (list.length > 50) return res.status(400).json({ ok: false, error: 'คลังมีชุดไซซ์ได้ไม่เกิน 50 ชุด' });
+  const now = new Date().toISOString();
+  const before = new Map((org.sizeSets ?? []).map((s) => [s.id, s]));
+  const sets: OrgSizeSet[] = [];
+  const ids = new Set<string>();
+  for (const raw of list) {
+    const base = setFields(raw ?? {});
+    const sizes = (Array.isArray(raw?.sizes) ? (raw.sizes as Record<string, unknown>[]) : []).map((z) => ({
+      code: String(z?.code ?? '').trim(),
+      chest: num(z?.chest),
+      length: num(z?.length),
+    }));
+    const set: OrgSizeSet = { ...base, sizes, updatedAt: now, ...(raw?.isDefault === true ? { isDefault: true } : {}) };
+    const problem = sizeSetProblem(set);
+    if (problem) return res.status(400).json({ ok: false, error: problem });
+    if (ids.has(set.id)) return res.status(400).json({ ok: false, error: 'รหัสชุดไซซ์ซ้ำ' });
+    ids.add(set.id);
+    const old = before.get(set.id);
+    // an unchanged set keeps its date, so "updated" means the organizer changed it
+    sets.push(old && JSON.stringify({ ...old, updatedAt: '' }) === JSON.stringify({ ...set, updatedAt: '' }) ? old : set);
+  }
+  upsertOrganizationRow({ ...org, sizeSets: sets });
+  recordAudit(user, org.id, 'อัปเดตคลังชุดไซซ์เสื้อ', sets.map((s) => `${s.name} (${s.sizes.length})`).join(', ') || 'ไม่มีชุด');
+  return okSnapshot(res, user!.id);
+});
+
+// the event's sets: copies made from the library, with the shirts of each size
+app.put('/api/events/:id/shirt-sets', (req, res) => {
+  const { user } = resolveSessionUser(req);
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const evRow = db.prepare('SELECT detail_json FROM events WHERE id = ?').get(req.params.id) as
+      | { detail_json: string }
+      | undefined;
+    const fail = (status: number, error: string) => {
+      db.exec('ROLLBACK');
+      return res.status(status).json({ ok: false, error });
+    };
+    if (!evRow) return fail(404, 'ไม่พบงานวิ่ง');
+    const ev = JSON.parse(evRow.detail_json) as RaceEvent;
+    if (!hasOrgRole(user, ev.organizationId, ['owner', 'event_manager'], ev.id)) {
+      return fail(403, 'ไม่มีสิทธิ์แก้ข้อมูลงานนี้');
+    }
+    if (ev.status === 'completed' || ev.status === 'cancelled') {
+      return fail(409, 'งานที่จบหรือยกเลิกแล้วแก้เสื้อแข่งไม่ได้');
+    }
+    const list = Array.isArray(req.body?.sets) ? (req.body.sets as Record<string, unknown>[]) : null;
+    if (!list || list.length === 0) return fail(400, 'งานต้องมีชุดไซซ์เสื้ออย่างน้อย 1 ชุด');
+    if (list.length > 12) return fail(400, 'งานหนึ่งมีชุดไซซ์ได้ไม่เกิน 12 ชุด');
+
+    const current = eventShirtSets(ev);
+    const used = shirtUsage(
+      current,
+      (db
+        .prepare(`SELECT detail_json FROM registrations WHERE event_id = ? AND registration_status IN ('confirmed', 'pending_payment')`)
+        .all(ev.id) as { detail_json: string }[]).map((row) => JSON.parse(row.detail_json) as RegistrationRecord),
+      ev.id
+    );
+    const catIds = new Set(ev.categories.map((c) => c.id));
+    const orgRow = db.prepare('SELECT detail_json FROM organizations WHERE id = ?').get(ev.organizationId) as
+      | { detail_json: string }
+      | undefined;
+    const library = new Set(((orgRow ? (JSON.parse(orgRow.detail_json) as Organization).sizeSets : undefined) ?? []).map((s) => s.id));
+    const sets: EventShirtSet[] = [];
+    const ids = new Set<string>();
+    for (const raw of list) {
+      const base = setFields(raw ?? {});
+      const prev = current.find((s) => s.id === base.id);
+      const fromSetId = raw?.fromSetId ? String(raw.fromSetId) : prev?.fromSetId;
+      // a copy names only a set of this organization's own library (or keeps the one it had)
+      if (fromSetId && fromSetId !== prev?.fromSetId && !library.has(fromSetId)) return fail(400, 'ชุดไซซ์ต้นทางไม่ใช่ของคลังองค์กรนี้');
+      const categoryIds = (Array.isArray(raw?.categoryIds) ? (raw.categoryIds as unknown[]) : []).map(String);
+      if (categoryIds.some((c) => !catIds.has(c))) return fail(400, 'ระยะที่เลือกให้ชุดไซซ์ไม่ใช่ของงานนี้');
+      const sizes = (Array.isArray(raw?.sizes) ? (raw.sizes as Record<string, unknown>[]) : []).map((z) => {
+        const code = String(z?.code ?? '').trim();
+        return {
+          code,
+          chest: num(z?.chest),
+          length: num(z?.length),
+          total: num(z?.total) ?? 0,
+          // taken is the server's count, never the page's
+          reservedOrConfirmed: used.get(usageKey(base.id, code)) ?? 0,
+        };
+      });
+      const problem = sizeSetProblem({ ...base, sizes });
+      if (problem) return fail(400, problem);
+      if (ids.has(base.id)) return fail(400, 'รหัสชุดไซซ์ซ้ำ');
+      ids.add(base.id);
+      for (const z of sizes) {
+        if (!Number.isInteger(z.total) || z.total < 0 || z.total > 100000) return fail(400, `${base.name} ไซซ์ ${z.code}: จำนวนต้องเป็นจำนวนเต็ม 0 ขึ้นไป`);
+        if (z.total < z.reservedOrConfirmed) return fail(409, `${base.name} ไซซ์ ${z.code}: ต้องไม่ต่ำกว่าที่จองแล้ว ${z.reservedOrConfirmed} ตัว`);
+      }
+      sets.push({
+        ...base,
+        ...(fromSetId ? { fromSetId, copiedAt: raw?.fromSetId && raw.fromSetId !== prev?.fromSetId ? new Date().toISOString() : prev?.copiedAt ?? (raw?.copiedAt ? String(raw.copiedAt) : undefined) } : {}),
+        ...(categoryIds.length > 0 ? { categoryIds } : {}),
+        sizes,
+      });
+    }
+    // a set or size that holds a booking stays (its entries point at it)
+    for (const s of current)
+      for (const z of s.sizes) {
+        const n = used.get(usageKey(s.id, z.code)) ?? 0;
+        if (n === 0) continue;
+        const kept = sets.find((x) => x.id === s.id);
+        if (!kept) return fail(409, `ชุด ${s.name} มีคนจองแล้ว ${n} ตัว เอาออกจากงานไม่ได้`);
+        if (!kept.sizes.some((x) => x.code === z.code)) return fail(409, `${s.name} ไซซ์ ${z.code} มีคนจองแล้ว ${n} ตัว ลบหรือเปลี่ยนชื่อไม่ได้`);
+      }
+    upsertEventRow({ ...ev, shirtSets: sets });
+    db.exec('COMMIT');
+    recordAudit(
+      user,
+      ev.organizationId,
+      `อัปเดตชุดไซซ์เสื้อของงาน ${ev.code}`,
+      sets.map((s) => `${s.name}: ${s.sizes.map((z) => `${z.code}:${z.total}`).join(', ')}`).join(' / '),
+      ev.id
+    );
+    return okSnapshot(res, user!.id);
+  } catch (err) {
+    if (db.isTransaction) db.exec('ROLLBACK');
+    console.error(err);
+    return res.status(500).json({ ok: false, error: 'บันทึกชุดไซซ์ไม่สำเร็จ กรุณาลองอีกครั้ง' });
+  }
+});
+
+// the Finisher shirt's own sets (2 Dec 2026): copies from the library, measurement tables only, no
+// stock (the Finisher shirt has no count), separate from the race shirt's sets
+app.put('/api/events/:id/finisher-sets', (req, res) => {
+  const { user } = resolveSessionUser(req);
+  const evRow = db.prepare('SELECT detail_json FROM events WHERE id = ?').get(req.params.id) as { detail_json: string } | undefined;
+  if (!evRow) return res.status(404).json({ ok: false, error: 'ไม่พบงานวิ่ง' });
+  const ev = JSON.parse(evRow.detail_json) as RaceEvent;
+  if (!hasOrgRole(user, ev.organizationId, ['owner', 'event_manager'], ev.id)) {
+    return res.status(403).json({ ok: false, error: 'ไม่มีสิทธิ์แก้ข้อมูลงานนี้' });
+  }
+  if (ev.status === 'completed' || ev.status === 'cancelled') {
+    return res.status(409).json({ ok: false, error: 'งานที่จบหรือยกเลิกแล้วแก้เสื้อ Finisher ไม่ได้' });
+  }
+  const list = Array.isArray(req.body?.sets) ? (req.body.sets as Record<string, unknown>[]) : null;
+  if (!list) return res.status(400).json({ ok: false, error: 'ข้อมูลชุดไซซ์ไม่ถูกต้อง' });
+  if (list.length > 12) return res.status(400).json({ ok: false, error: 'เสื้อ Finisher มีชุดไซซ์ได้ไม่เกิน 12 ชุด' });
+  const orgRow = db.prepare('SELECT detail_json FROM organizations WHERE id = ?').get(ev.organizationId) as { detail_json: string } | undefined;
+  const library = new Set(((orgRow ? (JSON.parse(orgRow.detail_json) as Organization).sizeSets : undefined) ?? []).map((s) => s.id));
+  const before = ev.finisherSets ?? [];
+  const catIds = new Set(ev.categories.map((c) => c.id));
+  const sets: EventShirtSet[] = [];
+  const ids = new Set<string>();
+  for (const raw of list) {
+    const base = setFields(raw ?? {});
+    const prev = before.find((s) => s.id === base.id);
+    const fromSetId = raw?.fromSetId ? String(raw.fromSetId) : prev?.fromSetId;
+    if (fromSetId && fromSetId !== prev?.fromSetId && !library.has(fromSetId)) {
+      return res.status(400).json({ ok: false, error: 'ชุดไซซ์ต้นทางไม่ใช่ของคลังองค์กรนี้' });
+    }
+    const categoryIds = (Array.isArray(raw?.categoryIds) ? (raw.categoryIds as unknown[]) : []).map(String);
+    if (categoryIds.some((c) => !catIds.has(c))) return res.status(400).json({ ok: false, error: 'ระยะที่เลือกให้ชุดไซซ์ไม่ใช่ของงานนี้' });
+    const sizes = (Array.isArray(raw?.sizes) ? (raw.sizes as Record<string, unknown>[]) : []).map((z) => ({
+      code: String(z?.code ?? '').trim(),
+      chest: num(z?.chest),
+      length: num(z?.length),
+      total: 0,
+      reservedOrConfirmed: 0,
+    }));
+    const problem = sizeSetProblem({ ...base, sizes });
+    if (problem) return res.status(400).json({ ok: false, error: problem });
+    if (ids.has(base.id)) return res.status(400).json({ ok: false, error: 'รหัสชุดไซซ์ซ้ำ' });
+    ids.add(base.id);
+    sets.push({
+      ...base,
+      ...(fromSetId ? { fromSetId, copiedAt: fromSetId !== prev?.fromSetId ? new Date().toISOString() : prev?.copiedAt } : {}),
+      ...(categoryIds.length > 0 ? { categoryIds } : {}),
+      sizes,
+    });
+  }
+  upsertEventRow({ ...ev, finisherSets: sets });
+  recordAudit(user, ev.organizationId, `อัปเดตชุดไซซ์เสื้อ Finisher ของงาน ${ev.code}`, sets.map((s) => `${s.name} (${s.sizes.length})`).join(', ') || 'ไม่มีชุด', ev.id);
+  return okSnapshot(res, user!.id);
+});
+
 app.put('/api/events/:id/setup', (req, res) => {
   const { user } = resolveSessionUser(req);
   const evRow = db.prepare('SELECT detail_json FROM events WHERE id = ?').get(req.params.id) as

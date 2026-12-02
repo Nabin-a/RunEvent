@@ -2,12 +2,13 @@
  * Event data behind the system parts of the sign-up form, edited from the form editor's panel
  * (30 Nov 2026, user request "ทำให้แก้ไขข้อมูลได้หมดทุกอย่าง" — everything in the form plus the
  * event data it shows). Each part saves through the same server checks as its own menu:
- * distances / prices / seats → `PUT /api/events/:id/setup`, shirt sizes → the shirt settings,
+ * distances / prices / seats → `PUT /api/events/:id/setup`, shirt sets → `PUT /api/events/:id/shirt-sets`,
  * kit shipping fee and who pays the service fee → the event settings. Souvenirs are products of
  * the event shop, so the panel lists them and opens the shop menu.
  */
 import { useState } from 'react';
-import type { FeeBearerPolicy, RaceEvent, ShirtStock } from '../../types';
+import type { EventShirtSet, FeeBearerPolicy, OrgSizeSet, RaceEvent } from '../../types';
+import { EventShirtSetsEditor } from '../EventShirtSetsEditor';
 import { tx, txf } from '../../i18n';
 import { FaIcon } from '../FaIcon';
 import { FeeBearerPicker } from '../FeeBearerPicker';
@@ -29,14 +30,18 @@ type Result = { ok: boolean; error?: string };
 
 export interface FormDataActions {
   saveSetup: (payload: EventSetupInput) => Promise<Result>;
-  saveShirts: (stocks: ShirtStock[]) => void;
   saveShippingFee: (satang: number) => Promise<Result>;
   saveFeeBearer: (policy: FeeBearerPolicy) => void;
+  /** shirt size sets (1 Dec 2026): the organization's library and saving the event's copies */
+  librarySets?: OrgSizeSet[];
+  saveShirtSets?: (sets: EventShirtSet[]) => Promise<Result>;
+  /** the Finisher shirt's own sets (2 Dec 2026) */
+  saveFinisherSets?: (sets: EventShirtSet[]) => Promise<Result>;
+  /** the organization's library in a dialog over the editor (1 Dec 2026) */
+  manageLibrary?: React.ComponentProps<typeof EventShirtSetsEditor>['libraryManager'];
 }
 
-export type FormDataPart = 'category' | 'participant' | 'shirts' | 'souvenir' | 'delivery' | 'review' | 'pay';
-
-const SIZE_ORDER = ['XS', 'S', 'M', 'L', 'XL', '2XL', '3XL', '4XL', '5XL'];
+export type FormDataPart = 'category' | 'participant' | 'shirts' | 'finisher' | 'souvenir' | 'delivery' | 'review' | 'pay';
 
 export function FormDataPanel({
   event,
@@ -58,7 +63,39 @@ export function FormDataPanel({
         <FaIcon name="database" /> {tx('ข้อมูลงานในส่วนนี้')}
       </p>
       {part === 'category' && <Distances event={event} editable={editable} actions={actions} onOpenSection={onOpenSection} />}
-      {(part === 'participant' || part === 'shirts') && <Shirts event={event} editable={editable} actions={actions} />}
+      {/* the shirt sets offered (add from the library, which distances); the stock per size is edited
+          on the "เสื้อและของที่ได้รับ" page (1 Dec 2026 user requests "เอากลับมาก่อน", then
+          "เอาออกเฉพาะตารางยกเว้นปุ่มเพิ่มชุดจากคลัง") */}
+      {(part === 'participant' || part === 'shirts') && actions?.saveShirtSets && (
+        <div className="fdp-block">
+          <p className="fdp-label">{tx('เสื้อแข่ง: ชุดไซซ์')}</p>
+          <EventShirtSetsEditor
+            event={event}
+            library={actions.librarySets ?? []}
+            canEdit={editable}
+            compact
+            hideStock
+            onSave={actions.saveShirtSets}
+            onOpenLibrary={() => onOpenSection('org_size_sets')}
+            libraryManager={actions.manageLibrary}
+          />
+        </div>
+      )}
+      {(part === 'participant' || part === 'finisher') && actions?.saveFinisherSets && (
+        <div className="fdp-block">
+          <p className="fdp-label">{tx('เสื้อ Finisher: ชุดไซซ์')}</p>
+          <EventShirtSetsEditor
+            event={event}
+            library={actions.librarySets ?? []}
+            canEdit={editable}
+            compact
+            kind="finisher"
+            onSave={actions.saveFinisherSets}
+            onOpenLibrary={() => onOpenSection('org_size_sets')}
+            libraryManager={actions.manageLibrary}
+          />
+        </div>
+      )}
       {part === 'souvenir' && <Souvenirs event={event} onOpenSection={onOpenSection} />}
       {part === 'delivery' && <Shipping event={event} editable={editable} actions={actions} />}
       {(part === 'review' || part === 'pay') && (
@@ -189,80 +226,6 @@ function Distances({
         )}
       </div>
       <p className="fdp-note">{tx('ระยะที่มีคนสมัครแล้วลบหรือแก้ระยะทางไม่ได้ และลดจำนวนรับต่ำกว่าคนที่สมัครแล้วไม่ได้')}</p>
-    </div>
-  );
-}
-
-function Shirts({ event, editable, actions }: { event: RaceEvent; editable: boolean; actions?: FormDataActions }) {
-  const start = () => event.shirtStocks.map((s) => ({ ...s, text: String(s.total) }));
-  const [rows, setRows] = useState(start);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const dirty = rows.some((r, i) => r.text !== String(event.shirtStocks[i]?.total)) || rows.length !== event.shirtStocks.length;
-  const missing = SIZE_ORDER.filter((s) => !rows.some((r) => r.size === s));
-  const save = () => {
-    if (!actions) return;
-    const bad = rows.find((r) => {
-      const n = parseCount(r.text);
-      return !Number.isInteger(n) || n < r.reservedOrConfirmed;
-    });
-    if (bad) {
-      setMsg({ ok: false, text: txf('ไซซ์ {0}: ใส่จำนวนเต็ม ไม่ต่ำกว่าที่จองแล้ว {1} ตัว', bad.size, bad.reservedOrConfirmed) });
-      return;
-    }
-    actions.saveShirts(rows.map(({ size, reservedOrConfirmed, text }) => ({ size, reservedOrConfirmed, total: parseCount(text) })));
-    setMsg({ ok: true, text: tx('บันทึกแล้ว') });
-  };
-  return (
-    <div className="fdp-block">
-      <p className="fdp-label">{tx('เสื้อแข่ง: จำนวนเปิดจองต่อไซซ์')}</p>
-      <ul className="fdp-rows fdp-sizes">
-        {rows.map((r, i) => (
-          <li key={r.size}>
-            <label className="fdp-mini">
-              <span>
-                {r.size}
-                {r.reservedOrConfirmed > 0 && <small> · {txf('จองแล้ว {0}', r.reservedOrConfirmed)}</small>}
-              </span>
-              <input
-                className="fdp-in"
-                inputMode="numeric"
-                value={r.text}
-                readOnly={!editable}
-                onChange={(e) => {
-                  setMsg(null);
-                  setRows((rs) => rs.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)));
-                }}
-              />
-            </label>
-          </li>
-        ))}
-      </ul>
-      {editable && missing.length > 0 && (
-        <div className="fdp-add-sizes">
-          {missing.map((s) => (
-            <button
-              key={s}
-              type="button"
-              className="fdp-chip"
-              onClick={() => setRows((rs) => [...rs, { size: s as ShirtStock['size'], total: 0, reservedOrConfirmed: 0, text: '0' }])}
-            >
-              <FaIcon name="plus" /> {s}
-            </button>
-          ))}
-        </div>
-      )}
-      {msg && (
-        <p className={`fdp-msg ${msg.ok ? 'is-ok' : 'is-err'}`} role="status">
-          {msg.text}
-        </p>
-      )}
-      {editable && (
-        <div className="fdp-actions">
-          <button type="button" className="btn-primary" disabled={!dirty} onClick={save}>
-            {tx('บันทึก')}
-          </button>
-        </div>
-      )}
     </div>
   );
 }

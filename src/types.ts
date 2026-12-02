@@ -408,6 +408,8 @@ export interface Organization {
   province: string;
   verificationStatus: 'verified' | 'pending_review' | 'suspended';
   workflowStatus?: OrganizerVerificationWorkflowStatus;
+  /** the organization's own shirt size tables, reused by its events (1 Dec 2026); members only */
+  sizeSets?: OrgSizeSet[];
   referenceNumber?: string;
   orgType?: OrganizationType;
   businessRegNumber?: string;
@@ -498,6 +500,44 @@ export interface ShirtStock {
   size: ShirtSizeCode;
   total: number;
   reservedOrConfirmed: number;
+}
+
+/* shirt size sets (1 Dec 2026, docs/size-sets-plan.md) */
+export type SizeSetType = 'men' | 'women' | 'kids' | 'unisex' | 'custom';
+export type SizeSetUnit = 'inch' | 'cm';
+export interface SizeSetSize {
+  code: string;
+  chest: number | null;
+  length: number | null;
+}
+/** a size table in the organization's library, reused by its own events only */
+export interface OrgSizeSet {
+  id: string;
+  name: string;
+  type: SizeSetType;
+  /** the organizer's own name for the type when `type` is 'custom' */
+  customType?: string;
+  unit: SizeSetUnit;
+  sizes: SizeSetSize[];
+  updatedAt: string;
+  /** offered by every event of the organization that has no sets of its own (1 Dec 2026, user
+   *  picked option A of output/size-tabs-mockup) */
+  isDefault?: boolean;
+}
+/** a copy of a library set inside an event, with the shirts of each size */
+export interface EventShirtSet {
+  id: string;
+  /** the library set it was copied from, and when */
+  fromSetId?: string;
+  copiedAt?: string;
+  name: string;
+  type: SizeSetType;
+  customType?: string;
+  unit: SizeSetUnit;
+  /** distances that offer this set; empty or missing = every distance */
+  categoryIds?: string[];
+  /** reservedOrConfirmed is counted by the server from the entries, never taken from a page */
+  sizes: (SizeSetSize & { total: number; reservedOrConfirmed: number })[];
 }
 
 export interface ReadinessCheck {
@@ -1053,6 +1093,16 @@ export interface RaceEvent {
   highlights: string[];
   categories: RaceCategory[];
   shirtStocks: ShirtStock[];
+  /** shirt size sets of the event (copies from the organization's library, 1 Dec 2026); missing =
+   *  one set made from shirtStocks (see src/utils/shirtSets.ts) */
+  shirtSets?: EventShirtSet[];
+  /** the Finisher shirt's own size sets, separate from the race shirt (2 Dec 2026, user request
+   *  "อยากให้ไซส์เสื้อแข่งกับเสื้อ finisher แยกออกจากกัน"); no stock is counted for them, so every
+   *  size has total 0 / reserved 0; missing = the standard ชาย / หญิง / เด็ก tabs */
+  finisherSets?: EventShirtSet[];
+  /** derived by the server, not stored: the organization's default size sets, for an event with
+   *  no sets of its own (the type tabs of the form; the stock stays the event's own) */
+  defaultSizeSets?: OrgSizeSet[];
   customSizeChart?: Record<string, ShirtSizeMeasurement>;
   products: EventProduct[];
   customFields?: CustomRegistrationField[];
@@ -1092,6 +1142,11 @@ export interface RegistrationRecord {
   phoneMasked: string;
   emergencyContact: string;
   shirtSize: ShirtSizeCode;
+  /** the event's shirt set the size belongs to, and its name and type as shown when booked
+   *  (1 Dec 2026); older entries have none and count against the event's first set */
+  shirtSetId?: string;
+  shirtSetName?: string;
+  shirtSetTypeLabel?: string;
   kitDeliveryMethod?: 'pickup_at_expo' | 'postal_shipping';
   shippingAddressSnapshot?: string;
   /** place in a group order (1 = the order's first entry, which carries the postage and the

@@ -722,6 +722,12 @@ export function RunnerFormPreview({
     const raw = JSON.stringify([
       event.categories,
       event.shirtStocks,
+      // the shirt size sets shown as the tabs (2 Dec 2026, user report: saving the Finisher sets
+      // did not show in the preview until the page was reloaded)
+      event.shirtSets,
+      event.finisherSets,
+      event.defaultSizeSets,
+      event.shirtUnisex,
       event.products,
       event.kitShippingFeeSatang,
       event.feeBearerPolicy,
@@ -1014,7 +1020,7 @@ function OwnStepHead({
         value={step.description ?? ''}
         maxLength={FORM_LIMITS.stepDescription}
         aria-label={tx('คำอธิบายขั้นตอน')}
-        placeholder={tx('คำอธิบายสั้น ๆ ว่าขั้นนี้ถามอะไร (ไม่บังคับ)')}
+        placeholder={tx('คำอธิบายสั้น ๆ ว่าขั้นนี้ถามอะไร')}
         disabled={!canEdit}
         onChange={(e) => onChange({ description: e.target.value || undefined })}
       />
@@ -1141,7 +1147,7 @@ export function QuestionCard({
             )}
             {configurable && <span className="fe-badge">{tx('ปรับได้เฉพาะบังคับตอบ')}</span>}
             {answers > 0 && <span className="fe-badge">{txf('มีคนตอบ {0}', answers)}</span>}
-            {f.approval === 'pending' && <span className="fe-badge is-warn">{tx('รอ Platform Owner อนุมัติ')}</span>}
+            {f.approval === 'pending' && <span className="fe-badge is-warn">{tx('รอผู้ดูแลแพลตฟอร์มอนุมัติ')}</span>}
             {f.hidden && <span className="fe-badge">{tx('ซ่อนอยู่')}</span>}
             {(f.categoryCodes?.length ?? 0) > 0 && (
               <span className="fe-badge">
@@ -1200,7 +1206,7 @@ export function QuestionCard({
 
           {!content && (
             <label>
-              <span className="fe-label">{tx('คำอธิบายใต้คำถาม (ไม่บังคับ)')}</span>
+              <span className="fe-label">{tx('คำอธิบายใต้คำถาม')}</span>
               <input type="text" value={f.descriptionTh ?? ''} maxLength={FORM_LIMITS.description} disabled={!editable} onChange={(e) => onChange({ descriptionTh: e.target.value || undefined })} />
             </label>
           )}
@@ -1256,7 +1262,7 @@ export function QuestionCard({
               />
               <label className="checkbox-row">
                 <input type="checkbox" checked={f.isSensitive} disabled={!editable} onChange={(e) => onChange({ isSensitive: e.target.checked })} />
-                <span>{tx('ข้อมูลอ่อนไหว (สุขภาพ เลขเอกสาร) — ต้องรอ Platform Owner อนุมัติก่อนถามจริง และเจ้าหน้าที่หน้างานไม่เห็นคำตอบ')}</span>
+                <span>{tx('ข้อมูลอ่อนไหว (สุขภาพ เลขเอกสาร) — ต้องรอผู้ดูแลแพลตฟอร์มอนุมัติก่อนถามจริง และเจ้าหน้าที่หน้างานไม่เห็นคำตอบ')}</span>
               </label>
             </details>
           )}

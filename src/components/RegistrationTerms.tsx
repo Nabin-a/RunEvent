@@ -146,8 +146,8 @@ function RulesText({ event, organization }: { event: RaceEvent; organization?: O
       <h4>{tx('การรับอุปกรณ์')}</h4>
       <p>
         {event.kitPickupWindow
-          ? txf('รับ Race Kit ตามช่วงเวลา: {0} แสดง QR Token ของใบสมัครเพื่อรับ', tx(event.kitPickupWindow))
-          : tx('ผู้จัดจะแจ้งวันและเวลารับ Race Kit แสดง QR Token ของใบสมัครเพื่อรับ')}
+          ? txf('รับชุดแข่งตามช่วงเวลา: {0} แสดง QR ของใบสมัครเพื่อรับ', tx(event.kitPickupWindow))
+          : tx('ผู้จัดจะแจ้งวันและเวลารับชุดแข่ง แสดง QR ของใบสมัครเพื่อรับ')}
       </p>
       <h4>{tx('ความปลอดภัย')}</h4>
       <ul>

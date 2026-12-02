@@ -770,22 +770,6 @@
 }
 .fdp-in[readonly] { background: var(--bg-subtle); color: var(--ink-secondary); }
 .fdp-in:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
-.fdp-sizes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.fdp-add-sizes { display: flex; flex-wrap: wrap; gap: 0.3rem; }
-.fdp-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  min-height: 2rem;
-  padding: 0 0.6rem;
-  border: 1px dashed var(--line-medium);
-  border-radius: var(--radius-pill);
-  background: var(--bg-surface);
-  color: var(--ink-secondary);
-  font: inherit;
-  font-size: 0.75rem;
-  cursor: pointer;
-}
 .fdp-products li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 0.5rem; font-size: 0.8125rem; }
 .fdp-products small { grid-column: 1 / -1; color: var(--ink-secondary); }
 .fdp-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.4rem; }
@@ -990,3 +974,124 @@
 /* a system step's lock, right after its name (30 Nov 2026): it keeps its place, no grip */
 .st-lock { display: inline-flex; align-items: center; margin-left: 0.4rem; font-size: 0.7em; vertical-align: 0.05em; color: inherit; opacity: 0.55; }
 .st-move[hidden] { display: none !important; }
+
+/* ---------- the right panel folds like the left menu (1 Dec 2026, user request) ----------
+   Only the fold button changes it: no dragging the edge with the mouse. Open, the panel keeps
+   its own fixed width (never wider, so the preview stays readable); folded, it is a strip of
+   tab icons and every word is hidden at once, so no text is ever squeezed or broken. */
+.st-panel-fold {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.5rem;
+  min-height: 40px;
+  margin: 0.5rem 0.5rem 0;
+  padding: 0 0.6rem;
+  border: 1px solid var(--line-light);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
+  font: inherit;
+  font-size: 0.8125rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.st-panel-fold:hover { background: var(--bg-subtle); color: var(--ink-primary); }
+.st-panel-fold:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+.st-editor .st-panel.is-page .st-ptabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.st-editor .st-panel.is-page .st-panel-fold { margin: 0; }
+.st-editor .st-panel.is-tabbed .st-ptabs { margin-top: 0.5rem; }
+
+/* the panel sits beside the preview from 900px of editor width (see "Roomier right panel") */
+@container studio (min-width: 900px) {
+  .st-editor .st-layout.is-panel-mini .st-form { grid-template-columns: minmax(0, 1fr) 56px; }
+  .st-editor .st-panel.is-mini { overflow: hidden; }
+  .st-editor .st-panel.is-mini > :not(.st-panel-fold):not(.st-ptabs) { display: none; }
+  .st-editor .st-panel.is-mini .st-panel-fold { justify-content: center; margin: 0.4rem; padding: 0; }
+  .st-editor .st-panel.is-mini .st-ptabs {
+    position: static;
+    display: grid;
+    grid-template-columns: 1fr;
+    margin: 0;
+    border-bottom: 0;
+    border-radius: 0;
+  }
+  .st-editor .st-panel.is-mini .st-ptabs button {
+    min-height: 44px;
+    padding: 0;
+    border-bottom: 0;
+    border-left: 2px solid transparent;
+  }
+  .st-editor .st-panel.is-mini .st-ptabs button[aria-selected='true'] { border-left-color: var(--brand); color: var(--ink-primary); }
+  .st-editor .st-panel.is-mini .st-ptabs button > span { display: none; }
+}
+/* narrow editors put the panel under the preview, open: nothing to fold there */
+@container studio (max-width: 899.98px) {
+  .st-panel-fold { display: none; }
+}
+
+/* ---------- the right panel's head stays put, and the panel can be dragged wider ----------
+   (2 Dec 2026, user request "ทำให้ sidebar ด้านขวาปุ่มย่อเป็น sticky เหมือนกันและทำให้สามารถขยาย
+   scale tab ได้แต่ห้ามกว้างเกินจนเบียด preview จนมองไม่เห็น"). The fold button is a bar on top
+   of the panel that sticks while the panel scrolls, with the tabs sticking right under it. The
+   drag only widens the panel from its own width (no text is ever squeezed), and the preview
+   keeps at least 560px whatever the window does. */
+@container studio (min-width: 900px) {
+  .st-editor .st-panel:not(.is-mini) > .st-panel-fold {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    margin: 0;
+    min-height: 40px;
+    border: 0;
+    border-bottom: 1px solid var(--line-light);
+    border-radius: 10px 10px 0 0;
+    background: var(--bg-surface);
+  }
+  .st-editor .st-panel:not(.is-mini) > .st-panel-fold:hover { background: var(--bg-subtle); }
+  .st-editor .st-panel.is-tabbed:not(.is-mini) .st-ptabs,
+  .st-editor .st-panel.is-page:not(.is-mini) .st-ptabs {
+    top: 40px;
+    margin-top: 0;
+    border-radius: 0;
+  }
+  .st-editor .st-panel.is-page:not(.is-mini) .st-ptabs { position: sticky; z-index: 2; background: var(--bg-surface); }
+  .st-editor .st-panel.is-mini > .st-panel-fold { position: sticky; top: 0; z-index: 3; }
+
+  .st-editor .st-form { position: relative; }
+  .st-editor .st-layout:not(.is-panel-mini) .st-form[style*='--st-panel-w'] {
+    grid-template-columns: minmax(0, 1fr) clamp(340px, var(--st-panel-w), max(340px, calc(100% - 560px)));
+  }
+  .st-panel-resize {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    z-index: 4;
+    width: 10px;
+    cursor: col-resize;
+    touch-action: none;
+  }
+  .st-panel-resize::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 3px;
+    width: 4px;
+    height: 44px;
+    border-radius: var(--radius-pill);
+    background: var(--line-strong, var(--line-light));
+    transform: translateY(-50%);
+    opacity: 0;
+    transition: opacity 150ms ease;
+  }
+  .st-panel-resize:hover::after,
+  .st-panel-resize:focus-visible::after,
+  .is-st-resizing .st-panel-resize::after { opacity: 1; background: var(--brand); }
+  .st-panel-resize:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; border-radius: var(--radius-sm); }
+}
+@container studio (max-width: 899.98px) {
+  .st-panel-resize { display: none; }
+}
+/* while dragging: no text selection, and the preview frame does not swallow the pointer */
+.is-st-resizing { cursor: col-resize; user-select: none; }
+.is-st-resizing iframe { pointer-events: none; }

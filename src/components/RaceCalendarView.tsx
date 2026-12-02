@@ -17,11 +17,11 @@ type DistanceBucket = 'all' | 'fun' | 'mini' | 'half' | 'full' | 'trail';
 
 const DISTANCE_BUCKETS: Array<[DistanceBucket, string]> = [
   ['all', 'ทุกระยะ'],
-  ['fun', 'Fun Run ≤ 5 km'],
-  ['mini', 'Mini 10 km'],
-  ['half', 'Half 21.1 km'],
-  ['full', 'Marathon 42.2 km+'],
-  ['trail', 'Trail'],
+  ['fun', 'ฟันรัน ไม่เกิน 5 กม.'],
+  ['mini', 'มินิ 10 กม.'],
+  ['half', 'ฮาล์ฟ 21.1 กม.'],
+  ['full', 'มาราธอน 42.2 กม. ขึ้นไป'],
+  ['trail', 'เทรล'],
 ];
 
 function inBucket(ev: RaceEvent, bucket: DistanceBucket): boolean {

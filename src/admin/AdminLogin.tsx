@@ -32,9 +32,9 @@ export function AdminLogin({ onSubmit }: { onSubmit: (email: string, password: s
         <span className="admin-login-icon" aria-hidden="true">
           <IconShield size={28} />
         </span>
-        <h1>{tx('ศูนย์ควบคุม Platform Owner')}</h1>
+        <h1>{tx('ศูนย์ควบคุมผู้ดูแลแพลตฟอร์ม')}</h1>
         <p className="muted-block">
-          {tx('ระบบแยกจากเว็บไซต์หลัก ต้องเข้าสู่ระบบที่นี่ด้วยบัญชี Platform Owner เท่านั้น')}
+          {tx('ระบบแยกจากเว็บไซต์หลัก ต้องเข้าสู่ระบบที่นี่ด้วยบัญชีผู้ดูแลแพลตฟอร์มเท่านั้น')}
         </p>
         <div className="form-row">
           <label htmlFor="admin-email">{tx('อีเมล')}</label>

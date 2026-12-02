@@ -247,7 +247,7 @@ export function EventDataPieceView({ item, ctx, preview }: { item: EventPageItem
         <dl className="data-piece data-facts">
           <div>
             <dt>
-              <FaIcon name="box-open" /> {tx('รับ Race Kit')}
+              <FaIcon name="box-open" /> {tx('รับชุดแข่ง')}
             </dt>
             <dd>{ev.kitPickupWindow ? tx(ev.kitPickupWindow) : tx('ผู้จัดจะแจ้งวันและเวลา')}</dd>
           </div>

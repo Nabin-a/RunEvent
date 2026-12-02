@@ -301,8 +301,9 @@ export function ShirtGallery({
             </tr>
           </thead>
           <tbody>
-            {/* sold-out sizes are hidden (26 Nov 2026, user request) */}
-            {current.sizes.filter((s) => s.left > 0).map((s) => {
+            {/* every size is shown, a sold-out one tagged "หมดแล้ว" and not pickable (2 Dec 2026,
+                user request "แสดง size ต่อให้จะมีหรือหมด"; was hidden since 26 Nov 2026) */}
+            {current.sizes.map((s) => {
               const out = s.left <= 0;
               const isSel = s.size === size;
               const id = `${idPrefix}-size-${current.id}-${s.size}`;

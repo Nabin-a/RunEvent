@@ -16,6 +16,7 @@ import { StudioFormEditor, type FlowForm } from './studio/StudioFormEditor';
 import { StudioPageEditor, blockKeyOf, livePage, pageRows, pageStart, type PageSel } from './studio/StudioPageEditor';
 import type { StudioLayer } from './OrganizerNav';
 import type { FormDataActions } from './studio/FormDataPanel';
+import { PANEL_MINI_KEY, PANEL_WIDTH_KEY, PanelFoldContext } from './studio/panelFold';
 import '../studio.css';
 
 /**
@@ -204,7 +205,43 @@ export function EventStudio({
   const [layoutLocked, setLayoutLocked] = useState(false);
   // the menu on the left and the panel on the right can be folded away (WordPress-style editor page)
   const [treeShown, setTreeShown] = useState(true);
-  const [panelShown, setPanelShown] = useState(true);
+  // the right panel folds to a strip of tab icons like the left menu, remembered in this browser
+  // (1 Dec 2026, user request)
+  const [panelMini, setPanelMiniState] = useState(() => {
+    try {
+      return window.localStorage.getItem(PANEL_MINI_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const setPanelMini = (mini: boolean) => {
+    setPanelMiniState(mini);
+    try {
+      window.localStorage.setItem(PANEL_MINI_KEY, mini ? '1' : '0');
+    } catch {
+      // blocked storage: folding still works for this visit
+    }
+  };
+  const panelShown = !panelMini;
+  /* the open panel can be dragged wider (2 Dec 2026, user request): never narrower than its own
+     width, and the CSS keeps the preview wide enough to read; remembered in this browser */
+  const [panelWidth, setPanelWidthState] = useState<number | null>(() => {
+    try {
+      const n = Number(window.localStorage.getItem(PANEL_WIDTH_KEY));
+      return Number.isFinite(n) && n > 0 ? n : null;
+    } catch {
+      return null;
+    }
+  });
+  const setPanelWidth = (w: number | null) => {
+    setPanelWidthState(w);
+    try {
+      if (w === null) window.localStorage.removeItem(PANEL_WIDTH_KEY);
+      else window.localStorage.setItem(PANEL_WIDTH_KEY, String(Math.round(w)));
+    } catch {
+      // blocked storage: the width still holds for this visit
+    }
+  };
   useEffect(() => onPart?.(part), [part, onPart]);
   // the left bar is shown from 48rem up (organizer-nav.css); below that the menu stays in the editor
   const [wide, setWide] = useState(() => typeof window === 'undefined' || window.matchMedia('(min-width: 48rem)').matches);
@@ -710,9 +747,9 @@ export function EventStudio({
             type="button"
             className="pe-icon-btn"
             aria-pressed={panelShown}
-            aria-label={tx(panelShown ? 'ซ่อนแผงตั้งค่า' : 'แสดงแผงตั้งค่า')}
-            title={tx(panelShown ? 'ซ่อนแผงตั้งค่า' : 'แสดงแผงตั้งค่า')}
-            onClick={() => setPanelShown(!panelShown)}
+            aria-label={tx(panelShown ? 'ย่อแผงด้านขวา' : 'ขยายแผงด้านขวา')}
+            title={tx(panelShown ? 'ย่อแผงด้านขวา' : 'ขยายแผงด้านขวา')}
+            onClick={() => setPanelMini(panelShown)}
           >
             <FaIcon name="sliders" />
           </button>
@@ -733,7 +770,8 @@ export function EventStudio({
         {!embedded && statusEl}
       </div>
 
-      <div className={`st-layout${mobileTree ? ' is-tree-open' : ''}${treeShown && !hosted ? '' : ' is-tree-off'}${panelShown ? '' : ' is-panel-off'}`}>
+      <PanelFoldContext.Provider value={{ mini: panelMini, setMini: setPanelMini, width: panelWidth, setWidth: setPanelWidth }}>
+      <div className={`st-layout${mobileTree ? ' is-tree-open' : ''}${treeShown && !hosted ? '' : ' is-tree-off'}${panelShown ? '' : ' is-panel-mini'}`}>
         {hosted ? createPortal(tree, treeHost!) : tree}
         {part === 'page' && pageSel === 'media' ? (
           <div className="st-media">{media}</div>
@@ -766,6 +804,7 @@ export function EventStudio({
           />
         )}
       </div>
+      </PanelFoldContext.Provider>
     </div>
   );
 }

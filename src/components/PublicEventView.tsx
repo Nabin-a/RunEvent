@@ -122,12 +122,10 @@ export function RunnerQuestion({
   const label = (
     <>
       <span {...editLabel}>{tx(field.label)}</span>{' '}
-      {field.required ? (
+      {field.required && (
         <span className="required-field-marker" aria-label={tx('จำเป็น')}>
           *
         </span>
-      ) : (
-        <span className="muted-inline">{tx('(ไม่บังคับ)')}</span>
       )}
     </>
   );
@@ -311,7 +309,7 @@ export function RunnerQuestion({
           max={field.type === 'number' ? field.maxValue : undefined}
           onChange={(e) => onChange(e.target.value)}
           placeholder={
-            field.placeholderTh ?? (field.type === 'file' ? tx('ระบุชื่อไฟล์เอกสารแนบ เช่น medical-cert.pdf') : '')
+            field.placeholderTh ?? (field.type === 'file' ? tx('ระบุชื่อไฟล์เอกสารแนบ เช่น ใบรับรองแพทย์.pdf') : '')
           }
         />
       )}

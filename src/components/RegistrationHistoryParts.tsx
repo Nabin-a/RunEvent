@@ -93,7 +93,7 @@ export function RegResult({ reg, cat }: { reg: RegistrationRecord; cat: RaceCate
   let tier: ResultTier = 'none';
   let badge: string;
   if (!finished) {
-    badge = res.status === 'DNF' ? tx('ไม่ถึงเส้นชัย (DNF)') : tx('ไม่ได้ออกสตาร์ต (DNS)');
+    badge = res.status === 'DNF' ? tx('ไม่ถึงเส้นชัย') : tx('ไม่ได้ออกสตาร์ต');
   } else if (rank) {
     const share = rank.rank / rank.total;
     tier = resultTier(share);

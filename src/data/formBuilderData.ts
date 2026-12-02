@@ -202,7 +202,7 @@ export const INITIAL_GLOBAL_FIELDS: GlobalFormFieldDef[] = [
     fieldKey: 'running_club',
     label: 'สังกัดชมรมวิ่ง / ทีม (Running Club)',
     descriptionTh: 'ระบุชื่อชมรมเพื่อสะสมคะแนนทีมหรือแสดงในใบรายงานผล',
-    placeholderTh: 'เช่น Chiang Mai Morning Miles (เว้นว่างได้)',
+    placeholderTh: 'เช่น ชมรมวิ่งเช้าเชียงใหม่',
     type: 'text',
     stepKey: 'step_race_specific',
     required: false,
@@ -402,11 +402,11 @@ export const INITIAL_FIELD_REQUESTS: OrganizerFieldRequest[] = [
 export function policyLabelTh(policy?: FormFieldPolicy): string {
   switch (policy) {
     case 'LOCKED':
-      return tx('LOCKED (ล็อกโดยระบบ ห้ามผู้จัดแก้/ลบ)');
+      return tx('ล็อกโดยระบบ (ผู้จัดแก้หรือลบไม่ได้)');
     case 'CONFIGURABLE':
-      return tx('CONFIGURABLE (ผู้จัดปรับป้ายชื่อ/Required ได้)');
+      return tx('ปรับได้ (ผู้จัดแก้ชื่อและการบังคับกรอกได้)');
     case 'CUSTOMIZABLE':
     default:
-      return tx('CUSTOMIZABLE (ผู้จัดเปิด/ปิดหรือปรับตัวเลือกในขอบเขตได้)');
+      return tx('กำหนดเองได้ (ผู้จัดเปิด/ปิดหรือปรับตัวเลือกในขอบเขตได้)');
   }
 }
