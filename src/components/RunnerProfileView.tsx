@@ -50,6 +50,8 @@ import {
   IconCheckCircle,
   IconChevronDown,
   IconLock,
+  IconHeart,
+  EventCoverMedia,
   IconMapPin,
   IconPlus,
   IconUsers,
@@ -75,6 +77,92 @@ import { getLang, tx, txf } from '../i18n';
 import { ageBreakdownOn, todayIsoInTimeZone } from '../utils/age';
 import { IdNumberInput } from './IdNumberInput';
 import { DefaultAvatarImg } from './DefaultAvatar';
+import { isAnnounced, registrationOpensAtMs } from '../utils/registrationOpen';
+import { opensAtLabel } from './FollowParts';
+
+/** the runner's followed events (2 Dec 2026, approved output/announce-follow-mockup) */
+function FollowingList({
+  events,
+  followedEventIds,
+  onOpenEvent,
+  onDiscover,
+  onToggleFollow,
+}: {
+  events: RaceEvent[];
+  followedEventIds: string[];
+  onOpenEvent: (eventId: string) => void;
+  onDiscover: () => void;
+  onToggleFollow?: (eventId: string, follow: boolean) => Promise<{ ok: boolean; error?: string }>;
+}) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  const now = Date.now();
+  const list = events
+    .filter((ev) => followedEventIds.includes(ev.id))
+    .sort((a, b) => (registrationOpensAtMs(a) ?? 0) - (registrationOpensAtMs(b) ?? 0));
+  const stop = async (eventId: string) => {
+    if (!onToggleFollow) return;
+    setError('');
+    setBusy(eventId);
+    const res = await onToggleFollow(eventId, false);
+    setBusy(null);
+    if (!res.ok) setError(res.error ?? tx('บันทึกไม่สำเร็จ ลองอีกครั้ง'));
+  };
+  return (
+    <section className="clean-panel canvas-stack">
+      <div className="kr-sec-head">
+        <h2>{tx('งานที่ติดตาม')}</h2>
+      </div>
+      {error && (
+        <p className="field-error" role="alert">
+          {error}
+        </p>
+      )}
+      {list.length === 0 ? (
+        <div className="empty-state-box">
+          <h3>{tx('ยังไม่ได้ติดตามงานไหน')}</h3>
+          <p>{tx('กดหัวใจที่การ์ดงาน หรือปุ่ม "ติดตามงานนี้" ในหน้างานที่ยังไม่เปิดรับสมัคร')}</p>
+          <button type="button" className="btn-primary" onClick={onDiscover}>
+            {tx('ดูงานวิ่งทั้งหมด')}
+          </button>
+        </div>
+      ) : (
+        <ul className="kr-follow-list">
+          {list.map((ev) => {
+            const at = registrationOpensAtMs(ev);
+            const announced = isAnnounced(ev, now);
+            const days = at !== null ? Math.max(0, Math.ceil((at - now) / 86_400_000)) : 0;
+            return (
+              <li key={ev.id} className="kr-follow-item">
+                <button type="button" className="kr-follow-thumb" tabIndex={-1} aria-hidden="true" onClick={() => onOpenEvent(ev.id)}>
+                  <EventCoverMedia event={ev} illustrated />
+                </button>
+                <div className="kr-follow-text">
+                  <strong>{tx(ev.titleTh)}</strong>
+                  <small>
+                    {ev.status !== 'published'
+                      ? tx('ปิดรับสมัครแล้ว')
+                      : announced && at !== null
+                        ? txf('เปิดรับ {0} · อีก {1} วัน', opensAtLabel(at), days)
+                        : tx('เปิดรับสมัครแล้ว')}
+                  </small>
+                </div>
+                <div className="kr-follow-acts">
+                  <button type="button" className={announced || ev.status !== 'published' ? 'btn-secondary' : 'btn-primary'} onClick={() => onOpenEvent(ev.id)}>
+                    {tx(announced || ev.status !== 'published' ? 'ดูงาน' : 'สมัคร')}
+                  </button>
+                  <button type="button" className="btn-secondary" disabled={busy === ev.id} onClick={() => void stop(ev.id)}>
+                    {tx('เลิกติดตาม')}
+                  </button>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
 
 /** Profile menu artwork (one still per menu), drawn at one scale so the rabbit matches across menus. */
 const PROFILE_MASCOTS: Record<string, { src: string; w: number; h: number }> = {
@@ -115,6 +203,7 @@ export type RunnerProfileTab =
   | 'emergency'
   | 'addresses'
   | 'participants'
+  | 'following'
   | 'organizer'
   | 'security'
   | 'privacy';
@@ -167,6 +256,9 @@ export interface RunnerProfileViewProps {
   onNavigateEventDetail: (eventId: string) => void;
   onPersonalDirtyChange?: (dirty: boolean) => void;
   discardSignal?: number;
+  /** events this runner follows (2 Dec 2026, approved announce-follow mockup) */
+  followedEventIds?: string[];
+  onToggleFollow?: (eventId: string, follow: boolean) => Promise<{ ok: boolean; error?: string }>;
 }
 
 /**
@@ -187,7 +279,12 @@ function flashFieldAttention(el: HTMLElement) {
 export const RunnerProfileView: React.FC<RunnerProfileViewProps> = ({
   user,
   initialTab: rawInitialTab = 'personal',
+  events,
   organizations,
+  onNavigateDiscoverEvents,
+  onNavigateEventDetail,
+  followedEventIds = [],
+  onToggleFollow,
   platformProfileConfig = DEFAULT_PLATFORM_PROFILE_CONFIG,
   onSaveProfile,
   onOpenEmailVerifyPage,
@@ -1046,6 +1143,11 @@ export const RunnerProfileView: React.FC<RunnerProfileViewProps> = ({
         icon: <IconUsers size={16} />,
       },
       {
+        key: 'following',
+        label: tx('งานที่ติดตาม'),
+        icon: <IconHeart size={16} />,
+      },
+      {
         key: 'privacy',
         label: tx('ความเป็นส่วนตัวและข้อมูล'),
         icon: <IconLock size={16} />,
@@ -1273,6 +1375,10 @@ export const RunnerProfileView: React.FC<RunnerProfileViewProps> = ({
                 participants: [
                   tx('รายชื่อเพื่อนที่สมัครให้'),
                   tx('รายชื่อบุคคลที่คุณสมัครงานวิ่งให้ เพิ่มเองได้ที่นี่ หรือระบบบันทึกให้อัตโนมัติเมื่อสมัครให้ผู้อื่นสำเร็จ แก้ไขหรือลบรายการได้'),
+                ],
+                following: [
+                  tx('งานที่ติดตาม'),
+                  tx('งานที่คุณกดติดตามไว้ เมื่อถึงวันเปิดรับสมัคร และ 1 วันก่อนเปิด จะมีแจ้งเตือนที่กระดิ่งด้านบน'),
                 ],
                 privacy: [
                   tx('ความเป็นส่วนตัวและข้อมูล'),
@@ -2136,6 +2242,16 @@ export const RunnerProfileView: React.FC<RunnerProfileViewProps> = ({
               </section>
 
             </div>
+          )}
+
+          {activeTab === 'following' && (
+            <FollowingList
+              events={events}
+              followedEventIds={followedEventIds}
+              onOpenEvent={onNavigateEventDetail}
+              onDiscover={onNavigateDiscoverEvents}
+              onToggleFollow={onToggleFollow}
+            />
           )}
 
           {activeTab === 'participants' && (

@@ -11,6 +11,8 @@ import type { MerchOrderRecord, RaceEvent, SellerServiceModel } from '../types';
 import { formatThb } from '../utils/pricing';
 import { FaIcon } from './FaIcon';
 import { SelectMenu } from './SelectMenu';
+import { pickPicture } from './PicturePick';
+import { ALLOWED_MIME } from './EventMediaManager';
 import { tx, txf } from '../i18n';
 import '../event-home.css';
 import '../event-shop.css';
@@ -35,6 +37,8 @@ interface Props {
   }) => void;
   /** souvenir stock runners see, in the sign-up form and the shop (back here 2 Dec 2026) */
   onSetShowStock?: (on: boolean) => Promise<{ ok: boolean; error?: string }>;
+  /** a product's picture for the event page and the shop ('' removes it; 3 Dec 2026) */
+  onSaveProductImage?: (productId: string, url: string) => Promise<{ ok: boolean; error?: string }>;
 }
 
 const STATE_META: Record<StateKey, { label: string; icon: string; tone: string }> = {
@@ -66,7 +70,7 @@ const CAT_ICON: Record<string, string> = {
   อุปกรณ์เสริม: 'hat-cowboy',
 };
 
-export const EventShopView: React.FC<Props> = ({ event, orders, canEdit, canViewFinance, onAddProduct, onSetShowStock }) => {
+export const EventShopView: React.FC<Props> = ({ event, orders, canEdit, canViewFinance, onAddProduct, onSetShowStock, onSaveProductImage }) => {
   const stockShown = event.showProductStock !== false;
   const [stockBusy, setStockBusy] = useState(false);
   const [stockMsg, setStockMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -323,8 +327,8 @@ export const EventShopView: React.FC<Props> = ({ event, orders, canEdit, canView
               const full = p.stockOrCeiling > 0 && p.soldCount >= p.stockOrCeiling;
               return (
                 <li key={p.id} className="sh-product">
-                  <span className="sh-thumb" aria-hidden="true">
-                    <FaIcon name={CAT_ICON[p.categoryLabel] ?? 'bag-shopping'} />
+                  <span className={`sh-thumb${p.imageUrl ? ' has-pic' : ''}`} aria-hidden="true">
+                    {p.imageUrl ? <img src={p.imageUrl} alt="" /> : <FaIcon name={CAT_ICON[p.categoryLabel] ?? 'bag-shopping'} />}
                   </span>
                   <div className="sh-prod-main">
                     <div className="sh-prod-title">
@@ -350,6 +354,9 @@ export const EventShopView: React.FC<Props> = ({ event, orders, canEdit, canView
                       {tx(SERVICE_TEXT[p.serviceModel])}
                       {p.preorderMinQty ? ` · ${txf('ผลิตเมื่อถึง {0} ชิ้น', p.preorderMinQty)}` : ''}
                     </span>
+                    {onSaveProductImage && (
+                      <ProductPicture name={p.nameTh} has={!!p.imageUrl} canEdit={canEdit} onSave={(url) => onSaveProductImage(p.id, url)} />
+                    )}
                   </div>
                   <div className="sh-prod-sold">
                     <span>
@@ -441,3 +448,69 @@ export const EventShopView: React.FC<Props> = ({ event, orders, canEdit, canView
     </div>
   );
 };
+
+/** a product's picture: the event page can't publish a new version while one is missing (3 Dec 2026) */
+function ProductPicture({
+  name,
+  has,
+  canEdit,
+  onSave,
+}: {
+  name: string;
+  has: boolean;
+  canEdit: boolean;
+  onSave: (url: string) => Promise<{ ok: boolean; error?: string }>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const save = async (url: string) => {
+    setBusy(true);
+    setError('');
+    const res = await onSave(url);
+    setBusy(false);
+    if (!res.ok) setError(res.error ?? tx('บันทึกรูปไม่สำเร็จ'));
+  };
+  return (
+    <span className="sh-pic">
+      {!has && (
+        <span className="sh-tag is-warn">
+          <FaIcon name="image" />
+          {tx('ยังไม่มีรูปสินค้า')}
+        </span>
+      )}
+      {canEdit && (
+        <>
+          <label className="sh-link sh-pic-pick">
+            <FaIcon name="upload" />
+            <span>{busy ? tx('กำลังบันทึก…') : tx(has ? 'เปลี่ยนรูป' : 'ใส่รูป')}</span>
+            <input
+              type="file"
+              accept={ALLOWED_MIME.join(',')}
+              className="sr-only"
+              aria-label={txf('รูปสินค้า {0}', tx(name))}
+              disabled={busy}
+              onChange={async (e) => {
+                const f = e.target.files?.[0];
+                e.target.value = '';
+                if (!f) return;
+                const res = await pickPicture(f, 900);
+                if (!res.ok) return setError(res.error);
+                await save(res.url);
+              }}
+            />
+          </label>
+          {has && (
+            <button type="button" className="sh-link" disabled={busy} onClick={() => void save('')}>
+              {tx('ลบรูป')}
+            </button>
+          )}
+        </>
+      )}
+      {error && (
+        <span className="sh-pic-error" role="alert">
+          {error}
+        </span>
+      )}
+    </span>
+  );
+}

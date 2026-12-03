@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { scaleOf, type PreviewZoom } from './studio/previewZoom';
 import Swal from 'sweetalert2';
 import {
@@ -20,7 +20,7 @@ import {
 } from '@dnd-kit/core';
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import type { CustomFieldType, CustomRegistrationField, OrganizerFormStep, RaceEvent } from '../types';
+import type { CustomFieldType, CustomRegistrationField, OrganizerFormStep, QuestionScope, RaceEvent } from '../types';
 import { FORM_PREVIEW_PARAM, type PreviewForm } from './formPreview';
 import {
   CORE_STEP,
@@ -40,6 +40,7 @@ import { FaIcon } from './FaIcon';
 import { SelectMenu } from './SelectMenu';
 import { TextList } from './PageItemEditors';
 import { RunnerCustomFieldsInputs, RunnerQuestion } from './PublicEventView';
+import { QuestionFacts, ScopeTag } from './studio/QuestionLibraryUI';
 import { calculateFeeQuote, formatThb, getCurrentTier } from '../utils/pricing';
 import '../form-editor.css';
 
@@ -78,6 +79,22 @@ export const dropTarget: CollisionDetection = (args) => {
   if (under.length > 0) return under;
   return closestCenter(args);
 };
+
+/**
+ * A card is moved by holding any part of it, not only its grip (3 Dec 2026, user request
+ * "ทำให้สามารถสลับตำแหน่งได้โดยที่ไม่ต้องลากตรงจุดสลับตำแหน่ง"): the pointer part of the drag goes
+ * on the whole card. A 4px move starts it, so a click still opens the card. Typing, ticking and the
+ * card's own buttons are left alone, and the keyboard drag stays on the grip.
+ */
+export function cardPointerDown(listeners: ReturnType<typeof useSortable>['listeners'], on = true) {
+  const start = listeners?.onPointerDown as ((e: ReactPointerEvent) => void) | undefined;
+  if (!on || !start) return undefined;
+  return (e: ReactPointerEvent) => {
+    const t = e.target as HTMLElement;
+    if (t.closest('input, textarea, select, label, [contenteditable="true"], .kr-select, .fe-card-edit button, .fe-tools button, .fe-grip')) return;
+    start(e);
+  };
+}
 
 export const swalLook = {
   buttonsStyling: false,
@@ -669,6 +686,7 @@ export function RunnerFormPreview({
   onFit,
   edit = false,
   selected = null,
+  focus = null,
   onPick,
   onText,
   onMove,
@@ -685,6 +703,9 @@ export function RunnerFormPreview({
   edit?: boolean;
   /** the picked part (`field:<id>`, `step:<id>`, `block:<part>`), outlined in the page */
   selected?: string | null;
+  /** a standard-set field opened in the panel (`std:<key>`, a new `n` each time): it comes into
+   *  view and flashes (3 Dec 2026) */
+  focus?: { key: string; n: number } | null;
   onPick?: (key: string) => void;
   onText?: (target: string, value: string) => void;
   /** a question or a choice dragged in the page: `key` goes in front of `before` (null = the end) */
@@ -714,8 +735,8 @@ export function RunnerFormPreview({
   }, []);
 
   const send = useCallback(() => {
-    frameRef.current?.contentWindow?.postMessage({ type: 'kr-form-preview', form, step, edit, selected }, window.location.origin);
-  }, [form, step, edit, selected]);
+    frameRef.current?.contentWindow?.postMessage({ type: 'kr-form-preview', form, step, edit, selected, focus }, window.location.origin);
+  }, [form, step, edit, selected, focus]);
   // the page reads the event from the server: when the event data changes (a price, seats, shirt
   // sizes, fees saved from the editor), it is opened again so it shows the new data (30 Nov 2026)
   const dataKey = useMemo(() => {
@@ -1077,6 +1098,7 @@ export function QuestionCard({
   onDuplicate,
   onRemove,
   compact = false,
+  library,
 }: {
   field: CustomRegistrationField;
   index: number;
@@ -1093,6 +1115,9 @@ export function QuestionCard({
   onMove: (d: -1 | 1) => void;
   onDuplicate: () => void;
   onRemove: () => void;
+  /** the question library (3 Dec 2026): the text is the platform's, shown read only; the organizer
+   *  sets "บังคับตอบ", the distances and the place, and asks the platform for a change */
+  library?: { scope: QuestionScope | null; onAskChange?: () => void };
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: `f:${f.id}`, disabled: !canEdit });
   const kind = kindOf(f.type);
@@ -1111,6 +1136,7 @@ export function QuestionCard({
       className={`fe-card${selected ? ' is-selected' : ''}${isDragging ? ' is-dragging' : ''}${f.hidden ? ' is-hidden' : ''}${content ? ' is-content' : ''}${compact ? ' is-compact' : ''}`}
       aria-labelledby={labelId}
       data-q={f.id}
+      onPointerDown={cardPointerDown(listeners, canEdit)}
     >
       <div className="fe-card-top">
         <button type="button" className="fe-grip" aria-label={txf('ลากเพื่อย้าย {0}', f.label || tx(kind?.label ?? ''))} {...attributes} {...listeners}>
@@ -1148,6 +1174,7 @@ export function QuestionCard({
             {configurable && <span className="fe-badge">{tx('ปรับได้เฉพาะบังคับตอบ')}</span>}
             {answers > 0 && <span className="fe-badge">{txf('มีคนตอบ {0}', answers)}</span>}
             {f.hidden && <span className="fe-badge">{tx('ซ่อนอยู่')}</span>}
+            {library?.scope && <ScopeTag scope={library.scope} />}
             {(f.categoryCodes?.length ?? 0) > 0 && (
               <span className="fe-badge">
                 <FaIcon name="filter" /> {(f.categoryCodes ?? []).join(', ')}
@@ -1169,7 +1196,59 @@ export function QuestionCard({
         </div>
       )}
 
-      {selected && (
+      {selected && library && (
+        <div className="fe-card-edit">
+          <QuestionFacts q={f} scope={library.scope} />
+          {!content && library.onAskChange && (
+            <button type="button" className="btn-ghost-sm ql-ask-change" disabled={!canEdit} onClick={library.onAskChange}>
+              <FaIcon name="pen-to-square" /> {tx('ขอเปลี่ยนแปลงคำถามนี้')}
+            </button>
+          )}
+          {(!content || f.type === 'heading') && (
+            <CategoryPicker
+              label={tx(f.type === 'heading' ? 'หัวข้อนี้และคำถามใต้หัวข้อ ถามเฉพาะผู้สมัครระยะ' : 'ถามเฉพาะผู้สมัครระยะ')}
+              cats={cats}
+              codes={f.categoryCodes ?? []}
+              disabled={!canEdit || locked}
+              onChange={(c) => onChange({ categoryCodes: c.length ? c : undefined })}
+            />
+          )}
+          <div className="fe-card-foot">
+            {!content && (
+              <label className="fe-switch">
+                <input type="checkbox" checked={f.required} disabled={!canEdit || locked} onChange={(e) => onChange({ required: e.target.checked })} />
+                <span>{tx('บังคับตอบ')}</span>
+              </label>
+            )}
+            <span className="fe-tools">
+              <button type="button" className="pe-icon-btn" aria-label={tx('ย้ายขึ้น')} aria-disabled={index === 0 || undefined} disabled={!canEdit} onClick={() => onMove(-1)}>
+                <FaIcon name="arrow-up" />
+              </button>
+              <button type="button" className="pe-icon-btn" aria-label={tx('ย้ายลง')} aria-disabled={index === count - 1 || undefined} disabled={!canEdit} onClick={() => onMove(1)}>
+                <FaIcon name="arrow-down" />
+              </button>
+              {answers > 0 || locked ? (
+                <button
+                  type="button"
+                  className="pe-icon-btn"
+                  aria-label={f.hidden ? tx('ถามข้อนี้อีกครั้ง') : tx('ซ่อนข้อนี้ (มีคนตอบแล้ว เอาออกไม่ได้)')}
+                  disabled={!canEdit || locked}
+                  onClick={() => onChange({ hidden: f.hidden ? undefined : true })}
+                >
+                  <FaIcon name={f.hidden ? 'eye' : 'eye-slash'} />
+                </button>
+              ) : (
+                <button type="button" className="pe-icon-btn is-danger" aria-label={tx('เอาออกจากฟอร์ม (กลับไปอยู่ในคลัง)')} disabled={!canEdit} onClick={onRemove}>
+                  <FaIcon name="trash-can" />
+                </button>
+              )}
+            </span>
+          </div>
+          {answers > 0 && <p className="fe-hint">{tx('มีคนตอบข้อนี้แล้ว เอาออกไม่ได้ ซ่อนได้')}</p>}
+        </div>
+      )}
+
+      {selected && !library && (
         <div className="fe-card-edit">
           <div className="fe-row">
             <label className="fe-grow">

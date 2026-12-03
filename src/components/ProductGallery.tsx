@@ -481,7 +481,7 @@ export function SouvenirCards({
             return (
               <article key={p.id} className={`pg-card ${isPicked ? 'is-selected' : ''}`}>
                 <div className="pg-card-art">
-                  <ProductArt categoryLabel={p.categoryLabel} name={p.nameTh} kind={souvenirArt(p.categoryLabel, p.nameTh)} className="pg-card-svg" flip="button" />
+                  {p.imageUrl ? <img src={p.imageUrl} alt="" className="pg-card-svg is-photo" loading="lazy" decoding="async" /> : <ProductArt categoryLabel={p.categoryLabel} name={p.nameTh} kind={souvenirArt(p.categoryLabel, p.nameTh)} className="pg-card-svg" flip="button" />}
                 </div>
                 <div className="pg-card-copy">
                   <strong>{tx(p.nameTh)}</strong>

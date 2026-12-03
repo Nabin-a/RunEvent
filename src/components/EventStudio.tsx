@@ -4,7 +4,8 @@ import Swal from 'sweetalert2';
 import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import type { EventDetailPage, RaceEvent } from '../types';
+import type { EventDetailPage, OrganizerFieldRequest, RaceEvent } from '../types';
+import { contentDiff, libraryOf, withLibraryContent, type EventLibrary, type RequestInput } from '../data/questionLibrary';
 import { FLOW_LIMITS, coreBlockOf, flowProblem, flowStepOf, flowWarnings, formFlowOf, isSystemStep, skeletonFlow, withoutRetiredBlocks, pagesToSections } from '../data/formFlow';
 import { formStateOf, pageStateOf } from '../data/publishState';
 import { isContentField, kindOf } from '../data/registrationForm';
@@ -157,6 +158,9 @@ export function EventStudio({
   onRequestOpen,
   dataActions,
   focus = null,
+  library,
+  fieldRequests = [],
+  requestActions,
 }: {
   event: RaceEvent;
   canEdit: boolean;
@@ -192,6 +196,14 @@ export function EventStudio({
   dataActions?: FormDataActions;
   /** a row picked elsewhere (the phone menu): select it; `n` changes for every request */
   focus?: { part: Part; key?: string; n: number } | null;
+  /** the questions the event may place (3 Dec 2026, question library) */
+  library: EventLibrary;
+  /** the event's requests to the platform for a question */
+  fieldRequests?: OrganizerFieldRequest[];
+  requestActions?: {
+    send: (input: RequestInput) => Promise<{ ok: boolean; error?: string }>;
+    cancel: (id: string) => Promise<{ ok: boolean; error?: string }>;
+  };
 }) {
   const [part, setPart] = useState<Part>(startPart);
   const [status, setStatus] = useState<Status>({ tone: 'idle', text: '' });
@@ -200,6 +212,8 @@ export function EventStudio({
   const [mobileTree, setMobileTree] = useState(false);
   const [groupOpen, setGroupOpen] = useState<Record<Part, boolean>>({ page: true, form: true });
   const [rowOpen, setRowOpen] = useState<Record<string, boolean>>({});
+  /** headings whose section is folded in the menu (3 Dec 2026) */
+  const [foldSec, setFoldSec] = useState<Record<string, boolean>>({});
   const [layoutLocked, setLayoutLocked] = useState(false);
   // the menu on the left and the panel on the right can be folded away (WordPress-style editor page)
   const [treeShown, setTreeShown] = useState(true);
@@ -265,8 +279,18 @@ export function EventStudio({
   const form = useDraftPart<FlowForm>({
     part: 'form',
     start: formStart(event),
-    // pages of a form saved before 30 Nov 2026 become headed sections of the details step
-    upgrade: pagesToSections,
+    // pages of a form saved before 30 Nov 2026 become headed sections of the details step; a
+    // question whose text differs from the library takes the platform's text (3 Dec 2026)
+    upgrade: (v) => {
+      const u = pagesToSections(v);
+      return {
+        ...u,
+        fields: u.fields.map((f) => {
+          const q = libraryOf(f, library);
+          return q && contentDiff(f, q).length ? withLibraryContent(f, q) : f;
+        }),
+      };
+    },
     live: formLive(event),
     hasServerDraft: !!event.formDraft,
     canEdit,
@@ -362,15 +386,59 @@ export function EventStudio({
     const b = list[from];
     if (!canEdit || !b || to < 0 || to >= list.length || from === to) return;
     if (layoutLocked) return setStatus({ tone: 'err', text: tx('ล็อกโครงหน้าอยู่ ปลดล็อกก่อนจึงย้ายได้') });
+    // a heading takes its section along (3 Dec 2026): it and everything under it, up to the next
+    // heading of the same or a higher level
+    const row = rows[from];
+    const end = row?.heading ? row.end : from + 1;
+    if (end - from > 1) {
+      if (to >= from && to < end) return;
+      const part = list.slice(from, end);
+      if (part.some((l) => l.lock) || list[to].lock) return setStatus({ tone: 'err', text: tx('บล็อกที่ล็อกไว้ย้ายไม่ได้ ปลดล็อกก่อน') });
+      const rest = [...list.slice(0, from), ...list.slice(end)];
+      // dropped on a row above: in front of it; below: after it
+      const at = to < from ? to : to - part.length + 1;
+      page.set({ ...page.value, layout: [...rest.slice(0, at), ...part, ...rest.slice(at)] });
+      setStatus({ tone: 'idle', text: txf('ย้ายหัวข้อพร้อม {0} ส่วนใต้หัวข้อแล้ว', part.length - 1) });
+      return;
+    }
     if (b.lock || list[to].lock) return setStatus({ tone: 'err', text: tx('บล็อกที่ล็อกไว้ย้ายไม่ได้ ปลดล็อกก่อน') });
     page.set({ ...page.value, layout: arrayMove(list, from, to) });
     setStatus({ tone: 'idle', text: tx('ย้ายบล็อกแล้ว') });
+  };
+  /** the arrow buttons / Alt+arrows: one row up, or past the next row (a whole section for a heading) */
+  const moveRow = (i: number, d: -1 | 1) => {
+    const row = rows[i];
+    const end = row?.heading ? row.end : i + 1;
+    const lvl = row?.heading ? row.level : null;
+    if (d > 0) {
+      // a heading hops over the next section of its own level whole
+      const next = rows[end];
+      return moveBlockTo(i, lvl && next?.level && next.level <= lvl ? next.end - 1 : end);
+    }
+    let to = i - 1;
+    if (lvl) {
+      for (let j = i - 1; j >= 0; j--) {
+        if (rows[j].level === null) continue;
+        if (rows[j].level === lvl && rows[j].end === i) to = j;
+        break;
+      }
+    }
+    moveBlockTo(i, to);
   };
   const onPageDragEnd = (e: DragEndEvent) => {
     if (!e.over || e.active.id === e.over.id) return;
     const ids = page.value.layout.map((l) => `p:${l.block}`);
     moveBlockTo(ids.indexOf(String(e.active.id)), ids.indexOf(String(e.over.id)));
   };
+  /** rows shown in the menu: none of a folded heading's section */
+  const shownRows = (() => {
+    const out: { r: (typeof rows)[number]; i: number }[] = [];
+    for (let i = 0; i < rows.length; i++) {
+      out.push({ r: rows[i], i });
+      if (rows[i].heading && foldSec[rows[i].key]) i = rows[i].end - 1;
+    }
+    return out;
+  })();
   const pickPage = (key: PageSel) => {
     setPart('page');
     setPageSel(key);
@@ -438,7 +506,7 @@ export function EventStudio({
         {groupOpen.page && (
           <div className="st-group-body">
             <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onPageDragEnd}>
-              <SortableContext items={rows.map((r) => `p:${r.key}`)} strategy={verticalListSortingStrategy}>
+              <SortableContext items={shownRows.map(({ r }) => `p:${r.key}`)} strategy={verticalListSortingStrategy}>
                 <ol className="st-list">
                   {/* the cover is picked in the preview (2 Dec 2026, approved output/cover-in-preview-mockup) */}
                   <li className={`st-row is-system${part === 'page' && pageSel === 'cover' ? ' is-selected' : ''}`}>
@@ -449,7 +517,7 @@ export function EventStudio({
                     </button>
                     <span className="st-caret" aria-hidden="true" />
                   </li>
-                  {rows.map((r, i) => (
+                  {shownRows.map(({ r, i }) => (
                     <TreeRow
                       key={r.key}
                       id={`p:${r.key}`}
@@ -460,11 +528,22 @@ export function EventStudio({
                       selected={part === 'page' && blockKeyOf(pageSel) === r.key}
                       movable={canEdit && !layoutLocked && !r.lock}
                       first={i === 0}
-                      last={i === rows.length - 1}
-                      open={!!rowOpen[r.key]}
-                      onToggle={r.pieces.length ? () => setRowOpen((o) => ({ ...o, [r.key]: !o[r.key] })) : undefined}
-                      onPick={() => pickPage(r.key)}
-                      onMove={(d) => moveBlockTo(i, i + d)}
+                      last={(r.heading ? r.end : i + 1) >= rows.length}
+                      depth={r.depth}
+                      level={r.level}
+                      warn={r.expected ? txf('ข้ามระดับหัวข้อ ควรเป็น H{0}', r.expected) : undefined}
+                      open={r.heading ? !foldSec[r.key] : !!rowOpen[r.key]}
+                      onToggle={
+                        r.heading
+                          ? r.end > i + 1
+                            ? () => setFoldSec((o) => ({ ...o, [r.key]: !o[r.key] }))
+                            : undefined
+                          : r.pieces.length
+                            ? () => setRowOpen((o) => ({ ...o, [r.key]: !o[r.key] }))
+                            : undefined
+                      }
+                      onPick={() => pickPage(r.pickKey)}
+                      onMove={(d) => moveRow(i, d)}
                       sub={
                         r.pieces.length
                           ? r.pieces.map((p) => (
@@ -477,7 +556,7 @@ export function EventStudio({
                             ))
                           : null
                       }
-                      flag={r.core ? undefined : 'table-columns'}
+                      flag={r.core || !r.pieces.length ? undefined : 'table-columns'}
                     />
                   ))}
                   <li className={`st-row is-system${part === 'page' && pageSel === 'card' ? ' is-selected' : ''}`}>
@@ -803,6 +882,9 @@ export function EventStudio({
             onStatus={setStatus}
             dataActions={dataActions}
             onOpenSection={onOpenSection}
+            library={library}
+            requests={fieldRequests}
+            requestActions={requestActions}
           />
         )}
       </div>
@@ -830,11 +912,18 @@ function TreeRow({
   onPick,
   onMove,
   sub,
+  depth = 0,
+  level = null,
+  warn,
 }: {
   id: string;
   label: string;
   icon?: string;
   num?: number;
+  /** page outline (3 Dec 2026): indent under the headings above, the heading level, a skipped level */
+  depth?: number;
+  level?: number | null;
+  warn?: string;
   flag?: string;
   lock?: 'position' | 'all';
   /** a step of the system: keeps its place (30 Nov 2026) */
@@ -867,7 +956,10 @@ function TreeRow({
         }
       }}
     >
-      <div className={`st-row${selected ? ' is-selected' : ''}${hidden ? ' is-hidden' : ''}`}>
+      <div
+        className={`st-row${selected ? ' is-selected' : ''}${hidden ? ' is-hidden' : ''}${level ? ` is-h${level}` : ''}`}
+        style={depth ? ({ '--st-depth': depth } as React.CSSProperties) : undefined}
+      >
         <button type="button" className={`st-grip${movable ? '' : ' is-off'}`} aria-label={txf('ลากเพื่อย้าย {0} (หรือ Alt+ลูกศรขึ้น/ลง)', tx(label))} {...attributes} {...listeners} tabIndex={movable ? 0 : -1}>
           <FaIcon name="grip-vertical" />
         </button>
@@ -880,7 +972,15 @@ function TreeRow({
           aria-current={selected ? 'true' : undefined}
           onPointerDown={movable ? (listeners?.onPointerDown as React.PointerEventHandler<HTMLButtonElement> | undefined) : undefined}
         >
-          {num !== undefined ? <span className="st-num">{num}</span> : icon ? <FaIcon name={icon} className="st-ico" /> : null}
+          {num !== undefined ? (
+            <span className="st-num">{num}</span>
+          ) : level && icon === 'heading' ? (
+            <span className="st-hlvl" aria-label={`H${level}`}>
+              H{level}
+            </span>
+          ) : icon ? (
+            <FaIcon name={icon} className="st-ico" />
+          ) : null}
           <span className="st-name">
             {tx(label)}
             {/* a step of the system keeps its place: a small lock after its name, no grip
@@ -894,6 +994,12 @@ function TreeRow({
             )}
           </span>
         </button>
+        {warn && (
+          <span className="st-flag is-warn" title={warn}>
+            <FaIcon name="triangle-exclamation" />
+            <span className="sr-only">{warn}</span>
+          </span>
+        )}
         {flag && (
           <span className="st-flag" title={tx('บล็อกอิสระ')}>
             <FaIcon name={flag} />

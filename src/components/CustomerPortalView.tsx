@@ -41,6 +41,8 @@ import {
   IconSearch,
   IconShirt,
 } from './Icons';
+import { FollowHeart, FollowToggle, OpensCountdown, opensAtLabel } from './FollowParts';
+import { isAnnounced, registrationOpensAtMs } from '../utils/registrationOpen';
 import { RegistrationDone } from './RegistrationReview';
 import { StorefrontView, type CartLine, type MerchCheckoutPayload, type MerchCheckoutResult } from './StorefrontView';
 import { PAYMENT_TERMS_VERSION, REGISTRATION_PRIVACY_VERSION } from './RegistrationTerms';
@@ -59,7 +61,7 @@ import { displayPhone } from '../utils/phone';
 import { isOwnSelfEntry } from '../utils/selfEntry';
 import { CategoryAgeGroups, categoryHasAgeGroups } from './EventAgeGroupsSection';
 import { ProductArt, souvenirArt } from './ProductArt';
-import { pageOf, resolveBlockKey, resolveDetailLayout } from '../data/eventDetailLayout';
+import { outlineLevelOf, pageOf, resolveBlockKey, resolveDetailLayout } from '../data/eventDetailLayout';
 import { EventCustomBlockView } from './EventCustomBlockView';
 import { EventDataPieceView, type DataPieceCtx } from './EventDataPieceView';
 import { dataPieceHasContent, mergedCoreText } from '../data/eventDataPieces';
@@ -156,6 +158,7 @@ import {
   type HistoryStatus,
 } from './RegistrationHistoryParts';
 import { formatBasisDate, todayIsoInTimeZone } from '../utils/age';
+import { BlockPictures, ShirtPictures } from './PageImages';
 /** Registration wizard steps: 1 start, 2 participant, 3 race-kit shirt, 4 souvenirs,
  *  5 address, 6 payment, 7 done. Step 4 is skipped when the event sells nothing. */
 /** 1-8 as before; the organizer's own steps (24 Nov 2026) sit between 2 and 3 as 2.1, 2.2, 2.3 */
@@ -233,6 +236,10 @@ interface CustomerPortalViewProps {
   /** 'b' renders the alternative registration layout (sandbox review only, cannot submit) */
   /** event-wide quota box on the event detail page (dev-dock mockup for now) */
   showQuotaBox?: boolean;
+  /** events the signed-in runner follows (2 Dec 2026) */
+  followedEventIds?: string[];
+  /** follow or stop following an event; visitors are sent to sign in first */
+  onToggleFollow?: (eventId: string, follow: boolean) => Promise<{ ok: boolean; error?: string }>;
 }
 
 export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
@@ -256,7 +263,32 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
   onCancelHeldRegistration,
   onCheckoutMerchCart,
   showQuotaBox = true,
+  followedEventIds = [],
+  onToggleFollow,
 }) => {
+  // following announced events (2 Dec 2026, approved output/announce-follow-mockup)
+  const [followBusy, setFollowBusy] = useState<string | null>(null);
+  const [followError, setFollowError] = useState('');
+  // bumped when a countdown reaches the opening, so the page re-reads the phase
+  const [, setOpenedTick] = useState(0);
+  const isFollowing = (eventId: string) => followedEventIds.includes(eventId);
+  const toggleFollow = async (ev: RaceEvent, follow: boolean) => {
+    setFollowError('');
+    if (!currentUser) {
+      onRequireLoginWithIntent({
+        surface: 'events',
+        eventId: ev.id,
+        eventTab: 'info_results',
+        label: `ติดตามงาน ${ev.titleTh}`,
+      });
+      return;
+    }
+    if (!onToggleFollow) return;
+    setFollowBusy(ev.id);
+    const res = await onToggleFollow(ev.id, follow);
+    setFollowBusy(null);
+    if (!res.ok) setFollowError(res.error ?? tx('บันทึกไม่สำเร็จ ลองอีกครั้ง'));
+  };
   // Directory filters
   const [searchQuery, setSearchQuery] = useState('');
   // Hero field: what the visitor is typing; the list follows it only once they press search.
@@ -2036,6 +2068,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                         <div className="pass-art" aria-hidden="true">
                           <ProductArt
                             categoryLabel={cat || undefined}
+                            imageUrl={prd?.imageUrl}
                             name={ord.productNameTh}
                             kind={souvenirArt(cat, ord.productNameTh)}
                             className="sf-art-svg"
@@ -2132,6 +2165,22 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
     (subView === 'event_detail' || (subView === 'event_register' && !heldReg && regStep === 1))
   ) {
     return pausedNotice('หน้านี้ปิดไว้ชั่วคราว', 'ผู้จัดงานปิดหน้ารายละเอียดงานนี้ไว้ชั่วคราว ใบสมัครที่มีอยู่แล้วยังเปิดดูได้ที่หน้าประวัติการสมัคร');
+  }
+  if (
+    selectedEvent &&
+    !formPreview.active &&
+    subView === 'event_register' &&
+    !heldReg &&
+    regStep === 1 &&
+    isAnnounced(selectedEvent, Date.now())
+  ) {
+    const at = registrationOpensAtMs(selectedEvent);
+    return pausedNotice(
+      'ยังไม่เปิดรับสมัคร',
+      at !== null
+        ? txf('งานนี้เปิดรับสมัคร {0} กดติดตามที่หน้างานเพื่อรับแจ้งเตือนเมื่อเปิดรับ', opensAtLabel(at))
+        : 'งานนี้ยังไม่เปิดรับสมัคร กดติดตามที่หน้างานเพื่อรับแจ้งเตือนเมื่อเปิดรับ'
+    );
   }
   if (selectedEvent?.formHidden && !formPreview.active && subView === 'event_register' && !heldReg && regStep === 1) {
     return pausedNotice('ปิดรับสมัครทางเว็บชั่วคราว', 'ผู้จัดงานปิดการสมัครทางเว็บไว้ชั่วคราว ลองใหม่ภายหลัง หรือติดตามประกาศจากผู้จัดงาน');
@@ -2768,7 +2817,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
     const overviewParas = coreText.about.paragraphs;
     const highlightList = coreText.about.highlights;
     const racePackList = coreText.racepack.items;
-    const racePackStock = coreText.racepack.showStock !== false;
+    const racePackStock = coreText.racepack.showStock === true;
     const scheduleTimeline = coreText.schedule.items;
     /** editor preview: mark text of a built-in block for in-place editing */
     /** the page editor's preview marks text for in-place editing; a look-only preview does not */
@@ -2970,6 +3019,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
               </ul>
             </>
           )}
+          <BlockPictures images={coreText.blockImages['about']} />
         </section>
       ),
 
@@ -2983,6 +3033,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
           </div>
 
           {renderCategoryCards(selectedEvent.categories)}
+          <BlockPictures images={coreText.blockImages['categories']} />
         </section>
       ),
 
@@ -3014,6 +3065,10 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
           </div>
 
           <h3 className="racepack-size-head">{tx("ตารางไซส์เสื้อแข่งขัน")}</h3>
+          {/* the shirts' pictures, front and back of each size set (3 Dec 2026) */}
+          {(selectedEvent.shirtSets ?? []).map((set) => (
+            <ShirtPictures key={set.id} name={(selectedEvent.shirtSets?.length ?? 0) > 1 ? set.name : ''} images={selectedEvent.shirtImages?.[set.id]} />
+          ))}
           <div className="table-scroll">
             <table className="ops-table">
               <thead>
@@ -3053,6 +3108,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
               </tbody>
             </table>
           </div>
+          <BlockPictures images={coreText.blockImages['racepack']} />
         </section>
       ),
 
@@ -3064,6 +3120,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
             editBase={editMarks ? 'core:schedule:items' : undefined}
             dragList={editMarks ? 'schedule' : undefined}
           />
+          <BlockPictures images={coreText.blockImages['schedule']} />
         </section>
       ),
 
@@ -3107,6 +3164,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
               <dd>{txf("ใช้กติกาฉบับ {0}", selectedEvent.rulesVersion)}</dd>
             </div>
           </dl>
+          <BlockPictures images={coreText.blockImages['venue']} />
         </section>
       ),
 
@@ -3136,7 +3194,11 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
               <li key={prd.id}>
                 <button type="button" className="merch-strip-item" onClick={() => openStore(prd.id)}>
                   <span className="merch-strip-art" aria-hidden="true">
-                    <ProductArt categoryLabel={prd.categoryLabel} name={prd.nameTh} kind={souvenirArt(prd.categoryLabel, prd.nameTh)} className="sf-art-svg" />
+                    {prd.imageUrl ? (
+                      <img src={prd.imageUrl} alt="" className="merch-strip-photo" loading="lazy" decoding="async" />
+                    ) : (
+                      <ProductArt categoryLabel={prd.categoryLabel} imageUrl={prd.imageUrl} name={prd.nameTh} kind={souvenirArt(prd.categoryLabel, prd.nameTh)} className="sf-art-svg" />
+                    )}
                   </span>
                   <span className="merch-strip-name">{tx(prd.nameTh)}</span>
                   <strong className="merch-strip-price mono-num">{formatThb(prd.priceSatang, true)}</strong>
@@ -3144,6 +3206,7 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
               </li>
             ))}
           </ul>
+          <BlockPictures images={coreText.blockImages['merch']} />
         </section>
       ),
     };
@@ -3386,7 +3449,10 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                   </section>
                 )}
 
-                {/* sections in the order the organizer set (default order until they do) */}
+                {/* sections in the order the organizer set (default order until they do), all in one
+                    card (3 Dec 2026, user decision): headings split it, not separate cards */}
+                {detailBlocks.length > 0 && (
+                <div className={`detail-flow ${pagePreview.active ? 'is-preview' : ''}`}>
                 {detailBlocks.map((b) => {
                   const dataCtx: DataPieceCtx = {
                     event: selectedEvent,
@@ -3441,13 +3507,22 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                   ) : (
                     b.core && detailBlockViews[b.core]
                   );
-                  if (!pagePreview.active) return <React.Fragment key={b.id}>{view}</React.Fragment>;
-                  // editor preview: click a block to select it in the editor
+                  const level = outlineLevelOf(b);
+                  const flowClass = `detail-flow-item ${level ? `is-h${level}` : 'is-body'}`;
+                  if (!pagePreview.active) {
+                    return (
+                      <div key={b.id} className={flowClass}>
+                        {view}
+                      </div>
+                    );
+                  }
+                  // editor preview: click a block to select it in the editor; "+" before it adds a piece there
                   return (
+                    <React.Fragment key={b.id}>
+                    {!pagePreview.readOnly && <PageInsertButton before={b.id} onInsert={pagePreview.insert} />}
                     <div
-                      key={b.id}
                       data-page-key={b.id}
-                      className={`page-preview-block ${pagePreview.selected === b.id ? 'is-picked' : ''}`}
+                      className={`${flowClass} page-preview-block ${pagePreview.selected === b.id ? 'is-picked' : ''}`}
                       onClickCapture={(e) => {
                         // a piece of a free block selects itself (its own handler); anything
                         // else in the block (buttons, links) must not act inside the editor
@@ -3458,12 +3533,16 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                       }}
                     >
                       <span className="page-preview-tag" aria-hidden="true">
-                        {b.label}
+                        {b.label || tx('เนื้อหา')}
                       </span>
                       {view}
                     </div>
+                    </React.Fragment>
                   );
                 })}
+                {pagePreview.active && !pagePreview.readOnly && <PageInsertButton before={null} onInsert={pagePreview.insert} />}
+                </div>
+                )}
               </div>
             )}
 
@@ -3551,7 +3630,29 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
 
               {/* PRIMARY STICKY CTA & MERCHANDISE BUTTONS */}
               <div className="sticky-cta-group">
-                {(selectedEvent.status === 'published' || selectedEvent.status === 'closed') &&
+                {detailPhase?.id === 'announced' && selectedEvent.status === 'published' ? (
+                  (() => {
+                    const at = registrationOpensAtMs(selectedEvent);
+                    return (
+                      <div className="kr-announce">
+                        {at !== null && (
+                          <>
+                            <small>{tx('เปิดรับสมัคร')}</small>
+                            <p className="kr-announce-at">{opensAtLabel(at)}</p>
+                            <OpensCountdown at={at} onDone={() => setOpenedTick((n) => n + 1)} />
+                          </>
+                        )}
+                        <FollowToggle
+                          following={!!currentUser && isFollowing(selectedEvent.id)}
+                          count={selectedEvent.followerCount ?? 0}
+                          busy={followBusy === selectedEvent.id}
+                          error={followError}
+                          onToggle={(on) => void toggleFollow(selectedEvent, on)}
+                        />
+                      </div>
+                    );
+                  })()
+                ) : (selectedEvent.status === 'published' || selectedEvent.status === 'closed') &&
                 !canRegisterNow &&
                 detailPhase ? (
                   <>
@@ -3898,6 +3999,14 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
                     {listPhase ? <EventPhasePill phase={listPhase} /> : <EventStatusBadge status={ev.status} />}
                   </span>
                 </button>
+                {ev.status === 'published' && (
+                  <FollowHeart
+                    following={!!currentUser && isFollowing(ev.id)}
+                    title={tx(ev.titleTh)}
+                    busy={followBusy === ev.id}
+                    onToggle={(on) => void toggleFollow(ev, on)}
+                  />
+                )}
 
                 <div className="kr-card-body">
                   <h2 className="kr-card-title">{tx(ev.titleTh)}</h2>
@@ -3993,3 +4102,15 @@ export const CustomerPortalView: React.FC<CustomerPortalViewProps> = ({
     </main>
   );
 };
+
+/** editor preview: a thin "+" between page entries; the editor opens its add panel for that spot
+ *  (3 Dec 2026, WordPress-style inserter) */
+function PageInsertButton({ before, onInsert }: { before: string | null; onInsert: (before: string | null) => void }) {
+  return (
+    <div className="page-insert" data-page-insert={before ?? ''}>
+      <button type="button" aria-label={tx('เพิ่มชิ้นส่วนตรงนี้')} title={tx('เพิ่มชิ้นส่วนตรงนี้')} onClick={() => onInsert(before)}>
+        <span aria-hidden="true">+</span>
+      </button>
+    </div>
+  );
+}

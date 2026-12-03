@@ -1465,6 +1465,51 @@ textarea::placeholder {
   margin-top: 0;
 }
 
+/* the event page's details: one card, split by headings (3 Dec 2026, user decision) */
+.detail-flow {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  background: var(--bg-surface);
+  border: 1px solid var(--line-light);
+  border-radius: var(--radius-md);
+  padding: 1.5rem 1.6rem;
+  box-shadow: var(--shadow-card);
+}
+
+.detail-flow-item {
+  min-width: 0;
+  scroll-margin-top: calc(var(--topbar-height, 64px) + 0.75rem);
+}
+
+/* a free block with nothing to show draws nothing: no empty gap */
+.detail-flow-item:empty {
+  display: none;
+}
+
+/* sections inside the card lose their own card */
+.detail-flow-item > .clean-panel {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* each H2 after the first starts with a thin rule */
+.detail-flow-item ~ .detail-flow-item.is-h2 {
+  margin-top: 0.35rem;
+  padding-top: 1.6rem;
+  border-top: 1px solid var(--line-light);
+}
+
+@media (max-width: 640px) {
+  .detail-flow {
+    padding: 1.15rem 1rem;
+  }
+}
+
 .wizard-stack {
   display: flex;
   flex-direction: column;
@@ -19908,4 +19953,191 @@ body:has(.app-root.is-public) {
 .pe-stock-toggle .acct-switch:focus-visible {
   outline: 2px solid var(--ink-primary);
   outline-offset: 2px;
+}
+
+/* ---------- bell and followed events (2 Dec 2026, approved output/announce-follow-mockup) ---------- */
+.topbar-bell-wrap {
+  position: relative;
+}
+
+.topbar-bell {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink-primary);
+  cursor: pointer;
+}
+
+.topbar-bell:hover,
+.topbar-bell[aria-expanded='true'] {
+  background: var(--bg-subtle);
+  border-color: var(--line-light);
+}
+
+.topbar-bell:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.topbar-bell-count {
+  position: absolute;
+  top: 0;
+  right: -2px;
+  display: grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background: var(--danger);
+  color: var(--on-accent);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.topbar-bell-panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 0.45rem);
+  z-index: 60;
+  width: min(22rem, calc(100vw - 1.5rem));
+  padding: 0.5rem;
+  background: var(--bg-surface);
+  border: 1px solid var(--line-medium);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-popover);
+}
+
+.topbar-bell-head {
+  margin: 0.25rem 0.5rem 0.5rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.topbar-bell-empty {
+  margin: 0 0.5rem 0.5rem;
+  font-size: 0.875rem;
+  color: var(--ink-secondary);
+}
+
+.topbar-bell-panel ul {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.topbar-bell-item {
+  display: grid;
+  gap: 0.15rem;
+  width: 100%;
+  padding: 0.6rem 0.7rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.topbar-bell-item.is-open {
+  background: var(--mint-soft);
+}
+
+.topbar-bell-item:hover,
+.topbar-bell-item:focus-visible {
+  border-color: var(--line-medium);
+}
+
+.topbar-bell-item strong {
+  font-size: 0.875rem;
+}
+
+.topbar-bell-item small {
+  font-size: 0.8125rem;
+  color: var(--ink-secondary);
+}
+
+.kr-follow-list {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.kr-follow-item {
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.6rem;
+  border: 1px solid var(--line-light);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+}
+
+.kr-follow-thumb {
+  display: block;
+  width: 4.5rem;
+  height: 3.25rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.kr-follow-thumb > *,
+.kr-follow-thumb img,
+.kr-follow-thumb svg {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.kr-follow-text {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.kr-follow-text strong {
+  overflow-wrap: anywhere;
+}
+
+.kr-follow-text small {
+  color: var(--ink-secondary);
+  font-size: 0.8125rem;
+}
+
+.kr-follow-acts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.4rem;
+}
+
+@media (max-width: 40rem) {
+  .kr-follow-item {
+    grid-template-columns: 4rem minmax(0, 1fr);
+  }
+
+  .kr-follow-acts {
+    grid-column: 1 / -1;
+    justify-content: stretch;
+  }
+
+  .kr-follow-acts > button {
+    flex: 1 1 0;
+  }
 }

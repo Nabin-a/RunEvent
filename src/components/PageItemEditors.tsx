@@ -10,14 +10,16 @@ import type {
   EventPageItem,
   EventPageItemKind,
   EventRegisterCardConfig,
+  PageImage,
   RaceEvent,
 } from '../types';
 import { CORE_TEXT_LIMITS, DATA_SOURCES, dataPieceHasContent, dataSourceDef, defaultDataOptions } from '../data/eventDataPieces';
-import { CARD_ICONS, CARD_LIMITS, PAGE_LIMITS, coreBlockDef, isCoreBlock, isSafeLink, newPageId } from '../data/eventDetailLayout';
+import { CARD_ICONS, CARD_LIMITS, PAGE_HEADING_LEVELS, PAGE_LIMITS, coreBlockDef, headingLevelOf, isCoreBlock, isSafeLink, newPageId } from '../data/eventDetailLayout';
 import { tx, txf } from '../i18n';
 import { FaIcon } from './FaIcon';
 import { SelectMenu } from './SelectMenu';
 import { ALLOWED_MIME, MAX_UPLOAD_BYTES, downscaleImage, readFileAsDataUrl } from './EventMediaManager';
+import { BlockImagesEditor } from './PicturePick';
 
 /**
  * Right pane of the page editor: settings of whatever is selected in the preview —
@@ -37,7 +39,8 @@ export interface PaletteEntry {
 export const PALETTE: PaletteEntry[] = [
   { id: 'block', label: 'บล็อกอิสระ', icon: 'table-columns', group: 'layout', keywords: 'block section columns' },
   { id: 'divider', label: 'เส้นคั่น', icon: 'minus', group: 'layout', keywords: 'divider separator line' },
-  { id: 'heading', label: 'หัวข้อย่อย', icon: 'heading', group: 'content', keywords: 'heading title' },
+  // a heading of its own with a level H2-H4 (3 Dec 2026, user decision)
+  { id: 'heading', label: 'หัวข้อ', icon: 'heading', group: 'content', keywords: 'heading title subheading h2 h3 h4' },
   { id: 'text', label: 'ข้อความ', icon: 'paragraph', group: 'content', keywords: 'text paragraph' },
   { id: 'list', label: 'รายการ', icon: 'list-ul', group: 'content', keywords: 'list bullet' },
   { id: 'table', label: 'ตาราง', icon: 'table', group: 'content', keywords: 'table grid' },
@@ -52,10 +55,11 @@ export const PALETTE: PaletteEntry[] = [
   ...DATA_SOURCES.map((d): PaletteEntry => ({ id: `data:${d.id}`, label: d.label, icon: d.icon, group: 'data', keywords: d.keywords })),
 ];
 
+/** groups of the "เพิ่ม" panel, in its order (3 Dec 2026: WordPress-style inserter) */
 export const PALETTE_GROUPS: { id: PaletteEntry['group']; label: string }[] = [
-  { id: 'layout', label: 'โครง' },
-  { id: 'content', label: 'เนื้อหา' },
+  { id: 'content', label: 'ข้อความ' },
   { id: 'media', label: 'สื่อและลิงก์' },
+  { id: 'layout', label: 'จัดวาง' },
   { id: 'data', label: 'ข้อมูลงาน (ค่าจริง แก้ที่เมนูต้นทาง)' },
 ];
 
@@ -85,7 +89,8 @@ export function newItem(paletteId: Exclude<PaletteEntry['id'], 'block'>): EventP
   const kind = paletteId as EventPageItemKind;
   switch (kind) {
     case 'heading':
-      return { id, kind, text: tx('หัวข้อย่อย') };
+      // inside a column it is a part of a section; the editor makes a page heading H2
+      return { id, kind, text: tx('หัวข้อใหม่'), level: 3 };
     case 'list':
       return { id, kind, items: [''], ordered: false };
     case 'table':
@@ -193,12 +198,15 @@ export function itemSummary(it: EventPageItem): string {
 /** data a built-in block shows that is edited in another menu */
 const CORE_DATA_ROWS: Partial<Record<EventDetailBlockId, { label: string; menu: string; section: string; note?: string }[]>> = {
   categories: [{ label: 'ระยะ ราคา เวลาปล่อยตัว ที่นั่ง เกณฑ์อายุ', menu: 'ระยะ โควตา & คำถามสมัคร', section: 'evt_pricing_quota' }],
-  racepack: [{ label: 'ตารางไซส์และสต็อกเสื้อ', menu: 'เสื้อและของที่ได้รับ', section: 'evt_stock' }],
+  racepack: [
+    { label: 'ตารางไซส์และสต็อกเสื้อ', menu: 'เสื้อและของที่ได้รับ', section: 'evt_stock' },
+    { label: 'รูปเสื้อด้านหน้าและด้านหลัง', menu: 'เสื้อและของที่ได้รับ', section: 'evt_kit' },
+  ],
   venue: [
     { label: 'ชื่องาน วันงาน สถานที่ จังหวัด', menu: 'ข้อมูลงาน', section: 'evt_info' },
     { label: 'ชื่อผู้จัดและอีเมลติดต่อ', menu: 'ทีมและตั้งค่าองค์กร', section: 'org_team_settings' },
   ],
-  merch: [{ label: 'สินค้าที่ระลึก', menu: 'ร้านค้า & สินค้าของงานนี้', section: 'evt_storefront' }],
+  merch: [{ label: 'สินค้าที่ระลึกและรูปสินค้า', menu: 'ร้านค้า & สินค้าของงานนี้', section: 'evt_storefront' }],
 };
 
 export type CoreTextKey = 'about' | 'racepack' | 'schedule';
@@ -212,6 +220,9 @@ export function CoreInspector({
   onText,
   onOpenSection,
   hiddenOnPublic,
+  images,
+  onImages,
+  onError,
 }: {
   blockId: EventDetailBlockId;
   visible: boolean;
@@ -222,6 +233,10 @@ export function CoreInspector({
   onOpenSection?: (section: string) => void;
   /** nothing to show on the live page (e.g. no souvenirs) */
   hiddenOnPublic?: boolean;
+  /** the block's pictures (3 Dec 2026, user decision: every standard block may have up to 6) */
+  images?: PageImage[];
+  onImages?: (next: PageImage[]) => void;
+  onError?: (text: string) => void;
 }) {
   const def = coreBlockDef(blockId);
   const rows = CORE_DATA_ROWS[blockId] ?? [];
@@ -267,7 +282,7 @@ export function CoreInspector({
               of the panel (2 Dec 2026, user requests "คุมเองได้เลย", "ทำให้เห็นเด่นชัดกว่านี้") */}
           {(() => {
             const rp = text as Required<EventCoreText>['racepack'];
-            const on = rp.showStock !== false;
+            const on = rp.showStock === true; // off unless turned on (3 Dec 2026)
             return (
               <div className={`pe-stock-toggle${on ? ' is-on' : ''}`}>
                 <label htmlFor="pe-racepack-stock">
@@ -280,7 +295,7 @@ export function CoreInspector({
                   role="switch"
                   className="acct-switch"
                   checked={on}
-                  onChange={(e) => onText({ ...rp, showStock: e.target.checked ? undefined : false })}
+                  onChange={(e) => onText({ ...rp, showStock: e.target.checked ? true : undefined })}
                 />
               </div>
             );
@@ -324,6 +339,8 @@ export function CoreInspector({
           />
         </>
       )}
+
+      {onImages && <BlockImagesEditor images={images ?? []} onChange={onImages} onError={onError ?? (() => undefined)} />}
 
       {rows.length > 0 && (
         <div className="pe-source-rows">
@@ -763,16 +780,16 @@ export function BlockInspector({
         {tx('บล็อกอิสระ')}
       </h2>
       <div className="form-row">
-        <label htmlFor={`pe-title-${block.id}`}>{tx('ชื่อหัวข้อ')}</label>
+        <label htmlFor={`pe-title-${block.id}`}>{tx('ชื่อหัวข้อของบล็อก (ไม่บังคับ)')}</label>
         <input
           id={`pe-title-${block.id}`}
           type="text"
           value={block.title}
           maxLength={PAGE_LIMITS.title}
           onChange={(e) => onTitle(e.target.value)}
-          aria-invalid={!block.title.trim()}
         />
-        {!block.title.trim() && <span className="field-error">{tx('ตั้งชื่อหัวข้อก่อนเผยแพร่')}</span>}
+        {/* headings are pieces now (3 Dec 2026): a block may go without a title */}
+        <span className="pe-hint">{tx('ว่างไว้ได้ ใช้ชิ้น "หัวข้อ" แบ่งหน้าแทน มีชื่อ = หน้าแสดงเป็นหัวข้อระดับ H2')}</span>
       </div>
 
       <div className="form-row">
@@ -849,11 +866,18 @@ export function ItemInspector({
   onError,
   event,
   onOpenSection,
+  standalone = false,
+  headingNote,
 }: {
   item: EventPageItem;
   block: EventCustomBlock;
   col: number;
   index: number;
+  /** the piece stands alone on the page (an untitled block holding only it): no block to go back
+   *  to and no column to move in; it moves in the page outline */
+  standalone?: boolean;
+  /** heading: what the page outline says about it (pieces under it, a skipped level) */
+  headingNote?: React.ReactNode;
   onChange: (patch: Partial<EventPageItem>) => void;
   onMove: (dCol: number, dIdx: number) => void;
   onDuplicate: () => void;
@@ -868,10 +892,12 @@ export function ItemInspector({
   const count = block.cells[col]?.length ?? 0;
   return (
     <div className="pe-panel pe-inspector">
-      <button type="button" className="btn-ghost-sm pe-back" onClick={onBack}>
-        <FaIcon name="arrow-turn-up" />
-        <span>{txf('บล็อก: {0}', block.title)}</span>
-      </button>
+      {!standalone && (
+        <button type="button" className="btn-ghost-sm pe-back" onClick={onBack}>
+          <FaIcon name="arrow-turn-up" />
+          <span>{block.title.trim() ? txf('บล็อก: {0}', block.title) : tx('กลับไปที่บล็อก')}</span>
+        </button>
+      )}
       <h2>
         <FaIcon name={entry?.icon ?? 'square'} />
         {tx(entry?.label ?? '')}
@@ -882,7 +908,9 @@ export function ItemInspector({
       ) : (
         <ItemFields item={item} onChange={onChange} onError={onError} />
       )}
+      {headingNote}
 
+      {!standalone && (
       <div className="pe-move">
         <span className="pe-label">{txf('ตำแหน่ง: คอลัมน์ {0} ลำดับ {1}', col + 1, index + 1)}</span>
         {/* buttons stay focusable at the ends (aria-disabled) and say where the piece would go */}
@@ -901,6 +929,7 @@ export function ItemInspector({
           )}
         </div>
       </div>
+      )}
 
       <div className="pe-block-actions">
         <button type="button" className="btn-ghost-sm" onClick={onDuplicate}>
@@ -1026,7 +1055,7 @@ function DataFields({
         <label className="pe-check">
           <input
             type="checkbox"
-            checked={o.showStock !== false}
+            checked={o.showStock === true}
             onChange={(e) => set({ showStock: e.target.checked })}
           />
           <span>{tx('แสดงสต็อกคงเหลือ')}</span>
@@ -1103,13 +1132,45 @@ function ItemFields({
   };
 
   switch (item.kind) {
-    case 'heading':
+    case 'heading': {
+      const level = headingLevelOf(item);
       return (
-        <div className="form-row">
-          <label htmlFor={fid}>{tx('ข้อความหัวข้อย่อย')}</label>
-          <input id={fid} type="text" maxLength={PAGE_LIMITS.heading} value={item.text ?? ''} onChange={(e) => onChange({ text: e.target.value })} />
-        </div>
+        <>
+          <div className="form-row">
+            <label htmlFor={fid}>{tx('ข้อความหัวข้อ')}</label>
+            <input id={fid} type="text" maxLength={PAGE_LIMITS.heading} value={item.text ?? ''} onChange={(e) => onChange({ text: e.target.value })} />
+          </div>
+          {/* the level (3 Dec 2026, user decision): H1 is the event's name, so it cannot be picked */}
+          <div className="form-row">
+            <span className="pe-label" id={`${fid}-lvl`}>
+              {tx('ระดับหัวข้อ')}
+            </span>
+            <div className="pe-seg pe-hlevel" role="group" aria-labelledby={`${fid}-lvl`}>
+              <button type="button" aria-pressed={false} disabled title={tx('H1 คือชื่องาน หน้าหนึ่งมีได้ตัวเดียว')}>
+                H1
+              </button>
+              {PAGE_HEADING_LEVELS.map((n) => (
+                <button key={n} type="button" aria-pressed={level === n} className={level === n ? 'is-on' : ''} onClick={() => onChange({ level: n })}>
+                  H{n}
+                </button>
+              ))}
+            </div>
+            <span className="pe-hint">
+              {tx(
+                level === 2
+                  ? 'H2 = หัวข้อหลักของหน้า มีเส้นบางคั่นด้านบนและขึ้นในทางลัดของหน้า'
+                  : level === 3
+                    ? 'H3 = หัวข้อย่อยใต้ H2 ก่อนหน้า'
+                    : 'H4 = หัวข้อย่อยใต้ H3 ก่อนหน้า'
+              )}
+            </span>
+          </div>
+          <p className="pe-hint">
+            {tx('ลิงก์ตรงมาที่หัวข้อนี้')} <code className="mono-code">#h-{item.id}</code>
+          </p>
+        </>
       );
+    }
     case 'text':
       return (
         <div className="form-row">

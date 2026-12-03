@@ -1,6 +1,7 @@
 import type React from 'react';
 import type { EventCustomBlock, EventPageItem } from '../types';
 import { tx } from '../i18n';
+import { headingLevelOf } from '../data/eventDetailLayout';
 import { FaIcon } from './FaIcon';
 import { ScheduleTimeline } from './ScheduleTimeline';
 
@@ -15,6 +16,8 @@ import { ScheduleTimeline } from './ScheduleTimeline';
  * preview (pagePreview.ts draws the editing box; the editor saves the result).
  * A `nested` piece draws another block (built-in or free) inside the column through
  * `renderNested`; a nested free block uses a smaller heading and no card of its own.
+ * A block without a title (3 Dec 2026) draws no heading of its own: the page reads as one flow
+ * and headings are pieces with a level (H2-H4; H1 is the event's name).
  */
 export function EventCustomBlockView({
   block,
@@ -44,19 +47,23 @@ export function EventCustomBlockView({
 }) {
   const titleId = `${sectionId}-title`;
   const Title = nested ? 'h3' : 'h2';
+  const titled = !!block.title.trim();
   // nothing in it would show on the public page: leave the whole block out there (the editor says so)
   const showsSomething = block.cells.some((c) => c.some((it) => pieceShows(it, renderNested, dataHasContent)));
   if (!preview && !showsSomething) return null;
   return (
     <section
       id={sectionId}
-      className={`clean-panel custom-block ${nested ? 'is-nested' : ''}`}
-      aria-labelledby={titleId}
+      className={`clean-panel custom-block ${nested ? 'is-nested' : ''} ${titled ? '' : 'is-untitled'}`}
+      aria-labelledby={titled ? titleId : undefined}
     >
-      <Title id={titleId} className="custom-block-title" {...editable(preview, `title:${block.id}`, 'line', block.title)}>
-        {block.title}
-      </Title>
-      {preview && !showsSomething && (
+      {titled && (
+        <Title id={titleId} className="custom-block-title" {...editable(preview, `title:${block.id}`, 'line', block.title)}>
+          {block.title}
+        </Title>
+      )}
+      {/* an untitled block is a piece on its own: the piece's placeholder says enough */}
+      {preview && !showsSomething && titled && (
         <p className="custom-block-empty data-piece-empty">{tx('บล็อกนี้ยังไม่มีอะไรแสดง หน้าจริงจะไม่แสดงบล็อกนี้')}</p>
       )}
       <div className={`custom-block-grid cols-${block.columns}`}>
@@ -180,14 +187,17 @@ function PageItem({
   /** edit target of one field of this piece, e.g. `item:<blockId>:<itemId>:text` */
   const ed = (path: string, mode: EditMode, value: string) => editable(preview, editBase && `${editBase}:${path}`, mode, value);
   switch (item.kind) {
-    case 'heading':
+    case 'heading': {
+      const level = headingLevelOf(item);
+      const H = `h${level}` as 'h2' | 'h3' | 'h4';
       return item.text?.trim() ? (
-        <h3 className="custom-block-heading" {...ed('text', 'line', item.text)}>
+        <H id={`h-${item.id}`} className={`custom-block-heading is-h${level}`} {...ed('text', 'line', item.text)}>
           {item.text}
-        </h3>
+        </H>
       ) : (
-        <Empty preview={preview} text={tx('หัวข้อย่อยว่าง')} edit={ed('text', 'line', '')} />
+        <Empty preview={preview} text={tx('หัวข้อว่าง')} edit={ed('text', 'line', '')} />
       );
+    }
     case 'text': {
       const paras = paragraphs(item.text ?? '');
       if (paras.length === 0) return <Empty preview={preview} text={tx('ข้อความว่าง')} edit={ed('text', 'multi', '')} />;

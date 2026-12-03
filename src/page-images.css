@@ -1,0 +1,120 @@
+/* Pictures on the event page (3 Dec 2026): a standard block's pictures, a shirt set's front and back */
+
+.pg-wide { margin: 1rem 0 0; }
+.pg-wide img {
+  display: block;
+  width: 100%;
+  max-height: 26rem;
+  object-fit: cover;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+}
+
+.pg-gallery {
+  list-style: none;
+  margin: 1rem 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+.pg-gallery.is-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.pg-gallery img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+}
+
+.pg-shirt {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+  margin: 0.5rem 0 0.75rem;
+  max-width: 28rem;
+}
+.pg-shirt figure { margin: 0; display: grid; gap: 0.25rem; }
+.pg-shirt img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: contain;
+  border: 1px solid var(--line-light);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+}
+.pg-shirt figcaption { font-size: 0.75rem; color: var(--ink-muted); text-align: center; }
+
+@media (max-width: 40rem) {
+  .pg-gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.merch-strip-photo { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+/* a product's own picture where the drawn art used to be */
+.is-photo { display: block; width: 100%; height: 100%; object-fit: cover; }
+
+/* ---------- organizer side: adding the pictures ---------- */
+
+.pg-block-edit { margin-top: 0.75rem; }
+.pg-block-edit input[aria-invalid='true'] { border-color: var(--danger-border); }
+.pg-need {
+  display: flex;
+  gap: 0.4rem;
+  align-items: flex-start;
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--danger-ink);
+}
+
+/* a picture slot with its own save: shirt front/back, a product */
+.pg-slot { display: grid; gap: 0.35rem; min-width: 0; }
+.pg-slot-label { font-size: 0.8125rem; font-weight: 600; color: var(--ink-muted); }
+.pg-slot-frame {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 4 / 3;
+  border: 1px dashed var(--line-light);
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  overflow: hidden;
+}
+.pg-slot.is-square .pg-slot-frame { aspect-ratio: 1; }
+.pg-slot.has-pic .pg-slot-frame { border-style: solid; background: var(--bg-surface); }
+.pg-slot-frame img { width: 100%; height: 100%; object-fit: contain; }
+.pg-slot-empty { display: grid; justify-items: center; gap: 0.25rem; font-size: 0.75rem; color: var(--ink-muted); }
+.pg-slot-actions { display: flex; gap: 0.25rem; align-items: center; flex-wrap: wrap; }
+.pg-slot-pick { cursor: pointer; }
+.pg-slot-pick:focus-within { outline: 2px solid var(--focus-ring, var(--ink-primary)); outline-offset: 2px; }
+.pg-slot-error { margin: 0; font-size: 0.75rem; color: var(--danger-ink); }
+
+/* shirt sets in "เสื้อและของที่ได้รับ" */
+.pg-shirt-sets { display: grid; gap: 1rem; }
+.pg-shirt-set h4 { margin: 0 0 0.5rem; font-size: 0.875rem; }
+.pg-shirt-set .pg-slots { display: grid; grid-template-columns: repeat(2, minmax(0, 9.5rem)); gap: 0.75rem; }
+
+/* the page editor: template badge, reset, pictures still missing */
+.pg-tpl {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  border: 1px solid var(--line-light);
+  color: var(--ink-muted);
+  white-space: nowrap;
+}
+.pg-tpl.is-custom { color: var(--ink-primary); border-color: currentColor; }
+.pg-missing {
+  margin: 0 0 0.5rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--amber-border);
+  border-radius: var(--radius-sm);
+  background: var(--amber-soft);
+  font-size: 0.8125rem;
+}
+.pg-missing strong { display: flex; gap: 0.4rem; align-items: center; color: var(--amber-ink); }
+.pg-missing ul { margin: 0.35rem 0 0; padding: 0; list-style: none; display: grid; gap: 0.2rem; }
+.pg-missing li { display: flex; gap: 0.5rem; align-items: center; justify-content: space-between; flex-wrap: wrap; }

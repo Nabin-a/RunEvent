@@ -693,10 +693,63 @@ export interface OrganizerFieldRequest {
   options?: string[];
   conditionHint?: string;
   reasonNote: string;
-  status: 'pending' | 'approved' | 'rejected';
+  /** 'cancelled': the organizer took the request back while it waited (3 Dec 2026) */
+  status: 'pending' | 'approved' | 'rejected' | 'cancelled';
   adminNote?: string;
   createdAt: string;
   resolvedAt?: string;
+  /** the kind of question wanted (3 Dec 2026, "อยากได้คำถามประเภทอะไร") */
+  kind?: QuestionKind;
+  /** the help line under the question */
+  descriptionTh?: string;
+  /** a change asked for a question already in the library (its id), not a new question */
+  changeOfId?: string;
+  requestedById?: string;
+  cancelledAt?: string;
+  cancelledByName?: string;
+  /** what the Platform Owner made of it: the question's id and where it went */
+  resultQuestionId?: string;
+  resultScope?: 'event';
+}
+
+/**
+ * Registration questions are owned by the Platform Owner (3 Dec 2026, docs/registration-form-editor-plan.md
+ * section 11): only the platform writes a question's text, kind and choices. The organizer picks
+ * questions from the library into the form and sets only where they sit, "บังคับตอบ" and which
+ * distances are asked; anything else is a request to the platform.
+ */
+export type QuestionKind = 'text' | 'radio' | 'checkbox' | 'select';
+/** standard: the set every form starts from (no shared set since 3 Dec 2026);
+ *  event: made by the platform for one event (organizer questions from before 3 Dec 2026 moved here) */
+export type QuestionScope = 'standard' | 'event';
+export interface LibraryQuestion
+  extends Pick<
+    CustomRegistrationField,
+    | 'id'
+    | 'label'
+    | 'type'
+    | 'options'
+    | 'descriptionTh'
+    | 'placeholderTh'
+    | 'isSensitive'
+    | 'allowOther'
+    | 'minLength'
+    | 'maxLength'
+    | 'minValue'
+    | 'maxValue'
+    | 'minChoices'
+    | 'maxChoices'
+    | 'profileKey'
+  > {
+  scope: QuestionScope;
+  eventId?: string;
+  organizationId?: string;
+  /** a standard question that lives in the runner card (the standard set's switches) */
+  standardKey?: StandardFieldKey;
+  createdAt?: string;
+  createdBy?: string;
+  /** the organizer request it was made from */
+  fromRequestId?: string;
 }
 
 export interface CategoryQuotaPatch {
@@ -738,6 +791,9 @@ export interface EventProduct {
   refundAndMinPolicyNote: string;
   availableSizes: string[];
   description: string;
+  /** the product's picture (3 Dec 2026): shown in the shop and on the event page; a new page
+   *  version is not published while a product lacks one */
+  imageUrl?: string;
 }
 
 export interface MerchOrderRecord {
@@ -872,13 +928,23 @@ export interface RacePackItem {
   iconImage?: string;
 }
 
+/** a picture on the event page: an uploaded WebP/JPEG/PNG data URL with its text for screen readers */
+export interface PageImage {
+  url: string;
+  alt: string;
+}
+
 /** organizer text of the built-in blocks about / race pack / schedule */
 export interface EventCoreText {
   about?: { paragraphs: string[]; highlights: string[] };
-  /** showStock false: the size table leaves out "ว่าง N ตัว" (2 Dec 2026). Only this decides; the
-   *  event-wide switch (RaceEvent.showProductStock) covers souvenirs */
+  /** showStock true: the size table shows "ว่าง N ตัว" (2 Dec 2026). Unset = hidden (user decision
+   *  3 Dec 2026: off by default). Only this decides; the event-wide switch (RaceEvent.showProductStock)
+   *  covers souvenirs */
   racepack?: { items: RacePackItem[]; showStock?: boolean };
   schedule?: { items: { timeLabel: string; title: string; detail: string }[] };
+  /** pictures of the standard blocks (3 Dec 2026, user decision): up to 6 a block; one = a wide
+   *  picture, more = a gallery; every picture needs its text before the page is published */
+  blockImages?: Partial<Record<EventDetailBlockId, PageImage[]>>;
 }
 
 /** One piece inside a column of a free block. Only the fields of its kind are used. */
@@ -887,6 +953,9 @@ export interface EventPageItem {
   kind: EventPageItemKind;
   /** heading / text */
   text?: string;
+  /** heading: its level on the page (3 Dec 2026, user decision). H1 is the event's name, so 2-4;
+   *  unset = 3 (headings saved before levels existed) */
+  level?: 2 | 3 | 4;
   /** list */
   items?: string[];
   ordered?: boolean;
@@ -921,6 +990,8 @@ export interface EventPageItem {
 /** A free block: organizer-named section with 1-3 columns (one column on phones). */
 export interface EventCustomBlock {
   id: string;
+  /** '' = no heading of its own (3 Dec 2026): the page is one flow and headings are pieces, so a
+   *  block added under a heading does not bring a heading of its own */
   title: string;
   columns: 1 | 2 | 3;
   /** one list of pieces per column; cells.length === columns */
@@ -1035,6 +1106,11 @@ export interface RaceEvent {
    * receive other people's registrations, so pages read availability from here.
    */
   seatsUsed?: { total: number; byCategory: Record<string, number> };
+  /** how many runners follow the event (server-derived, a number only; 2 Dec 2026) */
+  followerCount?: number;
+  /** registration opens at this moment (ISO with +07:00); before it the event is announced only
+   *  (2 Dec 2026, approved output/announce-follow-mockup). Unset = opens with the first price tier */
+  registrationOpensAt?: string;
   /** the most people one registration order may hold (group registration, 28 Nov 2026);
    *  unset = 10, the server never allows more than 20 */
   maxEntriesPerOrder?: number;
@@ -1067,6 +1143,9 @@ export interface RaceEvent {
    *  shown). The race-shirt size table on the event page has its own switch since 2 Dec 2026
    *  (EventCoreText.racepack.showStock, and the size-table piece's showStock) */
   showProductStock?: boolean;
+  /** the published page's race-pack switch (EventCoreText.racepack.showStock): true = the size table
+   *  shows "ว่าง N ตัว"; unset = hidden (3 Dec 2026, publish used to drop it) */
+  racePackShowStock?: boolean;
   registrationPeriodLabel?: string;
   /** Published order and visibility of the sections on the public event page. Unset = default order. */
   detailLayout?: EventDetailLayoutItem[];
@@ -1078,6 +1157,12 @@ export interface RaceEvent {
   detailRegisterCard?: EventRegisterCardConfig;
   /** 2 = the published page is already made of free blocks (see EventDetailPage.v) */
   detailPageV?: 2 | 3;
+  /** the shirts' pictures by size set id, front and back (3 Dec 2026): shown beside the size table on
+   *  the event page; a new page version is not published while a set lacks them. Kept apart from the
+   *  sets so saving a picture never touches the shirt counts */
+  shirtImages?: Record<string, { front?: string; back?: string }>;
+  /** the standard blocks' pictures as published (EventCoreText.blockImages) */
+  detailBlockImages?: Partial<Record<EventDetailBlockId, PageImage[]>>;
   /** Published versions, newest last (kept to the last 20). */
   detailPageVersions?: EventDetailPageVersion[];
   /** the public page is taken down for now (27 Nov 2026); registrations already made are not touched */
@@ -1248,4 +1333,11 @@ export interface AuditLogEntry {
   actorRole: string;
   actionSummary: string;
   detailChange: string;
+}
+
+/** a runner follows an event to hear when registration opens (2 Dec 2026) */
+export interface EventFollow {
+  userId: string;
+  eventId: string;
+  createdAt: string;
 }

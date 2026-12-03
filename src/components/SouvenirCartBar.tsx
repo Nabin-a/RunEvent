@@ -88,7 +88,7 @@ export function SouvenirCartBar({
                 <li key={`${l.productId}-${l.size}`} className="sv-cart-line">
                   <span className="sv-cart-art" aria-hidden="true">
                     <ProductArt
-                      categoryLabel={l.prd.categoryLabel}
+                      categoryLabel={l.prd.categoryLabel} imageUrl={l.prd.imageUrl}
                       name={l.prd.nameTh}
                       kind={souvenirArt(l.prd.categoryLabel, l.prd.nameTh)}
                       className="sf-art-svg"

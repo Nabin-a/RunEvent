@@ -1,12 +1,15 @@
 import type { Express, Request, Response } from 'express';
 import type { DatabaseSync } from 'node:sqlite';
 import type { CustomRegistrationField, EventDetailPage, FormStepDef, RaceEvent, RegistrationRecord, UserAccount, StandardFields } from '../src/types';
-import { normalizeDetailPage } from '../src/data/eventDetailLayout';
+import { missingPageImages, normalizeDetailPage } from '../src/data/eventDetailLayout';
 import { missingRequiredData } from '../src/data/eventPageConvert';
 import { answeredIndex, normalizeForm, type AnsweredIndex, normalizeStandard } from '../src/data/registrationForm';
 import { FLOW_LIMITS, checkMaxEntries, customStepsOf, defaultFlow, flowStepOf, flowWarnings, formFlowOf, normalizeFormFlow, skeletonFlow, stepWithBlock, withoutRetiredBlocks, pagesToSections } from '../src/data/formFlow';
 import { checkScheduleTime } from '../src/data/publishState';
+import { eventShirtSets } from '../src/utils/shirtSets';
 import { CORE_STEP } from '../src/data/registrationForm';
+import type { EventLibrary } from '../src/data/questionLibrary';
+import { ensureEventQuestions, eventLibrary, matchLibrary } from './questions';
 
 /**
  * Publishing the event page and the registration form (27 Nov 2026, docs/registration-form-editor-plan.md
@@ -22,6 +25,15 @@ type Ok<T> = { ok: true; value: T; audit?: [string, string]; warnings?: string[]
 type Fail = { ok: false; status: number; error: string };
 type Step<T = RaceEvent> = Ok<T> | Fail;
 const fail = (error: string, status = 400): Fail => ({ ok: false, status, error });
+
+/** a new page version needs the shirts', products' and blocks' pictures (3 Dec 2026, user decision);
+ *  the version already live stays up */
+const imagesProblem = (ev: RaceEvent, page: EventDetailPage): string | null => {
+  const missing = missingPageImages({ ...ev, shirtSets: eventShirtSets(ev) }, page);
+  if (!missing.length) return null;
+  const head = missing.slice(0, 4).map((m) => m.text).join(', ');
+  return `ยังเผยแพร่หน้าฉบับใหม่ไม่ได้ ขาด${head}${missing.length > 4 ? ` และอีก ${missing.length - 4} รายการ` : ''}`;
+};
 
 type FormSnapshot = { fields: CustomRegistrationField[]; flow: FormStepDef[]; maxEntries: number; standard: StandardFields };
 
@@ -51,8 +63,17 @@ function applyPage(ev: RaceEvent, page: EventDetailPage, by: string, now: string
     next.overviewParagraphs = core.about.paragraphs.filter((p) => p.trim());
     next.highlights = core.about.highlights.filter((h) => h.trim());
   }
-  if (core?.racepack) next.racePackItems = core.racepack.items.filter((i) => i.title.trim());
+  if (core?.racepack) {
+    next.racePackItems = core.racepack.items.filter((i) => i.title.trim());
+    // the size table's stock switch goes live with the page (3 Dec 2026: it used to be dropped
+    // here, so the editor read the published page back with the column on)
+    if (core.racepack.showStock === true) next.racePackShowStock = true;
+    else delete next.racePackShowStock;
+  }
   if (core?.schedule) next.scheduleItems = core.schedule.items.filter((i) => i.title.trim() || i.timeLabel.trim());
+  // the standard blocks' pictures go live with the page (3 Dec 2026)
+  if (core?.blockImages && Object.keys(core.blockImages).length) next.detailBlockImages = core.blockImages;
+  else delete next.detailBlockImages;
   // the cover picked in the page editor goes live with the page (2 Dec 2026); '' = the drawn cover
   if (page.cover) {
     if (page.cover.url) {
@@ -93,6 +114,8 @@ const pageOps = {
     if (!ev.detailPageDraft) return fail('ไม่มีการแก้ไขที่ต้องเผยแพร่');
     const checked = checkPage(ev.detailPageDraft);
     if (!checked.ok) return checked;
+    const noImages = imagesProblem(ev, checked.value);
+    if (noImages) return fail(noImages, 409);
     const { ev: next, version, warnings } = applyPage(ev, checked.value, by, now);
     delete next.detailPageDraft;
     // publishing now replaces a timed publish that was waiting
@@ -111,6 +134,8 @@ const pageOps = {
     if (!at.ok) return fail(at.error);
     const checked = checkPage(ev.detailPageDraft);
     if (!checked.ok) return checked;
+    const noImages = imagesProblem(ev, checked.value);
+    if (noImages) return fail(noImages, 409);
     const next = { ...ev, detailPageSchedule: { id: `ps-${Date.now().toString(36)}`, at: at.value, by, createdAt: now, snapshot: checked.value } };
     delete next.detailPageScheduleFailed;
     return { ok: true, value: next, audit: [`ตั้งเวลาเผยแพร่หน้ารายละเอียดงาน ${ev.code}`, `เผยแพร่ ${at.value} (UTC) ด้วยร่าง ณ เวลาที่ตั้ง`] };
@@ -150,9 +175,23 @@ const pageOps = {
 /* Form                                                                */
 /* ------------------------------------------------------------------ */
 
-/** questions and step order as the editor sends them, checked against what runners answered */
-function checkForm(ev: RaceEvent, raw: unknown, answered: AnsweredIndex): { ok: true; value: FormSnapshot; summary: string; warnings: string[] } | Fail {
-  const r0 = (raw ?? {}) as { fields?: unknown; flow?: unknown; maxEntries?: unknown; standard?: unknown };
+/**
+ * questions and step order as the editor sends them, checked against what runners answered and
+ * against the question library (3 Dec 2026): `strict` for a draft the organizer saves (a changed or
+ * unknown question is refused), else the library's text replaces the form's (server/questions.ts)
+ */
+function checkForm(
+  ev: RaceEvent,
+  raw: unknown,
+  answered: AnsweredIndex,
+  lib: EventLibrary,
+  strict = false
+): { ok: true; value: FormSnapshot; summary: string; warnings: string[] } | Fail {
+  const rIn = (raw ?? {}) as { fields?: unknown; flow?: unknown; maxEntries?: unknown; standard?: unknown };
+  const known = [...(ev.customFields ?? []), ...(ev.formDraft?.fields ?? []), ...(ev.formVersionHistory ?? []).flatMap((v) => v.fields ?? [])];
+  const matched = matchLibrary(rIn.fields, lib, known, strict);
+  if (!matched.ok) return matched;
+  const r0 = { ...rIn, fields: matched.fields };
   // no organizer pages since 30 Nov 2026: a draft or an old version holding some gets them as
   // headed sections of the details step (same questions, same ids)
   const r =
@@ -219,8 +258,8 @@ function applyForm(ev: RaceEvent, form: FormSnapshot, summary: string, by: strin
 }
 
 const formOps = {
-  draft(ev: RaceEvent, body: Record<string, unknown>, by: string, now: string, answered: AnsweredIndex): Step {
-    const checked = checkForm(ev, body.form, answered);
+  draft(ev: RaceEvent, body: Record<string, unknown>, by: string, now: string, answered: AnsweredIndex, lib: EventLibrary): Step {
+    const checked = checkForm(ev, body.form, answered, lib, true);
     if (!checked.ok) return checked;
     return { ok: true, value: { ...ev, formDraft: { ...checked.value, updatedAt: now, updatedBy: by } }, warnings: checked.warnings };
   },
@@ -230,10 +269,10 @@ const formOps = {
     delete next.formDraft;
     return { ok: true, value: next, audit: [`ยกเลิกการแก้ไขฟอร์มสมัครงาน ${ev.code}`, 'ทิ้งร่างที่ยังไม่เผยแพร่'] };
   },
-  publish(ev: RaceEvent, _body: Record<string, unknown>, by: string, now: string, answered: AnsweredIndex): Step {
+  publish(ev: RaceEvent, _body: Record<string, unknown>, by: string, now: string, answered: AnsweredIndex, lib: EventLibrary): Step {
     if (!ev.formDraft) return fail('ไม่มีการแก้ไขที่ต้องเผยแพร่');
     // checked again: runners may have answered since the draft was saved
-    const checked = checkForm(ev, ev.formDraft, answered);
+    const checked = checkForm(ev, ev.formDraft, answered, lib);
     if (!checked.ok) return checked;
     const { ev: next, label } = applyForm(ev, checked.value, checked.summary, by, now);
     delete next.formDraft;
@@ -241,11 +280,11 @@ const formOps = {
     delete next.formScheduleFailed;
     return { ok: true, value: next, warnings: checked.warnings, audit: [`เผยแพร่ฟอร์มสมัครงาน ${ev.code} (${label})`, checked.summary] };
   },
-  schedule(ev: RaceEvent, body: Record<string, unknown>, by: string, now: string, answered: AnsweredIndex): Step {
+  schedule(ev: RaceEvent, body: Record<string, unknown>, by: string, now: string, answered: AnsweredIndex, lib: EventLibrary): Step {
     if (!ev.formDraft) return fail('ไม่มีการแก้ไขที่จะตั้งเวลาเผยแพร่');
     const at = checkScheduleTime(body.at, Date.parse(now));
     if (!at.ok) return fail(at.error);
-    const checked = checkForm(ev, ev.formDraft, answered);
+    const checked = checkForm(ev, ev.formDraft, answered, lib);
     if (!checked.ok) return checked;
     const next = { ...ev, formSchedule: { id: `fs-${Date.now().toString(36)}`, at: at.value, by, createdAt: now, snapshot: checked.value } };
     delete next.formScheduleFailed;
@@ -271,14 +310,14 @@ const formOps = {
     delete next.formHidden;
     return { ok: true, value: next, audit: [`เปิดการสมัครทางเว็บงาน ${ev.code} อีกครั้ง`, `ปิดไว้ตั้งแต่ ${ev.formHidden.at}`] };
   },
-  restore(ev: RaceEvent, body: Record<string, unknown>, by: string, now: string, answered: AnsweredIndex): Step {
+  restore(ev: RaceEvent, body: Record<string, unknown>, by: string, now: string, answered: AnsweredIndex, lib: EventLibrary): Step {
     const label = String(body.version ?? '');
     const found = (ev.formVersionHistory ?? []).find((x) => x.versionLabel === label);
     if (!found) return fail('ไม่พบฉบับที่เลือก', 404);
     const flow = found.flow ? skeletonFlow(withoutRetiredBlocks(found.flow, found.fields ?? [])) : defaultFlow(found.customSteps ?? []);
     // questions keep their step; an old version's questions follow the old order's steps
     const fields = found.fields.map((f) => ({ ...f, stepKey: flowStepOf(f, flow) }));
-    const checked = checkForm(ev, { fields, flow, maxEntries: found.maxEntries, standard: found.standard ?? {} }, answered);
+    const checked = checkForm(ev, { fields, flow, maxEntries: found.maxEntries, standard: found.standard ?? {} }, answered, lib);
     if (!checked.ok) return checked;
     return {
       ok: true,
@@ -340,7 +379,17 @@ export function registerPublishingRoutes(app: Express, deps: PublishingDeps): vo
       const now = new Date().toISOString();
       const body = (req.body ?? {}) as Record<string, unknown>;
       const answered = part === 'form' ? answeredFor(db, ev.id) : { fieldIds: new Set<string>(), options: new Map() };
-      const out = (ops[action] as (e: RaceEvent, b: Record<string, unknown>, by: string, now: string, a: AnsweredIndex) => Step)(ev, body, by, now, answered);
+      // the event's questions from before 3 Dec 2026 are in its library (normally moved at start-up)
+      if (part === 'form') ensureEventQuestions(db, ev);
+      const lib = part === 'form' ? eventLibrary(db, ev.id) : { standard: [], event: [] };
+      const out = (ops[action] as (e: RaceEvent, b: Record<string, unknown>, by: string, now: string, a: AnsweredIndex, l: EventLibrary) => Step)(
+        ev,
+        body,
+        by,
+        now,
+        answered,
+        lib
+      );
       if (!out.ok) {
         db.exec('ROLLBACK');
         return res.status(out.status).json({ ok: false, error: out.error });
@@ -388,7 +437,10 @@ export function runDuePublishes(deps: Pick<PublishingDeps, 'db' | 'audit' | 'sav
       const notes: [string, string][] = [];
       const page = ev.detailPageSchedule;
       if (page && Date.parse(page.at) <= nowMs) {
-        const checked = checkPage(page.snapshot);
+        const checked0 = checkPage(page.snapshot);
+        // pictures removed after the time was set stop the timed publish too
+        const noImages = checked0.ok ? imagesProblem(ev, checked0.value) : null;
+        const checked: typeof checked0 = noImages ? { ok: false, status: 409, error: noImages } : checked0;
         const base: RaceEvent = { ...ev };
         delete base.detailPageSchedule;
         if (checked.ok) {
@@ -406,7 +458,8 @@ export function runDuePublishes(deps: Pick<PublishingDeps, 'db' | 'audit' | 'sav
       if (form && Date.parse(form.at) <= nowMs) {
         const base: RaceEvent = { ...ev };
         delete base.formSchedule;
-        const checked = checkForm(base, form.snapshot, answeredFor(db, id));
+        ensureEventQuestions(db, base);
+        const checked = checkForm(base, form.snapshot, answeredFor(db, id), eventLibrary(db, id));
         if (checked.ok) {
           const applied = applyForm(base, checked.value, checked.summary, form.by, now);
           ev = applied.ev;

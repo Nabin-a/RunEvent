@@ -162,7 +162,7 @@ export function SouvenirPicker({
       <article key={p.id} className={`sv-card ${total > 0 ? 'is-picked' : ''}`} aria-label={name}>
         <div className="sv-card-art">
           <ProductArt
-            categoryLabel={p.categoryLabel}
+            categoryLabel={p.categoryLabel} imageUrl={p.imageUrl}
             name={p.nameTh}
             kind={souvenirArt(p.categoryLabel, p.nameTh)}
             className="sf-art-svg"
@@ -340,7 +340,7 @@ export function SouvenirPicker({
                   {sh.items.slice(0, 3).map((p) => (
                     <span key={p.id} className="sv-shelf-thumb">
                       <ProductArt
-                        categoryLabel={p.categoryLabel}
+                        categoryLabel={p.categoryLabel} imageUrl={p.imageUrl}
                         name={p.nameTh}
                         kind={souvenirArt(p.categoryLabel, p.nameTh)}
                         className="sf-art-svg"

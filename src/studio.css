@@ -611,6 +611,22 @@
   font-weight: 700;
 }
 
+/* the number typed in beside the -/+ buttons (3 Dec 2026): "สมัครได้สูงสุดต่อครั้ง" */
+.st-num-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-weight: 600;
+}
+.st-field .st-num-box input {
+  width: 3.5rem;
+  min-height: 40px;
+  text-align: center;
+  font-weight: 700;
+}
+.st-field .st-num-box.is-bad input { border-color: var(--danger-border); }
+.st-num-error { margin: 0; font-size: 0.8125rem; color: var(--danger-ink); }
+
 /* The editor inside the organizer page (30 Nov 2026, user request): it fills the main area under
    the site and organizer bars; its layer menu lives in the organizer's left bar */
 .dashboard-canvas.is-editor {
@@ -1174,3 +1190,184 @@
 }
 .st-notlive > span { flex: 1 1 18rem; min-width: 0; }
 .st-notlive .btn-secondary { display: inline-flex; align-items: center; gap: 0.4rem; white-space: nowrap; }
+
+/* ------------------------------------------------------------------ */
+/* Page outline and inserter (3 Dec 2026, user decision: headings H2-H4 */
+/* as pieces, WordPress-style "เพิ่ม" panel)                             */
+/* ------------------------------------------------------------------ */
+
+/* rows indent under the headings above them */
+.st-list .st-row[style*='--st-depth'] > .st-row-main {
+  margin-left: calc(var(--st-depth, 0) * 0.85rem);
+}
+
+.st-hlvl {
+  flex: none;
+  min-width: 1.6rem;
+  height: 1.25rem;
+  display: inline-grid;
+  place-items: center;
+  padding: 0 0.25rem;
+  border: 1px solid var(--line-medium);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
+  font-size: 0.75rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.st-row.is-h2 .st-hlvl {
+  border-color: var(--brand);
+  color: var(--brand-hover, var(--brand));
+}
+
+/* only weight: the row's colour comes from where the menu sits (light editor panel or the navy
+   side bar), so a heading row never goes dark on dark */
+.st-row.is-h2 .st-name {
+  font-weight: 600;
+}
+
+.st-flag.is-warn {
+  color: var(--amber);
+}
+
+/* the inserter */
+.st-ins {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.st-ins-search {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.625rem;
+  padding: 0 0.75rem;
+  border: 1px solid var(--line-medium);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
+}
+
+.st-ins-search:focus-within {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+
+.st-ins-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ink-primary);
+  font: inherit;
+}
+
+.st-ins-where {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0.5rem 0.65rem;
+  border-radius: var(--radius-sm);
+  background: var(--mint-soft);
+  color: var(--ink-primary);
+  font-size: 0.8125rem;
+}
+
+.st-ins-where .btn-ghost-sm {
+  margin-left: auto;
+}
+
+.st-ins-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.st-ins-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr));
+  gap: 0.35rem;
+}
+
+.st-ins-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-height: 4.25rem;
+  padding: 0.5rem 0.35rem;
+  border: 1px solid var(--line-light);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  font: inherit;
+  font-size: 0.8125rem;
+  line-height: 1.25;
+  text-align: center;
+  cursor: grab;
+  touch-action: none;
+}
+
+.st-ins-tile .fa-icon,
+.st-ins-tile svg {
+  color: var(--ink-secondary);
+  font-size: 1rem;
+}
+
+.st-ins-tile:hover:not(:disabled) {
+  border-color: var(--brand);
+  background: var(--mint-soft);
+}
+
+.st-ins-tile:hover:not(:disabled) svg,
+.st-ins-tile:hover:not(:disabled) .fa-icon {
+  color: var(--brand-hover, var(--brand));
+}
+
+.st-ins-tile:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.st-ins-tile:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* heading inspector: the outline note and a skipped level */
+.pe-hnote {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.pe-warn {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 0.4rem 0.5rem;
+  margin: 0;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--amber-border);
+  border-radius: var(--radius-sm);
+  background: var(--amber-soft);
+  color: var(--amber-ink);
+  font-size: 0.8125rem;
+}
+
+.pe-warn .btn-ghost-sm {
+  grid-column: 2;
+  justify-self: start;
+}
+
+.pe-hlevel button:disabled {
+  color: var(--ink-placeholder);
+  cursor: not-allowed;
+}

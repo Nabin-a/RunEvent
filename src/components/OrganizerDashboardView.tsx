@@ -109,7 +109,7 @@ interface OrganizerDashboardViewProps {
   /** "ข้อมูลงาน": name, race day, place and distances (28 Nov 2026) */
   onSaveEventSetup: (eventId: string, payload: EventSetupPayload) => Promise<{ ok: boolean; error?: string }>;
   onDuplicateEventWithoutPii: (eventId: string) => void;
-  onOpenRegistration: (eventId: string) => Promise<{ ok: boolean; error?: string }>;
+  onOpenRegistration: (eventId: string, opensAt?: string) => Promise<{ ok: boolean; error?: string }>;
   onUpdateFeeBearerPolicy: (eventId: string, policy: FeeBearerPolicy) => void;
   /** runners see how many are left, or not (30 Nov 2026: one switch, on the shop page) */
   onSetShowStock?: (eventId: string, on: boolean) => Promise<{ ok: boolean; error?: string }>;
@@ -189,6 +189,9 @@ interface OrganizerDashboardViewProps {
   /** shirt size sets (1 Dec 2026): the organization's library and an event's copies */
   onSaveOrgSizeSets?: (orgId: string, sets: OrgSizeSet[]) => Promise<{ ok: boolean; error?: string }>;
   onSaveEventShirtSets?: (eventId: string, sets: EventShirtSet[]) => Promise<{ ok: boolean; error?: string }>;
+  /** pictures the event page draws: a size set's front/back, a product (3 Dec 2026) */
+  onSaveShirtImage?: (eventId: string, setId: string, side: 'front' | 'back', url: string) => Promise<{ ok: boolean; error?: string }>;
+  onSaveProductImage?: (eventId: string, productId: string, url: string) => Promise<{ ok: boolean; error?: string }>;
   onSaveFinisherSets?: (eventId: string, sets: EventShirtSet[]) => Promise<{ ok: boolean; error?: string }>;
 }
 
@@ -458,6 +461,8 @@ export const OrganizerDashboardView: React.FC<OrganizerDashboardViewProps> = ({
   onUpdateEventShirtConfig,
   onSaveOrgSizeSets,
   onSaveEventShirtSets,
+  onSaveShirtImage,
+  onSaveProductImage,
   onSaveFinisherSets,
 }) => {
   const [timeWindow, setTimeWindow] = useState<TimeWindowFilter>('all_time');
@@ -1105,7 +1110,7 @@ export const OrganizerDashboardView: React.FC<OrganizerDashboardViewProps> = ({
                   window.scrollTo({ top: 0 });
                 }}
                 onDrillDown={handleDrillDown}
-                onOpenRegistration={() => onOpenRegistration(selectedEvent.id)}
+                onOpenRegistration={(at) => onOpenRegistration(selectedEvent.id, at)}
               />
             )}
 
@@ -1211,6 +1216,7 @@ export const OrganizerDashboardView: React.FC<OrganizerDashboardViewProps> = ({
                 librarySets={activeOrg.sizeSets ?? []}
                 onSaveShirtSets={onSaveEventShirtSets ? (sets) => onSaveEventShirtSets(selectedEvent.id, sets) : undefined}
                 onSaveFinisherSets={onSaveFinisherSets ? (sets) => onSaveFinisherSets(selectedEvent.id, sets) : undefined}
+                onSaveShirtImage={onSaveShirtImage ? (setId, side, url) => onSaveShirtImage(selectedEvent.id, setId, side, url) : undefined}
                 onOpenSizeLibrary={() => onSelectEvent(null, 'org_size_sets')}
                 libraryManager={
                   onSaveOrgSizeSets
@@ -1259,6 +1265,7 @@ export const OrganizerDashboardView: React.FC<OrganizerDashboardViewProps> = ({
                 canViewFinance={canViewFinance}
                 onAddProduct={onAddEventProduct}
                 onSetShowStock={onSetShowStock ? (on) => onSetShowStock(selectedEvent.id, on) : undefined}
+                onSaveProductImage={onSaveProductImage ? (pid, url) => onSaveProductImage(selectedEvent.id, pid, url) : undefined}
               />
             )}
 

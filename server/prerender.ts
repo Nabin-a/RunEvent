@@ -259,7 +259,10 @@ function detailBody(e: RaceEvent, org: Organization | undefined, today: string, 
   parts.push(langSwitch(pathname, s));
   parts.push(`<p><a href="${esc(s.href('/events'))}">${esc(w.backToAll)}</a></p>`);
   if (e.coverImageUrl && !e.coverImageUrl.startsWith('data:')) {
-    parts.push(`<img src="${esc(e.coverImageUrl)}" alt="${esc(e.coverImageAlt ? s.t(e.coverImageAlt) : s.title(e))}" width="960" height="400">`);
+    // an alt text the dictionary cannot translate would put Thai on an English page: the title says it instead
+    const alt = e.coverImageAlt ? s.t(e.coverImageAlt) : '';
+    const altFits = alt && !(s.lang === 'en' && /[฀-๿]/.test(alt));
+    parts.push(`<img src="${esc(e.coverImageUrl)}" alt="${esc(altFits ? alt : s.title(e))}" width="960" height="400">`);
   }
   parts.push(`<h1>${esc(s.title(e))}</h1>`);
   if (e.tagline) parts.push(`<p>${esc(s.t(e.tagline))}</p>`);

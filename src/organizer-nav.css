@@ -1027,6 +1027,14 @@
   color: var(--shell-text-muted);
 }
 
+/* heading level badge on the navy side bar (3 Dec 2026): follows the row's colour */
+.orgnav-layer-slot .st-hlvl,
+.orgnav-layer-slot .st-row.is-h2 .st-hlvl {
+  border-color: currentColor;
+  background: transparent;
+  color: inherit;
+}
+
 /* numbered steps = .orgnav-layer-num */
 .orgnav-layer-slot .st-num {
   width: 1.3rem;
@@ -1505,4 +1513,98 @@
   /* the search box held its full width here and squeezed the organization / event pickers to
      nothing (seen at 1024px, before the badge too): it shrinks with them now */
   .global-topbar.is-organizer .orgbar .orgnav-search { flex: 1 1 8rem; min-width: 0; }
+}
+
+/* ---------- the organizer bar at every width (3 Dec 2026, user report: menus overlapped at some
+   widths — the organization / event pickers were squeezed to ~30px while their select kept its own
+   width and spilled over the tabs). The pickers now take their box's width and stop at a floor; the
+   tabs never shrink; what does not fit goes away in steps: the site name, then the search field
+   (a button opening a row under the bar), then the long tab names. ---------- */
+.orgnav-tab-short {
+  display: none;
+}
+
+@media (min-width: 48.01rem) {
+  .global-topbar.is-organizer .orgbar-picks {
+    flex: 0 1 auto;
+  }
+
+  .global-topbar.is-organizer .orgbar-picks > .orgnav-org {
+    flex: 0 1 clamp(10rem, 16vw, 15rem);
+    min-width: 7.5rem;
+  }
+
+  .global-topbar.is-organizer .orgbar .orgnav-org .kr-select {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+  }
+}
+
+/* the site name goes first (the rabbit mark and the badge stay) */
+@media (max-width: 89.98rem) and (min-width: 48.01rem) {
+  .global-topbar.is-organizer .brand-name {
+    display: none;
+  }
+}
+
+/* then the search field becomes a button; the field opens as a row under the bar */
+@media (max-width: 74.98rem) and (min-width: 48.01rem) {
+  .global-topbar.is-organizer .orgbar .orgnav-search {
+    display: none;
+  }
+
+  .global-topbar.is-organizer .orgbar-search-btn {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 44px;
+    height: 44px;
+    margin-left: auto;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: none;
+    cursor: pointer;
+  }
+
+  .global-topbar.is-organizer .orgbar-search-btn:hover {
+    background: var(--shell-navy-elevated);
+  }
+
+  .global-topbar.is-organizer .orgbar.is-search-open .orgnav-search {
+    display: flex;
+    position: absolute;
+    top: calc(100% + 0.6rem);
+    right: 0;
+    width: min(26rem, calc(100vw - 2rem));
+    max-width: none;
+    min-width: 0;
+    margin: 0;
+    z-index: 40;
+    box-shadow: var(--shadow-popover);
+  }
+}
+
+/* then the tabs use their short names (the full name stays for screen readers) */
+@media (max-width: 66rem) and (min-width: 48.01rem) {
+  .orgbar .orgnav-tab-long {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .orgbar .orgnav-tab-short {
+    display: inline;
+  }
+
+  .orgbar .orgnav-tab {
+    padding: 0.45rem 0.55rem;
+  }
+
+  .orgbar {
+    gap: 0.5rem;
+  }
 }

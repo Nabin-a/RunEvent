@@ -94,11 +94,12 @@ export function RunnerQuestion({
   const inputId = `runner-cf-${field.id}`;
   const errId = `${inputId}-err`;
   // marks for the organizer's form editor, which shows this real page (30 Nov 2026): the question
-  // can be picked, and its label / help / options edited in place; inert on the runner's page
+  // can be picked and dragged; inert on the runner's page
   const mark = { 'data-form-key': `field:${field.id}`, 'data-form-drag': `field:${field.id}` };
-  // an empty label / option (a question just added) still shows where to double-click
-  const editLabel = { 'data-form-edit': `field-label:${field.id}`, 'data-edit-value': field.label, 'data-edit-empty': tx('ชื่อคำถาม') };
-  const editHelp = { 'data-form-edit': `field-help:${field.id}`, 'data-edit-value': field.descriptionTh ?? '', 'data-edit-mode': 'multi' };
+  // since 3 Dec 2026 a question's text is the platform's (question library): it is no longer
+  // edited in place, so the label / help / options carry no edit marks
+  const editLabel = {};
+  const editHelp = {};
   const strVal = typeof value === 'string' ? value : (field.defaultValue ?? '');
   const describedBy = error ? errId : undefined;
   const otherInit = strVal.startsWith(OTHER_PREFIX) ? strVal.slice(OTHER_PREFIX.length) : '';
@@ -193,15 +194,15 @@ export function RunnerQuestion({
                 : txf('เลือกได้ไม่เกิน {0} ข้อ', field.maxChoices)}
           </span>
         )}
-        {options.map((opt, oi) => (
-          <label key={opt} className="checkbox-row" data-form-drag={`opt:${field.id}:${oi}`}>
+        {options.map((opt) => (
+          <label key={opt} className="checkbox-row">
             <input
               type={multi ? 'checkbox' : 'radio'}
               name={inputId}
               checked={picked.includes(opt)}
               onChange={(e) => toggle(opt, e.target.checked)}
             />
-            <span data-form-edit={`field-opt:${field.id}:${oi}`} data-edit-value={opt} data-edit-empty={tx('ตัวเลือก')}>
+            <span>
               {tx(optionLabel(opt))}
             </span>
           </label>

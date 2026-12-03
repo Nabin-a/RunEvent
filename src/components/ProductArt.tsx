@@ -163,6 +163,7 @@ export function ProductArt({
   categoryLabel,
   name,
   flip,
+  imageUrl,
 }: {
   kind: ProductArtKind;
   className?: string;
@@ -171,11 +172,16 @@ export function ProductArt({
   name?: string;
   /** how a shirt photo shows its back (see PhotoFlip) */
   flip?: PhotoFlip;
+  /** the organizer's own picture of the product (3 Dec 2026): wins over everything else */
+  imageUrl?: string;
 }) {
   const file = categoryLabel ? categoryFiles[categoryLabel] : undefined;
   const photo = categoryLabel && name ? souvenirPhoto(categoryLabel, name) : undefined;
   const src = photo ?? (file ? categoryPreviews[`../assets/souvenir-categories/${file}.webp`] : undefined);
   const [failedSrc, setFailedSrc] = useState<string>();
+  if (imageUrl && imageUrl !== failedSrc) {
+    return <img src={imageUrl} alt="" className={`${className ?? ''} product-preview-image is-photo`} onError={() => setFailedSrc(imageUrl)} />;
+  }
   if (src && src !== failedSrc) {
     return <ProductPhoto src={src} className={`${className ?? ''} product-preview-image`} flip={flip} onError={() => setFailedSrc(src)} />;
   }

@@ -20,6 +20,8 @@ import type { EventDetailPage } from '../types';
  *                  { type: 'kr-page-text', target, value }    (the edited text, to save)
  *                  { type: 'kr-page-edit-none' }              (nothing editable at that spot)
  *                  { type: 'kr-page-context', key, x, y }     (right-click: the editor opens its menu)
+ *                  { type: 'kr-page-insert', before }         ("+" between entries: add a piece there;
+ *                                                              before = layout key, null = at the end)
  *                  { type: 'kr-page-move', key, before }      (a block, or a piece `item:<block>:<piece>`,
  *                                                              was dragged in front of `before`; null = the end)
  *                  { type: 'kr-page-core-move', list, from, to } (an item of a built-in block's list, e.g.
@@ -62,6 +64,8 @@ export interface PagePreviewState {
   selected: string | null;
   /** tell the editor the visitor clicked a block or piece */
   pick: (key: string) => void;
+  /** a "+" between page entries was clicked: the editor adds a piece before that entry (null = end) */
+  insert: (before: string | null) => void;
   /** a look-only preview (the "page content" menu): no in-place editing marks or boxes */
   readOnly: boolean;
 }
@@ -540,7 +544,7 @@ export function usePagePreview(): PagePreviewState {
       const t = e.target as Element | null;
       if (!t || t.closest('.page-inline-edit')) return;
       e.preventDefault();
-      if (e.type === 'click' && t.closest('[data-page-key], [data-page-card], [data-page-cover]')) return;
+      if (e.type === 'click' && t.closest('[data-page-key], [data-page-card], [data-page-cover], [data-page-insert]')) return;
       e.stopPropagation();
     };
     const types = ['click', 'auxclick', 'submit'] as const;
@@ -650,6 +654,7 @@ export function usePagePreview(): PagePreviewState {
     page,
     selected,
     pick: (key: string) => window.parent?.postMessage({ type: 'kr-page-pick', key, ...lastClickMods }, window.location.origin),
+    insert: (before: string | null) => post({ type: 'kr-page-insert', before }),
     readOnly,
   };
 }

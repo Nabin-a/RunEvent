@@ -7,14 +7,17 @@ import { startInlineEdit } from './pagePreview';
  * sign-up page shown inside its iframe (`/events/<id>/register?preview=form`). Same-origin
  * postMessage only. Nothing is sent to the server from the preview: the final submit is blocked.
  *
- * editor -> page : { type: 'kr-form-preview', form: { fields, steps }, step, edit?, selected? }
+ * editor -> page : { type: 'kr-form-preview', form: { fields, steps }, step, edit?, selected?, focus? }
+ *                  (`focus` = { key, n }: a standard-set field opened in the panel, `std:<key>` or a part key; the
+ *                  page brings the part marked `data-std-key` into view and flashes it, 3 Dec 2026)
  *                  (unsaved form + the step open in the editor; `edit` = the page is the editor's
  *                  canvas: clicks pick parts and double-clicks edit text, 30 Nov 2026)
  * page -> editor : { type: 'kr-form-ready' }
  *                  { type: 'kr-form-step', step }   (the runner moved to another step inside the preview)
  *                  { type: 'kr-form-pick', key }    (edit: a part was clicked — `field:<id>`,
  *                                                    `step:<id>`, `block:<core part>`)
- *                  { type: 'kr-form-move', key, before }   (edit: a question `field:<id>` or a choice
+ *                  { type: 'kr-form-move', key, before }   (edit: a question `field:<id>`, a standard-set
+ *                                                    field `std:<key>` (3 Dec 2026) or a choice
  *                                                    `opt:<field id>:<n>` was dragged before another
  *                                                    one of its list, or to its end with `before` null)
  *                  { type: 'kr-form-text', target, value }   (edit: text changed in place —
@@ -63,16 +66,20 @@ export function useFormPreview(): FormPreviewState {
   const [step, setStep] = useState<{ key: string; n: number } | null>(null);
   const [edit, setEdit] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
+  const [focus, setFocus] = useState<{ key: string; n: number } | null>(null);
   // the page reports its step only once the editor has named one (else its first step would pull the editor back)
   const heard = useRef(false);
   const editRef = useRef(false);
   editRef.current = edit;
+  /** the part picked (or dragged) on the page itself: it is under the pointer already, so the page
+   *  does not jump to it */
+  const pickedHere = useRef<string | null>(null);
 
   useEffect(() => {
     if (!active) return;
     const onMessage = (e: MessageEvent) => {
       if (e.origin !== window.location.origin || e.source !== window.parent) return;
-      const data = e.data as { type?: string; form?: PreviewForm; step?: string; edit?: boolean; selected?: string | null };
+      const data = e.data as { type?: string; form?: PreviewForm; step?: string; edit?: boolean; selected?: string | null; focus?: { key: string; n: number } | null };
       if (data?.type !== 'kr-form-preview') return;
       if (data.form && Array.isArray(data.form.fields) && Array.isArray(data.form.steps)) setForm(data.form);
       if (typeof data.step === 'string') {
@@ -82,6 +89,10 @@ export function useFormPreview(): FormPreviewState {
       }
       if (typeof data.edit === 'boolean') setEdit(data.edit);
       if (data.selected !== undefined) setSelected(data.selected ?? null);
+      if (data.focus && typeof data.focus.key === 'string' && typeof data.focus.n === 'number') {
+        const next = data.focus;
+        setFocus((f) => (f && f.n === next.n && f.key === next.key ? f : next));
+      }
     };
     window.addEventListener('message', onMessage);
     post({ type: 'kr-form-ready' });
@@ -108,7 +119,7 @@ export function useFormPreview(): FormPreviewState {
       target: { el: HTMLElement; after: boolean } | null;
     } | null = null;
     let swallowClick = false;
-    const kindOf = (key: string) => (key.startsWith('opt:') ? key.split(':').slice(0, 2).join(':') : 'field');
+    const kindOf = (key: string) => (key.startsWith('opt:') ? key.split(':').slice(0, 2).join(':') : key.startsWith('std:') ? 'std' : 'field');
     const clearMarks = () => document.querySelectorAll('.form-drop-before, .form-drop-after').forEach((x) => x.classList.remove('form-drop-before', 'form-drop-after'));
     const onDown = (e: PointerEvent) => {
       if (e.button !== 0) return;
@@ -119,7 +130,12 @@ export function useFormPreview(): FormPreviewState {
       const el = t.closest<HTMLElement>('[data-form-drag]');
       const key = el?.dataset.formDrag;
       if (!el || !key || !el.parentElement) return;
-      const list = [...el.parentElement.querySelectorAll<HTMLElement>(':scope > [data-form-drag]')].filter((x) => kindOf(x.dataset.formDrag ?? '') === kindOf(key));
+      // the standard set's fields sit in more than one section (names, personal details, emergency
+      // contact) but are one order: they are moved among all of them (3 Dec 2026)
+      const list =
+        kindOf(key) === 'std'
+          ? [...document.querySelectorAll<HTMLElement>('[data-form-drag^="std:"]')]
+          : [...el.parentElement.querySelectorAll<HTMLElement>(':scope > [data-form-drag]')].filter((x) => kindOf(x.dataset.formDrag ?? '') === kindOf(key));
       if (list.length < 2) return;
       drag = { el, key, x: e.clientX, y: e.clientY, on: false, list, target: null };
     };
@@ -168,6 +184,7 @@ export function useFormPreview(): FormPreviewState {
       const next = d.target.after ? d.list[i + 1] : d.target.el;
       const before = next && next !== d.el ? next.dataset.formDrag ?? null : next === d.el ? undefined : null;
       if (before === undefined) return;
+      pickedHere.current = d.key;
       post({ type: 'kr-form-move', key: d.key, before });
     };
     document.addEventListener('pointerdown', onDown, true);
@@ -186,7 +203,10 @@ export function useFormPreview(): FormPreviewState {
       if (!part) return;
       // a part that keeps working on the canvas (the souvenir shop): it is picked, and the click
       // still does what it does on the real form
-      if (t.closest('[data-form-pass]')) {
+      pickedHere.current = part.dataset.formKey ?? null;
+      // a group's head (a <details> summary) still opens and closes on the canvas (3 Dec 2026, user
+      // report "ของ standard หุบ dropdown ไม่ได้"): the group is picked and the click goes on
+      if (t.closest('[data-form-pass]') || t.closest('summary')) {
         post({ type: 'kr-form-pick', key: part.dataset.formKey });
         return;
       }
@@ -216,19 +236,62 @@ export function useFormPreview(): FormPreviewState {
     };
   }, [active, edit]);
 
-  // the picked part is outlined (and scrolled to when it changes); runs after each render of the
-  // form, since React redraws the marked elements
+  // the picked part is outlined; runs after each render of the form, since React redraws the
+  // marked elements. A part picked in the editor's panel (a question card, a block, a question just
+  // added) comes to the middle of the page and flashes for a moment (3 Dec 2026, user request
+  // "ตอนที่เลือก field คำถามให้เด้งไปที่ field นี้และ กระพริบ highlight"); a part clicked on the
+  // page itself is already under the pointer, so it is only outlined.
   const lastScrolled = useRef<string | null>(null);
+  const lastFocus = useRef(0);
+  const flash = useRef<{ sel: string; timer: number } | null>(null);
+  /** bring a part to the middle of the page and flash it; a closed group around it opens first */
+  const bringIn = (els: NodeListOf<HTMLElement>, sel: string) => {
+    els.forEach((el) => {
+      const group = el.closest('details');
+      if (group && !group.open) group.open = true;
+    });
+    // window.scrollTo, not scrollIntoView: the editor scrolls its panel card into view at the same
+    // moment, and Chrome drops one smooth scrollIntoView when another one starts
+    const r = els[0].getBoundingClientRect();
+    const room = window.innerHeight - r.height;
+    const top = window.scrollY + r.top - (room > 0 ? room / 2 : 16);
+    const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    window.scrollTo({ top: Math.max(0, top), behavior: still ? 'auto' : 'smooth' });
+    if (flash.current) window.clearTimeout(flash.current.timer);
+    document.querySelectorAll('.is-form-flash').forEach((el) => el.classList.remove('is-form-flash'));
+    const timer = window.setTimeout(() => {
+      flash.current = null;
+      document.querySelectorAll('.is-form-flash').forEach((el) => el.classList.remove('is-form-flash'));
+    }, 1600);
+    flash.current = { sel, timer };
+  };
   useEffect(() => {
     if (!active) return;
     document.querySelectorAll('.is-form-picked').forEach((el) => el.classList.remove('is-form-picked'));
-    if (!edit || !selected) return;
-    const els = document.querySelectorAll<HTMLElement>(`[data-form-key="${CSS.escape(selected)}"]`);
-    els.forEach((el) => el.classList.add('is-form-picked'));
-    if (els[0] && lastScrolled.current !== selected) {
-      lastScrolled.current = selected;
-      els[0].scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    if (edit && selected) {
+      const sel = `[data-form-key="${CSS.escape(selected)}"]`;
+      const els = document.querySelectorAll<HTMLElement>(sel);
+      els.forEach((el) => el.classList.add('is-form-picked'));
+      if (els[0] && lastScrolled.current !== selected) {
+        lastScrolled.current = selected;
+        const fromPage = pickedHere.current === selected;
+        pickedHere.current = null;
+        if (!fromPage) bringIn(els, sel);
+      }
+    } else {
+      lastScrolled.current = null;
     }
+    // a standard-set field opened in the panel: it has no pick of its own on the page
+    if (edit && focus && focus.n !== lastFocus.current) {
+      const sel = focus.key.startsWith('std:') ? `[data-std-key="${CSS.escape(focus.key.slice(4))}"]` : `[data-form-key="${CSS.escape(focus.key)}"]`;
+      const els = document.querySelectorAll<HTMLElement>(sel);
+      if (els[0]) {
+        lastFocus.current = focus.n;
+        bringIn(els, sel);
+      }
+    }
+    // kept through redraws until its time is up
+    if (flash.current) document.querySelectorAll<HTMLElement>(flash.current.sel).forEach((el) => el.classList.add('is-form-flash'));
   });
 
   return {

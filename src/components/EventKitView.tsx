@@ -21,6 +21,8 @@ import { formatThb } from '../utils/pricing';
 import { tx, txf } from '../i18n';
 import { FaIcon } from './FaIcon';
 import { EventShirtSetsEditor } from './EventShirtSetsEditor';
+import { PictureSlot } from './PicturePick';
+import { eventShirtSets } from '../utils/shirtSets';
 import '../event-home.css';
 import '../event-setup.css';
 
@@ -54,6 +56,8 @@ export interface EventKitViewProps {
   libraryManager?: React.ComponentProps<typeof EventShirtSetsEditor>['libraryManager'];
   /** the Finisher shirt's own sets (2 Dec 2026) */
   onSaveFinisherSets?: (sets: EventShirtSet[]) => Promise<{ ok: boolean; error?: string }>;
+  /** a size set's front or back picture for the event page ('' removes it; 3 Dec 2026) */
+  onSaveShirtImage?: (setId: string, side: 'front' | 'back', url: string) => Promise<{ ok: boolean; error?: string }>;
 }
 
 export const EventKitView: React.FC<EventKitViewProps> = (p) => {
@@ -160,6 +164,7 @@ export const EventKitView: React.FC<EventKitViewProps> = (p) => {
               ) : (
                 <p className="es-sub" style={{ margin: 0 }}>{tx('ไซซ์เสื้อและจำนวนของงานนี้ตั้งที่แท็บ "สต็อก"')}</p>
               )}
+              {p.onSaveShirtImage && <ShirtPicturesPanel event={p.event} canEdit={p.canEdit} onSave={p.onSaveShirtImage} />}
               {p.onSaveFinisherSets && (
                 <>
                   <div className="es-panel-head" style={{ marginTop: '1.25rem' }}>
@@ -443,5 +448,48 @@ const Production: React.FC<EventKitViewProps & { id: string }> = ({
         <p className="es-sub" style={{ margin: 0 }}>{tx('ยังไม่มีคำขอผลิตของงานนี้')}</p>
       )}
     </section>
+  );
+};
+
+/** each size set's front and back for the event page; the page can't publish a new version without
+ *  them (3 Dec 2026, user decision). Saved on their own, so the shirt counts are never touched. */
+const ShirtPicturesPanel: React.FC<{
+  event: RaceEvent;
+  canEdit: boolean;
+  onSave: NonNullable<EventKitViewProps['onSaveShirtImage']>;
+}> = ({ event, canEdit, onSave }) => {
+  const sets = eventShirtSets(event).filter((s) => s.sizes.length > 0);
+  if (!sets.length) return null;
+  const missing = sets.reduce((n, s) => n + (event.shirtImages?.[s.id]?.front ? 0 : 1) + (event.shirtImages?.[s.id]?.back ? 0 : 1), 0);
+  return (
+    <>
+      <div className="es-panel-head" style={{ marginTop: '1.25rem' }}>
+        <h3>{tx('รูปเสื้อบนหน้างาน')}</h3>
+        <span className="es-sub">
+          {missing
+            ? txf('ขาด {0} รูป · หน้ารายละเอียดงานฉบับใหม่เผยแพร่ไม่ได้จนกว่าจะครบ', missing)
+            : tx('ครบทุกชุด · แสดงข้างตารางไซส์บนหน้างาน')}
+        </span>
+      </div>
+      <div className="pg-shirt-sets">
+        {sets.map((s) => (
+          <div key={s.id} className="pg-shirt-set">
+            {sets.length > 1 && <h4>{tx(s.name)}</h4>}
+            <div className="pg-slots">
+              {(['front', 'back'] as const).map((side) => (
+                <PictureSlot
+                  key={side}
+                  square
+                  label={tx(side === 'front' ? 'ด้านหน้า' : 'ด้านหลัง')}
+                  url={event.shirtImages?.[s.id]?.[side]}
+                  canEdit={canEdit}
+                  onSave={(url) => onSave(s.id, side, url)}
+                />
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </>
   );
 };

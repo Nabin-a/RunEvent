@@ -12,6 +12,7 @@ import type { ScopedLedgerMetrics } from '../utils/pricing';
 import { formatThb } from '../utils/pricing';
 import { isTotalQuotaEnabled } from '../utils/eventConfig';
 import { openRegistrationChecks } from '../utils/eventReadiness';
+import { bangkokLocal, firstTierStart, isAnnounced, registrationOpensAtMs } from '../utils/registrationOpen';
 import type { OrgSection } from './OrganizerDashboardView';
 import { FaIcon } from './FaIcon';
 import { tx, txf } from '../i18n';
@@ -29,8 +30,9 @@ interface Props {
   canManageEventConfig: boolean;
   onNavigate: (section: OrgSection) => void;
   onDrillDown: (target: DrillTarget) => void;
-  /** the organizer opens registration (no platform review since 2 Dec 2026) */
-  onOpenRegistration: () => Promise<{ ok: boolean; error?: string }>;
+  /** the organizer opens registration now, or announces the event until `opensAt`
+   *  ("YYYY-MM-DDTHH:MM", Bangkok); no platform review since 2 Dec 2026 */
+  onOpenRegistration: (opensAt?: string) => Promise<{ ok: boolean; error?: string }>;
 }
 
 const DAY = 86400000;
@@ -539,6 +541,61 @@ interface Task {
   actionLabel?: string;
 }
 
+/** open now, or announce first and open on a date (2 Dec 2026, approved output/announce-follow-mockup) */
+function OpenChoice({
+  mode,
+  onMode,
+  date,
+  time,
+  onDate,
+  onTime,
+  disabled,
+  dateOnly = false,
+}: {
+  mode: 'now' | 'announce';
+  onMode: (m: 'now' | 'announce') => void;
+  date: string;
+  time: string;
+  onDate: (v: string) => void;
+  onTime: (v: string) => void;
+  disabled: boolean;
+  /** only the date and time (moving an announced event's opening) */
+  dateOnly?: boolean;
+}) {
+  const when = (
+    <span className="eh-when">
+      <label>
+        <span>{tx('วันเปิดรับสมัคร')}</span>
+        <input type="date" value={date} disabled={disabled} onChange={(e) => onDate(e.target.value)} />
+      </label>
+      <label>
+        <span>{tx('เวลา')}</span>
+        <input type="time" value={time} disabled={disabled} onChange={(e) => onTime(e.target.value)} />
+      </label>
+    </span>
+  );
+  if (dateOnly) return <div className="eh-choice">{when}</div>;
+  return (
+    <div className="eh-choice" role="radiogroup" aria-label={tx('วิธีเผยแพร่งาน')}>
+      <label className={`eh-choice-opt${mode === 'now' ? ' is-on' : ''}`}>
+        <input type="radio" name="eh-open-mode" checked={mode === 'now'} disabled={disabled} onChange={() => onMode('now')} />
+        <span>
+          <strong>{tx('เปิดรับสมัครเลย')}</strong>
+          <small>{tx('นักวิ่งเห็นงานและสมัครได้ทันที')}</small>
+        </span>
+      </label>
+      <label className={`eh-choice-opt${mode === 'announce' ? ' is-on' : ''}`}>
+        <input type="radio" name="eh-open-mode" checked={mode === 'announce'} disabled={disabled} onChange={() => onMode('announce')} />
+        <span>
+          <strong>{tx('ประกาศงานก่อน แล้วเปิดรับสมัครวันหลัง')}</strong>
+          <small>{tx('นักวิ่งเห็นหน้างาน วันเปิดรับ และกดติดตามได้ ยังสมัครไม่ได้ ราคาช่วงแรกเริ่มวันเปิดรับ')}</small>
+          {mode === 'announce' && when}
+        </span>
+      </label>
+    </div>
+  );
+}
+
 /** where each readiness check is fixed (src/utils/eventReadiness.ts) */
 const CHECK_FIX: Record<string, OrgSection> = {
   'chk-venue': 'evt_info',
@@ -568,14 +625,40 @@ export const EventHomeView: React.FC<Props> = ({
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [opening, setOpening] = useState(false);
   const [openError, setOpenError] = useState('');
-  const openNow = async () => {
+  /* open now, or announce first (2 Dec 2026, approved output/announce-follow-mockup): the date
+     starts on the first price tier's start when that is still ahead, else a week from today */
+  const nowMs = Date.now();
+  const announced = isAnnounced(event, nowMs);
+  const opensMs = registrationOpensAtMs(event);
+  const suggested = useMemo(() => {
+    const first = firstTierStart(event);
+    const today = bangkokLocal(nowMs).date;
+    if (event.registrationOpensAt) return bangkokLocal(Date.parse(event.registrationOpensAt));
+    if (first && first > today) return { date: first, time: '09:00' };
+    return { date: bangkokLocal(nowMs + 7 * 86_400_000).date, time: '09:00' };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [event.registrationOpensAt, event.categories]);
+  const [mode, setMode] = useState<'now' | 'announce'>(() => {
+    const first = firstTierStart(event);
+    return first && first > bangkokLocal(Date.now()).date ? 'announce' : 'now';
+  });
+  const [opensDate, setOpensDate] = useState(suggested.date);
+  const [opensTime, setOpensTime] = useState(suggested.time);
+  const [moving, setMoving] = useState(false);
+  const openNow = async (how: 'now' | 'announce' = mode) => {
     setOpening(true);
     setOpenError('');
-    const res = await onOpenRegistration();
+    const res = await onOpenRegistration(how === 'announce' ? `${opensDate}T${opensTime}` : undefined);
     setOpening(false);
     setConfirmOpen(false);
-    if (!res.ok) setOpenError(res.error ?? tx('เปิดรับสมัครไม่สำเร็จ ลองอีกครั้ง'));
+    if (res.ok) setMoving(false);
+    else setOpenError(res.error ?? tx('เปิดรับสมัครไม่สำเร็จ ลองอีกครั้ง'));
   };
+  const opensLabel = (ms: number) => {
+    const { date, time } = bangkokLocal(ms);
+    return `${fmtDate(Date.parse(`${date}T00:00:00Z`), true)} · ${time} น.`;
+  };
+  const daysToOpen = opensMs !== null ? Math.max(0, Math.ceil((opensMs - nowMs) / 86_400_000)) : 0;
 
   const tasks: Task[] = useMemo(() => {
     const out: Task[] = [];
@@ -645,7 +728,10 @@ export const EventHomeView: React.FC<Props> = ({
                   {state === 'done' && <FaIcon name="check" />}
                   {state === 'now' && <FaIcon name="location-dot" />}
                   <span>{tx(l)}</span>
-                  {state === 'now' && i === 1 && stage.daysToClose !== null && stage.daysToClose >= 0 && (
+                  {state === 'now' && i === 1 && announced && (
+                    <span className="eh-stage-extra">{txf('ประกาศแล้ว · เปิดรับอีก {0} วัน', daysToOpen)}</span>
+                  )}
+                  {state === 'now' && i === 1 && !announced && stage.daysToClose !== null && stage.daysToClose >= 0 && (
                     <span className="eh-stage-extra">{txf('อีก {0} วันปิดรับ', stage.daysToClose)}</span>
                   )}
                 </li>
@@ -753,6 +839,17 @@ export const EventHomeView: React.FC<Props> = ({
           </ul>
           {canManageEventConfig && (
             <div className="eh-open">
+              {missingChecks === 0 && (
+                <OpenChoice
+                  mode={mode}
+                  onMode={setMode}
+                  date={opensDate}
+                  time={opensTime}
+                  onDate={setOpensDate}
+                  onTime={setOpensTime}
+                  disabled={opening}
+                />
+              )}
               {!confirmOpen ? (
                 <button
                   type="button"
@@ -763,13 +860,17 @@ export const EventHomeView: React.FC<Props> = ({
                     setConfirmOpen(true);
                   }}
                 >
-                  {tx('เปิดรับสมัคร')}
+                  {tx(mode === 'announce' && missingChecks === 0 ? 'ประกาศงาน' : 'เปิดรับสมัคร')}
                 </button>
               ) : (
-                <div className="eh-open-confirm" role="group" aria-label={tx('ยืนยันเปิดรับสมัคร')}>
-                  <span>{tx('เปิดรับสมัครแล้วนักวิ่งจะเห็นงานนี้และสมัครได้ทันที')}</span>
+                <div className="eh-open-confirm" role="group" aria-label={tx('ยืนยันการเผยแพร่งาน')}>
+                  <span>
+                    {mode === 'announce'
+                      ? txf('นักวิ่งจะเห็นงานนี้และกดติดตามได้ทันที เปิดให้สมัครเมื่อ {0}', opensLabel(Date.parse(`${opensDate}T${opensTime}:00+07:00`)))
+                      : tx('เปิดรับสมัครแล้วนักวิ่งจะเห็นงานนี้และสมัครได้ทันที')}
+                  </span>
                   <button type="button" className="btn-primary" disabled={opening} onClick={() => void openNow()}>
-                    {tx(opening ? 'กำลังเปิด…' : 'ยืนยันเปิดรับสมัคร')}
+                    {tx(opening ? 'กำลังบันทึก…' : mode === 'announce' ? 'ยืนยันประกาศงาน' : 'ยืนยันเปิดรับสมัคร')}
                   </button>
                   <button type="button" className="btn-secondary" disabled={opening} onClick={() => setConfirmOpen(false)}>
                     {tx('ยกเลิก')}
@@ -777,6 +878,95 @@ export const EventHomeView: React.FC<Props> = ({
                 </div>
               )}
               {missingChecks > 0 && <span className="eh-sub">{tx('ทำให้ครบทุกส่วนก่อน จึงจะเปิดรับสมัครได้')}</span>}
+              {openError && (
+                <p className="field-error" role="alert" style={{ margin: 0 }}>
+                  {openError}
+                </p>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+
+      {announced && opensMs !== null && (
+        <section className="eh-panel eh-announced" aria-labelledby="eh-ann-h">
+          <div className="eh-panel-head">
+            <h2 id="eh-ann-h">{tx('ช่วงประกาศ')}</h2>
+            <span className="eh-sub">{tx('นักวิ่งเห็นหน้างานและกดติดตามได้ ถึงเวลาเปิดรับ ระบบเปิดให้สมัครเอง')}</span>
+          </div>
+          <div className="eh-ann-kpis">
+            <div className="eh-ann-kpi is-key">
+              <small>{tx('คนติดตาม')}</small>
+              <strong className="mono-num">{(event.followerCount ?? 0).toLocaleString()}</strong>
+              {places > 0 && (
+                <small>{txf('{0}% ของจำนวนรับ {1} คน', Math.round(((event.followerCount ?? 0) / places) * 100), places.toLocaleString())}</small>
+              )}
+            </div>
+            <div className="eh-ann-kpi">
+              <small>{tx('เปิดรับสมัคร')}</small>
+              <strong>{opensLabel(opensMs)}</strong>
+              <small>{txf('อีก {0} วัน', daysToOpen)}</small>
+            </div>
+          </div>
+          {canManageEventConfig && (
+            <div className="eh-open">
+              {moving && (
+                <OpenChoice
+                  mode="announce"
+                  onMode={() => undefined}
+                  date={opensDate}
+                  time={opensTime}
+                  onDate={setOpensDate}
+                  onTime={setOpensTime}
+                  disabled={opening}
+                  dateOnly
+                />
+              )}
+              {moving ? (
+                <>
+                  <button type="button" className="btn-primary" disabled={opening} onClick={() => void openNow('announce')}>
+                    {tx(opening ? 'กำลังบันทึก…' : 'บันทึกวันเปิดรับสมัคร')}
+                  </button>
+                  <button type="button" className="btn-secondary" disabled={opening} onClick={() => setMoving(false)}>
+                    {tx('ยกเลิก')}
+                  </button>
+                </>
+              ) : !confirmOpen ? (
+                <>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => {
+                      setOpenError('');
+                      setOpensDate(suggested.date);
+                      setOpensTime(suggested.time);
+                      setMoving(true);
+                    }}
+                  >
+                    {tx('เลื่อนวันเปิดรับสมัคร')}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-primary"
+                    onClick={() => {
+                      setOpenError('');
+                      setConfirmOpen(true);
+                    }}
+                  >
+                    {tx('เปิดรับสมัครตอนนี้เลย')}
+                  </button>
+                </>
+              ) : (
+                <div className="eh-open-confirm" role="group" aria-label={tx('ยืนยันเปิดรับสมัคร')}>
+                  <span>{tx('เปิดรับสมัครตอนนี้ นักวิ่งสมัครได้ทันที ราคาช่วงแรกเริ่มวันนี้')}</span>
+                  <button type="button" className="btn-primary" disabled={opening} onClick={() => void openNow('now')}>
+                    {tx(opening ? 'กำลังเปิด…' : 'ยืนยันเปิดรับสมัคร')}
+                  </button>
+                  <button type="button" className="btn-secondary" disabled={opening} onClick={() => setConfirmOpen(false)}>
+                    {tx('ยกเลิก')}
+                  </button>
+                </div>
+              )}
               {openError && (
                 <p className="field-error" role="alert" style={{ margin: 0 }}>
                   {openError}

@@ -135,6 +135,10 @@ const full = cast<SystemStatePayload>({
     { id: 'fr2', organizationId: 'B', eventId: 'eB1' },
   ],
   platformProfileConfig: { sections: [] },
+  eventFollows: [
+    { userId: 'runner', eventId: 'eA1', createdAt: '2026-12-01T00:00:00.000Z' },
+    { userId: 'ownerA', eventId: 'eB1', createdAt: '2026-12-01T00:00:00.000Z' },
+  ],
 });
 
 const view = (u: UserAccount | null, extra: Partial<Viewer> = {}) =>
@@ -145,6 +149,11 @@ test('seatsUsed counts confirmed and pending entries, not cancelled ones', () =>
   const s = seatsUsedByEvent(full.registrations);
   assert.deepEqual(s.get('eA1'), { total: 2, byCategory: { 'eA1-c1': 2 } });
   assert.deepEqual(s.get('eB1'), { total: 1, byCategory: { 'eB1-c1': 1 } });
+});
+
+test('follows: a runner gets only their own, a visitor none (2 Dec 2026)', () => {
+  assert.deepEqual(view(runner).eventFollows.map((f) => f.eventId), ['eA1']);
+  assert.deepEqual(view(null).eventFollows, []);
 });
 
 test('visitor: live events only, no drafts, no records of anyone', () => {

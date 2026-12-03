@@ -1,4 +1,5 @@
 import type {
+  EventFollow,
   AuditLogEntry,
   ConditionalRule,
   FormTemplate,
@@ -6,6 +7,7 @@ import type {
   MerchOrderRecord,
   Organization,
   OrganizerFieldRequest,
+  LibraryQuestion,
   PayoutBatch,
   PlatformProfileConfig,
   ProductionInquiry,
@@ -31,7 +33,11 @@ export interface ApiSystemState {
   globalFields: GlobalFormFieldDef[];
   conditionalRules: ConditionalRule[];
   fieldRequests: OrganizerFieldRequest[];
+  /** questions the platform made for one event; the viewer's organizations only (3 Dec 2026) */
+  eventQuestions?: LibraryQuestion[];
   platformProfileConfig: PlatformProfileConfig;
+  /** the viewer's own follows (2 Dec 2026) */
+  eventFollows?: EventFollow[];
 }
 
 export interface ApiSnapshotResponse {

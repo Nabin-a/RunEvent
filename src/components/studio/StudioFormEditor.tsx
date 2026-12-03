@@ -1,20 +1,18 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { ZoomControl, usePreviewZoom } from './previewZoom';
 import Swal from 'sweetalert2';
 import { DndContext, DragOverlay, KeyboardSensor, MeasuringStrategy, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent, type DragMoveEvent, type DragStartEvent } from '@dnd-kit/core';
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import type { CustomFieldType, CustomRegistrationField, EditorLock, FormStepDef, RaceEvent, StandardFieldKey, StandardFieldMode, StandardFields, StandardOrderKey } from '../../types';
+import type { CustomFieldType, CustomRegistrationField, EditorLock, FormStepDef, LibraryQuestion, OrganizerFieldRequest, QuestionKind, RaceEvent, StandardFieldKey, StandardFieldMode, StandardFields, StandardOrderKey } from '../../types';
 import {
   FORM_LIMITS,
-  PROFILE_BLOCKS,
-  QUESTION_KINDS,
+  LOCKED_STANDARD,
   STANDARD_FIELDS,
   STANDARD_ORDER,
   isContentField,
   kindOf,
   normalizeStandard,
-  profileBlockOf,
   standardModeOf,
   standardOrderOf,
 } from '../../data/registrationForm';
@@ -28,14 +26,16 @@ import { FormDataPanel, type FormDataActions, type FormDataPart } from './FormDa
 import { PanelFoldButton, PanelResizeHandle, panelWidthStyle, usePanelFold } from './panelFold';
 import {
   CategoryPicker,
-  PaletteItem,
   QuestionCard,
+  cardPointerDown,
   RunnerFormPreview,
   blankField,
   dropTarget,
   swalLook,
   type WizardStep,
 } from '../RegistrationFormEditor';
+import { QUESTION_KIND_DEFS, fieldFromLibrary, kindOfType, libraryOf, type EventLibrary, type RequestInput } from '../../data/questionLibrary';
+import { PickQuestionsDialog, RequestQuestionDialog, RequestsList, ScopeTag, type InForm } from './QuestionLibraryUI';
 import '../../form-editor.css';
 
 /**
@@ -67,6 +67,9 @@ export function StudioFormEditor({
   onStatus,
   dataActions,
   onOpenSection,
+  library,
+  requests,
+  requestActions,
 }: {
   event: RaceEvent;
   canEdit: boolean;
@@ -81,7 +84,14 @@ export function StudioFormEditor({
   dataActions?: FormDataActions;
   /** another organizer menu (the shop, the event's data) */
   onOpenSection?: (section: string) => void;
-  /** adds a page of the organizer's own after the step open (the step tree does the same) */
+  /** the questions this event may place (3 Dec 2026: the platform writes them, the organizer places them) */
+  library: EventLibrary;
+  /** the event's requests to the platform for a question */
+  requests: OrganizerFieldRequest[];
+  requestActions?: {
+    send: (input: RequestInput) => Promise<{ ok: boolean; error?: string }>;
+    cancel: (id: string) => Promise<{ ok: boolean; error?: string }>;
+  };
 }) {
   // what is picked on the real page: `field:<id>`, `step:<id>` or `block:<part>` (30 Nov 2026)
   const [pick, setPick] = useState<string | null>(null);
@@ -89,13 +99,18 @@ export function StudioFormEditor({
   const setSelected = (id: string | null) => setPick(id ? `field:${id}` : null);
   const [mode, setMode] = useState<'edit' | 'try'>('edit');
   // the right panel's tab (block editor style, 30 Nov 2026)
-  const [panelTab, setPanelTab] = useState<'add' | 'block' | 'form'>('block');
+  const [panelTab, setPanelTab] = useState<'add' | 'block' | 'reqs'>('block');
+  /** the question dialog open on a kind, and the request dialog (3 Dec 2026) */
+  const [pickKind, setPickKind] = useState<QuestionKind | null>(null);
+  const [ask, setAsk] = useState<{ kind: QuestionKind; changeOf?: LibraryQuestion } | null>(null);
   const fold = usePanelFold();
   const [findBlock, setFindBlock] = useState('');
   /** the question cards of the block tab: a card moved with its arrows slides to its place */
   const qFlip = useFlipMove<HTMLDivElement>('.fe-card[data-q]', 'data-q');
   /** a standard-set block clicked in the add tab: its row in the settings comes into view */
   const [stdFocus, setStdFocus] = useState<{ key: string; n: number } | null>(null);
+  /** a standard-set card opened: its field on the page comes into view and flashes (3 Dec 2026) */
+  const [stdFlash, setStdFlash] = useState<{ key: string; n: number } | null>(null);
   const [fullDevice, setFullDevice] = useState<'desktop' | 'phone'>('desktop');
   const [zoom, setZoom] = usePreviewZoom();
   const [formFit, setFormFit] = useState(1);
@@ -216,29 +231,6 @@ export function StudioFormEditor({
     setSelected(f.id);
     setPanelTab('block');
   };
-  /** a profile block: a question that fills itself in from the runner's profile (30 Nov 2026) */
-  const addProfileBlock = (key: string, stepId = addTarget, beforeId: string | null = null) => {
-    const def = profileBlockOf(key);
-    if (!def || !canEdit || !stepId || !canEditStep(stepById(stepId))) return;
-    if (fields.some((f) => f.profileKey === def.key)) {
-      onStatus({ tone: 'err', text: txf('"{0}" อยู่ในฟอร์มแล้ว', tx(def.label)) });
-      return;
-    }
-    if (fields.length >= FORM_LIMITS.fields) {
-      onStatus({ tone: 'err', text: txf('ฟอร์มมีคำถามได้ไม่เกิน {0} ข้อ', FORM_LIMITS.fields) });
-      return;
-    }
-    const f: CustomRegistrationField = {
-      ...blankField(def.field.type, stepId),
-      label: def.field.label,
-      ...(def.field.options ? { options: [...def.field.options] } : {}),
-      profileKey: def.key,
-    };
-    placeField(f, stepId, beforeId);
-    setSelected(f.id);
-    setPanelTab('block');
-    onStatus({ tone: 'idle', text: txf('เพิ่ม "{0}" แล้ว นักวิ่งที่สมัครให้ตัวเองจะได้ค่าจากโปรไฟล์', tx(def.label)) });
-  };
   const moveField = (id: string, d: -1 | 1) => {
     const f = fields.find((x) => x.id === id);
     if (!f) return;
@@ -261,13 +253,6 @@ export function StudioFormEditor({
     setFields((fs) => fs.filter((x) => x.id !== f.id));
     setSelected(null);
   };
-  const duplicateField = (f: CustomRegistrationField) => {
-    if (f.policy === 'LOCKED') return;
-    const copy: CustomRegistrationField = { ...f, id: newId('q'), policy: 'CUSTOMIZABLE', approval: undefined, hidden: undefined };
-    placeField(copy, stepOfField(f), fields[fields.findIndex((x) => x.id === f.id) + 1]?.id ?? null);
-    setSelected(copy.id);
-  };
-
   /** removes one of the organizer's own pages (and its questions, after asking) */
   const removeStep = async (st: FormStepDef) => {
     if (!canMoveStep(st)) return;
@@ -378,8 +363,8 @@ export function StudioFormEditor({
   const step = stepById(current.key);
   const onPagePick = (key: string) => {
     setPick(key);
-    if (!key.startsWith('step:')) setPanelTab('block');
-    else setPanelTab('form');
+    // a step's own settings live in "บล็อกที่เลือก" too (3 Dec 2026, the "ตั้งค่าขั้น" tab removed)
+    setPanelTab('block');
     if (key.startsWith('field:')) {
       const f = fields.find((x) => x.id === key.slice(6));
       if (f) onView(stepOfField(f));
@@ -391,24 +376,15 @@ export function StudioFormEditor({
   };
   /** text changed in place on the page: `field-label:<id>`, `field-help:<id>`, `field-opt:<id>:<n>`, `step-title:<id>`, `step-desc:<id>` */
   const onPageText = (target: string, value: string) => {
-    const [kind, id, n] = target.split(':');
+    const [kind, id] = target.split(':');
     const f = fields.find((x) => x.id === id);
     const st = stepById(id);
-    if (kind === 'field-label' && f) {
-      if (!value.trim()) return onStatus({ tone: 'err', text: tx('ชื่อคำถามต้องไม่ว่าง') });
-      patchField(f.id, { label: value.trim() });
-    } else if (kind === 'field-help' && f) {
-      patchField(f.id, { descriptionTh: value.trim() || undefined });
-    } else if (kind === 'field-opt' && f) {
-      const opts = [...(f.options ?? [])];
-      const i = Number(n);
-      if (!Number.isInteger(i) || i < 0 || i >= opts.length) return;
-      const v = value.trim();
-      if (!v) return onStatus({ tone: 'err', text: tx('ตัวเลือกต้องไม่ว่าง ลบตัวเลือกได้ที่แผงด้านขวา') });
-      if (opts.some((o, j) => j !== i && o === v)) return onStatus({ tone: 'err', text: tx('ตัวเลือกนี้มีอยู่แล้ว') });
-      opts[i] = v;
-      patchField(f.id, { options: opts });
-    } else if (kind === 'step-title' && st) {
+    if (kind.startsWith('field-')) {
+      // a question's text is the platform's (3 Dec 2026)
+      if (f) onStatus({ tone: 'err', text: tx('ข้อความของคำถามแก้ได้โดยทีมแพลตฟอร์มเท่านั้น ขอเปลี่ยนได้ที่การ์ดคำถามในแผงด้านขวา') });
+      return;
+    }
+    if (kind === 'step-title' && st) {
       if (!value.trim()) return onStatus({ tone: 'err', text: tx('ชื่อขั้นต้องไม่ว่าง') });
       patchStep(st.id, { title: value.trim() });
     } else if (kind === 'step-desc' && st) {
@@ -420,6 +396,20 @@ export function StudioFormEditor({
   };
   /** a question or a choice dragged in the page (30 Nov 2026, the preview draggable like the panel) */
   const onPageMove = (key: string, before: string | null) => {
+    // a standard-set field dragged on the page (3 Dec 2026, user request "อยากให้ drag ใน form ได้ด้วย")
+    if (key.startsWith('std:')) {
+      if (!canEditStep(stepById(CORE_STEP))) return;
+      const order = standardOrderOf(value.standard);
+      const k = key.slice(4) as StandardOrderKey;
+      const b = before?.startsWith('std:') ? (before.slice(4) as StandardOrderKey) : null;
+      if (!order.includes(k) || (before && (!b || !order.includes(b)))) return;
+      const rest = order.filter((x) => x !== k);
+      const at = b ? rest.indexOf(b) : rest.length;
+      const next = [...rest.slice(0, at), k, ...rest.slice(at)];
+      if (next.join() === order.join()) return;
+      setStandardOrder(next, k);
+      return;
+    }
     if (key.startsWith('field:')) {
       const f = fields.find((x) => `field:${x.id}` === key);
       const b = before ? fields.find((x) => `field:${x.id}` === before) : null;
@@ -432,20 +422,7 @@ export function StudioFormEditor({
       onStatus({ tone: 'idle', text: txf('ย้าย "{0}" แล้ว', f.label || tx(kindOf(f.type)?.label ?? '')) });
       return;
     }
-    const m = /^opt:(.+):(\d+)$/.exec(key);
-    if (!m) return;
-    const f = fields.find((x) => x.id === m[1]);
-    const from = Number(m[2]);
-    const bm = before ? /^opt:(.+):(\d+)$/.exec(before) : null;
-    if (!f || !f.options || (before && (!bm || bm[1] !== f.id)) || !canEditStep(stepById(stepOfField(f)))) return;
-    const opts = [...f.options];
-    const [moved] = opts.splice(from, 1);
-    if (moved === undefined) return;
-    let to = bm ? Number(bm[2]) : opts.length;
-    if (bm && Number(bm[2]) > from) to -= 1;
-    opts.splice(to, 0, moved);
-    patchField(f.id, { options: opts });
-    onStatus({ tone: 'idle', text: txf('ย้ายตัวเลือก "{0}" แล้ว', moved) });
+    // the order of a question's choices is the platform's (3 Dec 2026)
   };
   const pickedPart = pick?.startsWith('block:') ? (pick.slice(6) as FormDataPart) : null;
   const draggedField = dragging?.startsWith('f:') ? fields.find((f) => `f:${f.id}` === dragging) : null;
@@ -465,18 +442,9 @@ export function StudioFormEditor({
       txf('ย้าย "{0}"', tx(STANDARD_ORDER.find((o) => o.key === moved)?.label ?? ''))
     );
   const standardPanel = (
-    <StandardSetPanel standard={value.standard} ageRule={ageRule} canEdit={canEditStep(stepById(CORE_STEP))} onChange={setStandard} onOrder={setStandardOrder} focus={stdFocus} />
+    <StandardSetPanel standard={value.standard} ageRule={ageRule} canEdit={canEditStep(stepById(CORE_STEP))} onChange={setStandard} onOrder={setStandardOrder} focus={stdFocus} onOpen={(key) => setStdFlash((f) => ({ key: STD_PAGE_PART[key] ?? `std:${key}`, n: (f?.n ?? 0) + 1 }))} />
   );
 
-  /** a new question goes right after the open one, else at the end of the step (Google Forms) */
-  const afterOpen = (stepId: string | null) => {
-    if (!stepId || !selected) return null;
-    const list = fieldsOf(stepId);
-    const i = list.findIndex((f) => f.id === selected);
-    if (i < 0) return null;
-    return list[i + 1]?.id ?? fields[fields.findIndex((f) => f.id === selected) + 1]?.id ?? null;
-  };
-  const openInStep = (stepId: string | null) => !!stepId && !!selected && fieldsOf(stepId).some((f) => f.id === selected);
   // the open question card stays in view in the panel (also when it was picked on the page)
   useEffect(() => {
     if (!selected) return;
@@ -486,6 +454,109 @@ export function StudioFormEditor({
     );
     return () => window.clearTimeout(t);
   }, [selected]);
+
+  /* ---------------- the question library (3 Dec 2026, output/po-questions-mockup) ---------------- */
+  const allQuestions = [...library.standard, ...library.event];
+  /** where a library question stands in the form now */
+  const inForm = (q: LibraryQuestion): InForm => {
+    if (q.standardKey) {
+      // the phone is always asked (a friend's own phone, 30 Nov 2026)
+      if (!STANDARD_FIELDS.find((x) => x.key === q.standardKey)?.modes.includes('off')) return 'locked';
+      return standardModeOf(value.standard, q.standardKey, { ageRule }) === 'off' ? 'hidden' : 'in';
+    }
+    const f = q.profileKey ? fields.find((x) => x.profileKey === q.profileKey) : fields.find((x) => x.id === q.id);
+    if (!f) return null;
+    return f.hidden ? 'hidden' : 'in';
+  };
+  /** the step new questions go to: the step open, else the details step */
+  const insertStep = addTarget ?? (canEditStep(stepById(CORE_STEP)) ? CORE_STEP : null);
+  /** questions picked in the dialog, put in the form in one change: a standard one is asked again,
+   *  a hidden one shown again, the rest go at the end of the step (user decision, 3 Dec 2026) */
+  const insertQuestions = (qs: LibraryQuestion[]) => {
+    if (!canEdit || !qs.length) return false;
+    let std = value.standard;
+    let fs = fields;
+    const added: string[] = [];
+    for (const q of qs) {
+      if (q.standardKey) {
+        if (standardModeOf(std, q.standardKey, { ageRule }) === 'off') std = normalizeStandard({ ...std, [q.standardKey]: 'optional' });
+        continue;
+      }
+      const have = q.profileKey ? fs.find((x) => x.profileKey === q.profileKey) : fs.find((x) => x.id === q.id);
+      if (have) {
+        if (have.hidden) fs = fs.map((x) => (x.id === have.id ? { ...x, hidden: undefined } : x));
+        continue;
+      }
+      if (!insertStep) {
+        onStatus({ tone: 'err', text: tx('ขั้นข้อมูลผู้สมัครล็อกทั้งหมดอยู่ ปลดล็อกก่อนจึงใส่คำถามได้') });
+        return false;
+      }
+      if (fs.length >= FORM_LIMITS.fields) {
+        onStatus({ tone: 'err', text: txf('ฟอร์มมีคำถามได้ไม่เกิน {0} ข้อ', FORM_LIMITS.fields) });
+        return false;
+      }
+      const nf = fieldFromLibrary(q, insertStep);
+      const before = fs;
+      fs = resection(before, placeIn(before, nf, insertStep, null), [nf.id]);
+      added.push(nf.id);
+    }
+    const ok = commit({ ...value, fields: fs, standard: std }, txf('ใส่ {0} คำถามลงฟอร์มแล้ว', qs.length));
+    if (!ok) return false;
+    setPickKind(null);
+    if (added.length && insertStep) {
+      onView(insertStep);
+      setSelected(added[added.length - 1]);
+    } else if (qs.some((q) => q.standardKey)) {
+      onView(CORE_STEP);
+    }
+    setPanelTab('block');
+    return true;
+  };
+  /** "ขอเปลี่ยนแปลงคำถามนี้": the request form filled in with the question */
+  const askChange = (f: CustomRegistrationField) => {
+    const q = libraryOf(f, library);
+    if (!q || !requestActions) return;
+    setAsk({ kind: kindOfType(q.type) ?? 'text', changeOf: q });
+  };
+  const sendRequest = async (input: RequestInput) => {
+    if (!requestActions) return { ok: false, error: tx('ไม่มีสิทธิ์ส่งคำขอของงานนี้') };
+    const res = await requestActions.send(input);
+    if (res.ok) {
+      setAsk(null);
+      setPickKind(null);
+      setPanelTab('reqs');
+      onStatus({ tone: 'ok', text: tx('ส่งคำขอถึงทีมแพลตฟอร์มแล้ว ติดตามผลได้ที่แท็บคำขอ') });
+    }
+    return res;
+  };
+  const cancelRequest = async (r: OrganizerFieldRequest) => {
+    if (!requestActions) return;
+    const res = await Swal.fire({
+      ...swalLook,
+      icon: 'warning',
+      title: txf('ยกเลิกคำขอ "{0}"?', r.requestedLabelTh),
+      text: tx('ทีมแพลตฟอร์มจะไม่สร้างคำถามนี้ ส่งคำขอใหม่ได้ภายหลัง'),
+      showCancelButton: true,
+      confirmButtonText: tx('ยกเลิกคำขอ'),
+      cancelButtonText: tx('ไม่ยกเลิก'),
+    });
+    if (!res.isConfirmed) return;
+    const out = await requestActions.cancel(r.id);
+    onStatus(out.ok ? { tone: 'idle', text: tx('ยกเลิกคำขอแล้ว') } : { tone: 'err', text: out.error || tx('ยกเลิกคำขอไม่สำเร็จ') });
+  };
+  const pendingRequests = requests.filter((r) => r.status === 'pending').length;
+  /** what the form holds now, by where it comes from ("ในฟอร์มตอนนี้") */
+  const formCounts = (() => {
+    const own = fields.filter((f) => !isContentField(f) && !f.hidden);
+    const scopeOf = (f: CustomRegistrationField) => libraryOf(f, library)?.scope ?? null;
+    return {
+      required: LOCKED_STANDARD.length + (ageRule ? 1 : 0),
+      standard:
+        STANDARD_FIELDS.filter((x) => !(x.key === 'dob' && ageRule) && standardModeOf(value.standard, x.key, { ageRule }) !== 'off').length +
+        own.filter((f) => scopeOf(f) === 'standard').length,
+      event: own.filter((f) => scopeOf(f) === 'event').length,
+    };
+  })();
 
   const card = (f: CustomRegistrationField, index: number, count: number, compact = false) => (
     <QuestionCard
@@ -501,8 +572,9 @@ export function StudioFormEditor({
       onSelect={() => setSelected(selected === f.id ? null : f.id)}
       onChange={(patch) => patchField(f.id, patch)}
       onMove={(d) => moveField(f.id, d)}
-      onDuplicate={() => duplicateField(f)}
+      onDuplicate={() => {}}
       onRemove={() => removeField(f)}
+      library={{ scope: libraryOf(f, library)?.scope ?? null, onAskChange: requestActions && libraryOf(f, library) ? () => askChange(f) : undefined }}
     />
   );
 
@@ -566,6 +638,7 @@ export function StudioFormEditor({
               onFit={setFormFit}
               edit={mode === 'edit'}
               selected={mode === 'edit' ? pick : null}
+              focus={mode === 'edit' ? stdFlash : null}
               onPick={onPagePick}
               onText={onPageText}
               onMove={onPageMove}
@@ -583,7 +656,7 @@ export function StudioFormEditor({
               [
                 ['add', 'plus', 'เพิ่มบล็อก'],
                 ['block', 'cube', 'บล็อกที่เลือก'],
-                ['form', 'sliders', 'ตั้งค่าขั้น'],
+                ['reqs', 'paper-plane', 'คำขอ'],
               ] as const
             ).map(([k, icon, label]) => (
               <button
@@ -602,149 +675,159 @@ export function StudioFormEditor({
               >
                 <FaIcon name={icon} />
                 <span>{tx(label)}</span>
+                {k === 'reqs' && pendingRequests > 0 && (
+                  <span className="ql-tab-count mono-num" aria-label={txf('รอ {0} คำขอ', pendingRequests)}>
+                    {pendingRequests}
+                  </span>
+                )}
               </button>
             ))}
           </div>
 
-          {/* ---- เพิ่มบล็อก: the standard set, profile blocks, questions, structure ---- */}
+          {/* ---- เพิ่มบล็อก: the question library by kind (3 Dec 2026, output/po-questions-mockup) ---- */}
           {panelTab === 'add' && (
             <div className="st-pbody">
-              {!addTarget && (
+              {!insertStep && (
                 <p className="st-pnote">
-                  <FaIcon name="circle-info" /> {tx('เพิ่มบล็อกได้ในขั้นข้อมูลผู้สมัครและหน้าของผู้จัด เลือกขั้นจากแถบซ้ายก่อน')}
+                  <FaIcon name="circle-info" /> {tx('ใส่คำถามได้ในขั้นข้อมูลผู้สมัครและหน้าของผู้จัด')}
                 </p>
               )}
               <label className="st-find">
                 <FaIcon name="magnifying-glass" />
-                <input type="search" value={findBlock} placeholder={tx('ค้นหาบล็อก เช่น สัญชาติ, เลือกข้อเดียว')} onChange={(e) => setFindBlock(e.target.value)} aria-label={tx('ค้นหาบล็อก')} />
+                <input type="search" value={findBlock} placeholder={tx('ค้นหาคำถาม เช่น กรุ๊ปเลือด')} onChange={(e) => setFindBlock(e.target.value)} aria-label={tx('ค้นหาคำถามในคลัง')} />
               </label>
               {(() => {
                 const q = findBlock.trim().toLowerCase();
-                const hit = (label: string) => !q || tx(label).toLowerCase().includes(q) || label.toLowerCase().includes(q);
-                const profileHits = PROFILE_BLOCKS.filter((b) => hit(b.label));
-                // the standard set in the card's order: distance, the places, the shirt
-                const stdHits = [
-                  { key: 'dist', label: 'ระยะ', icon: 'route' },
-                  ...standardOrderOf(value.standard).map((k) => STANDARD_ORDER.find((o) => o.key === k)!),
-                  { key: 'shirt', label: 'เสื้อตามสิทธิ์', icon: 'shirt' },
-                ].filter((b) => hit(b.label));
-                const groups = (['text', 'choice', 'content'] as const).map((g) => [g, QUESTION_KINDS.filter((k) => k.group === g && hit(k.label))] as const);
-                return (
-                  <>
-                    {stdHits.length > 0 && (
-                      <section className="st-pgroup">
-                        <h4>{tx('ชุดฟอร์ม')}</h4>
-                        <div className="st-tpl is-on">
-                          <p className="st-tpl-h">
-                            <FaIcon name="clipboard-list" /> {tx('มาตรฐาน · ข้อมูลจากโปรไฟล์')}
-                            <span className="st-tpl-tag">{tx('ใช้อยู่')}</span>
-                          </p>
-                          <p className="fe-hint">{tx('ทุกฟอร์มถามชุดนี้ นักวิ่งที่เข้าสู่ระบบได้ค่าจากโปรไฟล์ กรอกเพิ่มเฉพาะที่ขาด')}</p>
-                          {/* the set's fields as blocks already in the form (30 Nov 2026, user request): a
-                              picked block opens its row in the settings, a switched-off one is added back */}
-                          <div className="st-tiles">
-                            {stdHits.map((b) => {
-                              const field = STANDARD_FIELDS.find((f) => f.key === b.key);
-                              const mode = field ? standardModeOf(value.standard, field.key, { ageRule }) : 'required';
-                              const on = mode !== 'off';
-                              const state = !field ? 'บังคับเสมอ' : STD_MODE_LABEL[mode];
-                              return (
-                                <button
-                                  key={b.key}
-                                  type="button"
-                                  className={`st-tile is-std${on ? ' is-picked' : ''}`}
-                                  aria-pressed={on}
-                                  disabled={!on && !canEditStep(stepById(CORE_STEP))}
-                                  title={on ? tx('ตั้งค่าช่องนี้') : tx('เพิ่มกลับเข้าฟอร์ม')}
-                                  onClick={() => {
-                                    if (!on && field) setStandard(field.key, 'optional');
-                                    onView(CORE_STEP);
-                                    setPanelTab('block');
-                                    setStdFocus({ key: b.key, n: Date.now() });
-                                  }}
-                                >
-                                  {on ? (
-                                    <FaIcon name="circle-check" className="st-tile-check" />
-                                  ) : (
-                                    <FaIcon name="plus" className="st-tile-check" />
-                                  )}
-                                  <FaIcon name={b.icon} />
-                                  <span>{tx(b.label)}</span>
-                                  <small>{tx(state)}</small>
-                                </button>
-                              );
-                            })}
-                          </div>
-                          {!q && (
-                            <button
-                              type="button"
-                              className="btn-secondary st-padd"
-                              onClick={() => {
-                                onView(CORE_STEP);
-                                setPanelTab('block');
-                                setStdFocus(null);
-                              }}
-                            >
-                              <FaIcon name="sliders" />
-                              <span>{tx('ตั้งค่าช่องในชุดนี้')}</span>
-                            </button>
-                          )}
-                        </div>
-                      </section>
-                    )}
-                    {profileHits.length > 0 && (
-                      <section className="st-pgroup">
-                        <h4>{tx('บล็อกจากโปรไฟล์ · เติมให้อัตโนมัติ')}</h4>
-                        <div className="st-tiles">
-                          {profileHits.map((b) => {
-                            const used = fields.some((f) => f.profileKey === b.key);
+                if (q) {
+                  const hits = allQuestions.filter((x) => tx(x.label).toLowerCase().includes(q) || x.label.toLowerCase().includes(q));
+                  return (
+                    <section className="st-pgroup">
+                      <h4>{txf('ผลการค้นหา ({0})', hits.length)}</h4>
+                      {hits.length ? (
+                        <ul className="ql-hits">
+                          {hits.map((x) => {
+                            const st = inForm(x);
+                            const k = kindOfType(x.type);
+                            const fixed = st === 'in' || st === 'locked';
                             return (
-                              <button
-                                key={b.key}
-                                type="button"
-                                className={`st-tile is-profile${used ? ' is-used' : ''}`}
-                                disabled={!addTarget || used}
-                                onClick={() => addProfileBlock(b.key, addTarget, afterOpen(addTarget))}
-                              >
-                                <FaIcon name={b.icon} />
-                                <span>{tx(b.label)}</span>
-                                {used && <small>{tx('ใช้แล้ว')}</small>}
-                              </button>
+                              <li key={`${x.scope}:${x.id}`}>
+                                <button type="button" className="ql-hit" disabled={fixed || !canEdit} onClick={() => insertQuestions([x])}>
+                                  <FaIcon name={k ? QUESTION_KIND_DEFS.find((d) => d.kind === k)!.icon : 'circle-question'} />
+                                  <span className="ql-hit-label">{tx(x.label)}</span>
+                                  {fixed ? <small>{tx('ในฟอร์มแล้ว')}</small> : <ScopeTag scope={x.scope} />}
+                                  {!fixed && <FaIcon name="plus" className="ql-hit-add" />}
+                                </button>
+                              </li>
                             );
                           })}
-                        </div>
-                      </section>
-                    )}
-                    {groups.map(([g, kinds]) =>
-                      kinds.length ? (
-                        <section key={g} className="st-pgroup">
-                          <h4>{g === 'text' ? tx('คำถามแบบพิมพ์') : g === 'choice' ? tx('คำถามแบบเลือก') : tx('โครงฟอร์ม')}</h4>
-                          <div className="st-tiles">
-                            {kinds.map((k) => (
-                              <PaletteItem key={k.type} type={k.type} label={tx(k.label)} icon={k.icon} disabled={!addTarget} onAdd={() => addField(k.type, addTarget, afterOpen(addTarget))} />
-                            ))}
-                          </div>
-                        </section>
-                      ) : null
-                    )}
-                    {q && !stdHits.length && !profileHits.length && groups.every(([, k]) => !k.length) && <p className="fe-hint">{tx('ไม่พบบล็อกที่ตรงกับคำค้น')}</p>}
+                        </ul>
+                      ) : (
+                        <p className="fe-hint">{tx('ไม่พบคำถามที่ตรงกับคำค้น')}</p>
+                      )}
+                      <button type="button" className="ql-link" disabled={!requestActions} onClick={() => setAsk({ kind: 'text' })}>
+                        {tx('ไม่เจอ? ขอคำถามใหม่จากทีมแพลตฟอร์ม')}
+                      </button>
+                    </section>
+                  );
+                }
+                return (
+                  <>
+                    <section className="st-pgroup">
+                      <h4>{tx('ประเภทคำถาม')}</h4>
+                      <div className="st-tiles ql-kind-tiles">
+                        {QUESTION_KIND_DEFS.map((d) => {
+                          const n = allQuestions.filter((x) => kindOfType(x.type) === d.kind).length;
+                          return (
+                            <button key={d.kind} type="button" className="st-tile ql-kind-tile" onClick={() => setPickKind(d.kind)}>
+                              <FaIcon name={d.icon} />
+                              <span>{tx(d.label)}</span>
+                              <small>{txf('{0} คำถาม', n)}</small>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <p className="fe-hint">{tx('เลือกประเภทเพื่อดูคำถาม: ค่าเริ่มต้น และของงานนี้ เลือกได้หลายข้อแล้วใส่ทีเดียว')}</p>
+                    </section>
+                    <section className="st-pgroup">
+                      <h4>{tx('ในฟอร์มตอนนี้')}</h4>
+                      <ul className="ql-legend">
+                        <li>
+                          <ScopeTag scope="required" locked /> <span className="mono-num">{formCounts.required}</span>
+                        </li>
+                        <li>
+                          <ScopeTag scope="standard" /> <span className="mono-num">{formCounts.standard}</span>
+                        </li>
+                        <li>
+                          <ScopeTag scope="event" /> <span className="mono-num">{formCounts.event}</span>
+                        </li>
+                      </ul>
+                      <button
+                        type="button"
+                        className="btn-secondary st-padd"
+                        onClick={() => {
+                          onView(CORE_STEP);
+                          setPanelTab('block');
+                          setStdFocus(null);
+                        }}
+                      >
+                        <FaIcon name="sliders" />
+                        <span>{tx('ตั้งค่าชุดมาตรฐาน')}</span>
+                      </button>
+                    </section>
+                    <section className="st-pgroup ql-ask-box">
+                      <p>
+                        <strong>{tx('ไม่เจอคำถามที่ต้องการ?')}</strong> {tx('ขอให้ทีมแพลตฟอร์มสร้าง ระบุประเภท หัวข้อ และตัวเลือกที่อยากได้')}
+                      </p>
+                      <button type="button" className="btn-ghost-sm" disabled={!requestActions || !canEdit} onClick={() => setAsk({ kind: 'text' })}>
+                        <FaIcon name="paper-plane" /> {tx('ขอคำถามใหม่')}
+                      </button>
+                    </section>
                   </>
                 );
               })()}
-              <p className="fe-hint">
-                {addTarget
-                  ? tx(openInStep(addTarget) ? 'คลิกเพื่อใส่ต่อจากคำถามที่เปิดอยู่ หรือลากไปวางตรงที่ต้องการ' : 'คลิกเพื่อใส่ท้ายขั้นนี้ หรือลากไปวางตรงที่ต้องการ')
-                  : ''}
-              </p>
+              <p className="fe-hint">{insertStep ? txf('คำถามที่ใส่จะต่อท้ายขั้น "{0}" ลากย้ายตำแหน่งได้ภายหลัง', tx(stepById(insertStep)?.title ?? '')) : ''}</p>
+            </div>
+          )}
+
+          {/* ---- คำขอ: the event's requests to the platform (3 Dec 2026) ---- */}
+          {panelTab === 'reqs' && (
+            <div className="st-pbody">
+              <p className="st-tabintro">{tx('คำขอคำถามที่ส่งถึงทีมแพลตฟอร์ม ยกเลิกได้ระหว่างรอ เมื่อสร้างแล้วใส่ลงฟอร์มได้จากที่นี่')}</p>
+              <RequestsList
+                requests={requests}
+                library={library}
+                inFormId={(id) => fields.some((f) => f.id === id && !f.hidden)}
+                canEdit={canEdit && !!requestActions}
+                onNew={() => setAsk({ kind: 'text' })}
+                onCancel={(r) => void cancelRequest(r)}
+                onPlace={(q) => insertQuestions([q])}
+              />
             </div>
           )}
 
           {/* ---- บล็อกที่เลือก: the event data behind a system part, then the step's question cards ---- */}
           {panelTab === 'block' && (
             <div className="st-pbody">
-              {/* the two tabs apart (30 Nov 2026, user request "แยกให้ชัด"): this one is what the step
-                  holds (the standard set, event data, questions); "ตั้งค่าขั้น" is the step itself */}
+              {/* what the step holds (the standard set, event data, questions) and, since the
+                  "ตั้งค่าขั้น" tab was removed (3 Dec 2026, user request), the step's own settings */}
               <p className="st-tabintro">{tx('สิ่งที่อยู่ในขั้นนี้: ช่อง ข้อมูลงาน และคำถาม คลิกบล็อกในหน้าเพื่อเลือก')}</p>
+              {/* how many people one order may hold (group registration, 28 Nov 2026): with the
+                  details step it belongs to, and typed in (3 Dec 2026, user request) */}
+              {step && !isSystemStep(step) && !!step.blocks?.length && (
+                <MaxEntriesField value={value.maxEntries} canEdit={canEdit} onChange={(n) => commit({ ...value, maxEntries: n }, txf('สมัครได้สูงสุดต่อครั้ง {0} คน', n))} />
+              )}
+              {step && isOwnPage(step) && (
+                <StepSettings
+                  step={step}
+                  index={flow.indexOf(step)}
+                  cats={cats}
+                  canEdit={canEdit}
+                  hasAnswers={stepHasAnswers(step.id)}
+                  questions={fieldsOf(step.id).filter((f) => !isContentField(f) && !f.hidden).length}
+                  onChange={(patch) => patchStep(step.id, patch)}
+                  onRemove={() => void removeStep(step)}
+                />
+              )}
               {(() => {
                 // a system step without a pick shows its own data (souvenirs, delivery, summary/payment)
                 const stepPart: FormDataPart | null =
@@ -783,39 +866,11 @@ export function StudioFormEditor({
                 </p>
               )}
               {mode === 'edit' && !pick && step && isEditableStep(step) && (
-                <p className="fe-hint">{tx('คลิกบล็อกในหน้าเพื่อแก้ ดับเบิลคลิกข้อความเพื่อพิมพ์แก้ตรงนั้น')}</p>
+                <p className="fe-hint">{tx('คลิกบล็อกในหน้าเพื่อแก้ ดับเบิลคลิกข้อความเพื่อพิมพ์แก้ตรงนั้น บล็อกที่มีที่จับด้านซ้ายลากย้ายลำดับได้')}</p>
               )}
             </div>
           )}
 
-          {/* ---- ฟอร์ม: the step / page settings ---- */}
-          {panelTab === 'form' && (
-            <div className="st-pbody">
-              <p className="st-tabintro">{tx('ตั้งค่าตัวขั้น: ชื่อ คำอธิบาย และใครเห็นขั้นนี้ ช่องและคำถามอยู่ในแท็บบล็อกที่เลือก')}</p>
-              {step ? (
-                <StepSettings
-                  step={step}
-                  index={flow.indexOf(step)}
-                  cats={cats}
-                  canEdit={canEdit}
-                  hasAnswers={stepHasAnswers(step.id)}
-                  maxEntries={value.maxEntries}
-                  questions={fieldsOf(step.id).filter((f) => !isContentField(f) && !f.hidden).length}
-                  onMaxEntries={(n) => commit({ ...value, maxEntries: n })}
-                  onChange={(patch) => patchStep(step.id, patch)}
-                  onRemove={() => void removeStep(step)}
-                />
-              ) : null}
-              {step ? null : (
-                <section className="st-pgroup">
-                  <h4>
-                    <FaIcon name="lock" /> {tx('ชำระเงิน')}
-                  </h4>
-                  <p className="fe-hint">{tx('ขั้นชำระเงินเป็นของระบบ อยู่ท้ายเสมอ')}</p>
-                </section>
-              )}
-            </div>
-          )}
         </aside>
         <PanelResizeHandle />
       </div>
@@ -827,9 +882,27 @@ export function StudioFormEditor({
           </div>
         ) : null}
       </DragOverlay>
+      {pickKind && (
+        <PickQuestionsDialog
+          library={library}
+          startKind={pickKind}
+          inForm={inForm}
+          canAdd={canEdit}
+          onClose={() => setPickKind(null)}
+          onInsert={(qs) => insertQuestions(qs)}
+          onAsk={(kind) => {
+            setPickKind(null);
+            setAsk({ kind });
+          }}
+        />
+      )}
+      {ask && <RequestQuestionDialog startKind={ask.kind} changeOf={ask.changeOf} onClose={() => setAsk(null)} onSend={sendRequest} />}
     </DndContext>
   );
 }
+
+/** the standard-set cards that are parts of the page of their own: the distance and the shirt */
+const STD_PAGE_PART: Record<string, string> = { dist: 'block:category', shirt: 'block:shirts' };
 
 const STD_MODE_LABEL: Record<StandardFieldMode, string> = { off: 'ไม่ถาม', optional: 'ถาม', required: 'บังคับ' };
 
@@ -848,6 +921,7 @@ function StandardSetPanel({
   onChange,
   onOrder,
   focus,
+  onOpen,
 }: {
   standard?: StandardFields;
   ageRule: boolean;
@@ -855,6 +929,8 @@ function StandardSetPanel({
   onChange: (key: StandardFieldKey, mode: StandardFieldMode) => void;
   onOrder: (order: StandardOrderKey[], moved: StandardOrderKey) => void;
   focus?: { key: string; n: number } | null;
+  /** a card was opened (not closed): its field on the page is shown */
+  onOpen?: (key: string) => void;
 }) {
   const order = standardOrderOf(standard);
   const [open, setOpen] = useState<string | null>(null);
@@ -885,13 +961,17 @@ function StandardSetPanel({
     if (!e.over || e.active.id === e.over.id) return;
     move(e.active.id as StandardOrderKey, order.indexOf(e.over.id as StandardOrderKey));
   };
-  const toggle = (key: string) => setOpen((o) => (o === key ? null : key));
+  const toggle = (key: string) => {
+    const opening = open !== key;
+    setOpen(opening ? key : null);
+    if (opening) onOpen?.(key);
+  };
   return (
     <section className="st-pgroup st-std" aria-label={tx('ชุดมาตรฐาน')}>
       <h4>
         <FaIcon name="clipboard-list" /> {tx('ชุดมาตรฐาน · ข้อมูลจากโปรไฟล์')}
       </h4>
-      <p className="fe-hint">{tx('นักวิ่งที่สมัครให้ตัวเองได้ค่าจากโปรไฟล์ ช่องที่ซ่อนจะไม่ถามและไม่ถูกส่งไปกับใบสมัคร ลากที่จับเพื่อเรียงลำดับในการ์ดผู้สมัคร')}</p>
+      <p className="fe-hint">{tx('นักวิ่งที่สมัครให้ตัวเองได้ค่าจากโปรไฟล์ ช่องที่ซ่อนจะไม่ถามและไม่ถูกส่งไปกับใบสมัคร ลากการ์ดเพื่อเรียงลำดับในการ์ดผู้สมัคร')}</p>
       <div className="st-qcards st-std-cards" ref={listRef}>
         <StandardCard id="dist" label="ระยะ" icon="route" note="อยู่บนสุดของการ์ดผู้สมัครเสมอ" open={open === 'dist'} onToggle={() => toggle('dist')} />
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
@@ -989,6 +1069,7 @@ function StandardCard({
       className={`fe-card is-compact${open ? ' is-selected' : ''}${off ? ' is-hidden' : ''}${isDragging ? ' is-dragging' : ''}`}
       aria-labelledby={labelId}
       data-std={id}
+      onPointerDown={sortable ? cardPointerDown(listeners, canMove) : undefined}
       onKeyDown={(e) => {
         if (!sortable || !canMove || !e.altKey) return;
         if (e.key === 'ArrowUp' && !sortable.first) {
@@ -1103,15 +1184,83 @@ function OwnPageNotes({ questions, show }: { questions: number; show: 'tip' | 'w
   );
 }
 
+/**
+ * How many people one order may hold (group registration, 28 Nov 2026). Typed in, or moved by one
+ * with the buttons or the arrow keys (3 Dec 2026, user request "ทำให้สามารถพิมพ์ได้"); a number out
+ * of range is shown as an error and the saved value stays until it is fixed.
+ */
+function MaxEntriesField({ value, canEdit, onChange }: { value: number; canEdit: boolean; onChange: (n: number) => void }) {
+  const id = useId();
+  const max = FLOW_LIMITS.entriesMax;
+  const [text, setText] = useState(String(value));
+  useEffect(() => setText(String(value)), [value]);
+  const n = Number(text);
+  const bad = text !== '' && !(Number.isInteger(n) && n >= 1 && n <= max);
+  const set = (next: number) => {
+    const c = Math.min(max, Math.max(1, next));
+    setText(String(c));
+    if (c !== value) onChange(c);
+  };
+  // the value is kept when the box is left: a good number is saved, an empty or bad one goes back
+  const settle = () => (text !== '' && !bad ? set(n) : setText(String(value)));
+  return (
+    <section className="st-pgroup st-max-entries">
+      <h4>
+        <FaIcon name="user-group" /> {tx('สมัครหลายคนในครั้งเดียว')}
+      </h4>
+      <div className="st-field">
+        <span id={`${id}-l`}>{tx('สมัครได้สูงสุดต่อครั้ง')}</span>
+        <span className="st-stepper">
+          <button type="button" className="pe-icon-btn" aria-label={tx('ลดจำนวน')} disabled={!canEdit || value <= 1} onClick={() => set(value - 1)}>
+            <FaIcon name="minus" />
+          </button>
+          <span className={`st-num-box${bad ? ' is-bad' : ''}`}>
+            <input
+              type="text"
+              inputMode="numeric"
+              className="mono-num"
+              value={text}
+              maxLength={2}
+              disabled={!canEdit}
+              aria-labelledby={`${id}-l`}
+              aria-describedby={`${id}-h${bad ? ` ${id}-e` : ''}`}
+              aria-invalid={bad || undefined}
+              onChange={(e) => setText(e.target.value.replace(/[^0-9]/g, ''))}
+              onBlur={settle}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') settle();
+                else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+                  e.preventDefault();
+                  set((bad || text === '' ? value : n) + (e.key === 'ArrowUp' ? 1 : -1));
+                }
+              }}
+            />
+            <span aria-hidden="true">{tx('คน')}</span>
+          </span>
+          <button type="button" className="pe-icon-btn" aria-label={tx('เพิ่มจำนวน')} disabled={!canEdit || value >= max} onClick={() => set(value + 1)}>
+            <FaIcon name="plus" />
+          </button>
+        </span>
+        {bad && (
+          <p className="st-num-error" id={`${id}-e`} role="alert">
+            {txf('ใส่ได้ 1–{0} คน', max)}
+          </p>
+        )}
+        <small className="fe-hint" id={`${id}-h`}>
+          {txf('นักวิ่งสมัครให้ตัวเองและเพื่อนในคำสั่งซื้อเดียวได้ไม่เกินจำนวนนี้ (1–{0} คน) จ่ายครั้งเดียว แต่ละคนได้ใบสมัคร BIB และ QR ของตัวเอง', max)}
+        </small>
+      </div>
+    </section>
+  );
+}
+
 function StepSettings({
   step,
   index,
   cats,
   canEdit,
   hasAnswers,
-  maxEntries,
   questions,
-  onMaxEntries,
   onChange,
   onRemove,
 }: {
@@ -1120,10 +1269,8 @@ function StepSettings({
   cats: { code: string; name: string }[];
   canEdit: boolean;
   hasAnswers: boolean;
-  maxEntries: number;
   /** questions runners answer on this page (headings and notes not counted) */
   questions: number;
-  onMaxEntries: (n: number) => void;
   onChange: (patch: Partial<FormStepDef>) => void;
   onRemove: () => void;
 }) {
@@ -1158,26 +1305,7 @@ function StepSettings({
         <textarea rows={2} value={step.description ?? ''} maxLength={FORM_LIMITS.stepDescription} disabled={!editable} onChange={(e) => onChange({ description: e.target.value || undefined })} />
       </label>
 
-      {details ? (
-        /* group registration (28 Nov 2026): how many people one order may hold */
-        <div className="st-field">
-          <span id="st-max-entries">{tx('สมัครได้สูงสุดต่อครั้ง')}</span>
-          <span className="st-stepper" role="group" aria-labelledby="st-max-entries">
-            <button type="button" className="pe-icon-btn" aria-label={tx('ลดจำนวน')} disabled={!canEdit || maxEntries <= 1} onClick={() => onMaxEntries(maxEntries - 1)}>
-              <FaIcon name="minus" />
-            </button>
-            <output className="mono-num" aria-live="polite">
-              {txf('{0} คน', maxEntries)}
-            </output>
-            <button type="button" className="pe-icon-btn" aria-label={tx('เพิ่มจำนวน')} disabled={!canEdit || maxEntries >= FLOW_LIMITS.entriesMax} onClick={() => onMaxEntries(maxEntries + 1)}>
-              <FaIcon name="plus" />
-            </button>
-          </span>
-          <small className="fe-hint">
-            {txf('นักวิ่งสมัครให้ตัวเองและเพื่อนในคำสั่งซื้อเดียวได้ไม่เกินจำนวนนี้ (1–{0} คน) จ่ายครั้งเดียว แต่ละคนได้ใบสมัคร BIB และ QR ของตัวเอง', FLOW_LIMITS.entriesMax)}
-          </small>
-        </div>
-      ) : (
+      {details ? null : (
         <>
           <OwnPageNotes show="who" questions={questions} />
           <CategoryPicker label={tx('แสดงหน้านี้กับ')} cats={cats} codes={step.categoryCodes ?? []} disabled={!editable} onChange={(c) => onChange({ categoryCodes: c.length ? c : undefined })} />

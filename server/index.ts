@@ -46,16 +46,20 @@ import {
   sizeSetTypeLabel,
   usageKey,
 } from '../src/utils/shirtSets';
+import { bangkokLocal, firstTierStart, isAnnounced } from '../src/utils/registrationOpen';
 import { openRegistrationChecks } from '../src/utils/eventReadiness';
 import { normalizeDetailPage, normalizePageContent } from '../src/data/eventDetailLayout';
+import { contentOf } from '../src/data/questionLibrary';
 import { missingRequiredData } from '../src/data/eventPageConvert';
 import { answeredIndex, normalizeForm, validateAnswers, standardProblem } from '../src/data/registrationForm';
 import { askedFields } from '../src/data/formFlow';
 import { formGate } from '../src/data/publishState';
 import { registerPublishingRoutes, runDuePublishes, type PublishingDeps } from './publishing';
+import { ensureEventQuestions, migrateEventQuestions, registerQuestionRoutes, seedStarterQuestions } from './questions';
+import { registerPageImageRoutes } from './pageImages';
 import { scopeSnapshot, withoutSecrets, type Viewer } from './scope';
-import { AVATAR_MAX_DATA_URL_CHARS, MAX_EMERGENCY_CONTACTS } from '../src/data/runnerProfileDefaults';
 import { pageLang, renderPage, robotsTxt, siteOrigin, sitemapXml } from './prerender';
+import { AVATAR_MAX_DATA_URL_CHARS, MAX_EMERGENCY_CONTACTS } from '../src/data/runnerProfileDefaults';
 import { firstFriendContactProblem, friendContactProblems } from '../src/utils/friendContact';
 import { cloneCustomFieldsSchema, isTotalQuotaEnabled, validateQuotaUpdate } from '../src/utils/eventConfig';
 import {
@@ -89,6 +93,7 @@ import type {
   FormFieldPolicy,
   FormTemplate,
   GlobalFormFieldDef,
+  LibraryQuestion,
   MerchOrderRecord,
   Organization,
   OrganizerFieldRequest,
@@ -112,6 +117,7 @@ import type {
 } from '../src/types';
 
 seedDatabase(false);
+migrateEventQuestions(db);
 
 const app = express();
 // Behind a reverse proxy (Caddy / nginx) set TRUST_PROXY=1 so req.ip and req.secure are the client's.
@@ -1712,6 +1718,8 @@ function bookOrderInTx(user: UserAccount | null, o: OrderInput): BookFail | Book
   if (!evRow) return fail(404, 'ไม่พบงานวิ่งที่เลือก');
   const ev = JSON.parse(evRow.detail_json) as RaceEvent;
   if (ev.status !== 'published') return fail(400, 'งานวิ่งนี้ไม่ได้เปิดรับสมัครในขณะนี้');
+  // an announced event: the page is up, registration opens later (2 Dec 2026)
+  if (isAnnounced(ev, Date.now())) return fail(409, 'งานนี้ยังไม่เปิดรับสมัคร');
   const max = maxEntriesOf(ev);
   if (o.entries.length > max) return fail(400, `งานนี้สมัครได้ไม่เกิน ${max} คนต่อครั้ง`);
   // "yourself" once per order (a friend is anyone else)
@@ -3214,6 +3222,10 @@ app.post('/api/events', (req, res) => {
   newEv.readinessChecks = draftChecks(newEv);
 
   upsertEventRow(newEv, 1);
+  // the copied questions get new ids: they become the new event's own questions (3 Dec 2026)
+  ensureEventQuestions(db, newEv, 'คัดลอกจากงานต้นทาง', newEv.customFields ?? []);
+  // its own copy of the platform's starter questions (no shared set since 3 Dec 2026)
+  seedStarterQuestions(db, newEv);
 
   if (p.requestProductionHelp) {
     const qCount = (
@@ -3637,6 +3649,10 @@ app.post('/api/events/:id/duplicate', (req, res) => {
     customFields: cloneCustomFieldsSchema(src.customFields ?? []),
   };
   upsertEventRow(copyEv, 1);
+  // the copied questions get new ids: they become the new event's own questions (3 Dec 2026)
+  ensureEventQuestions(db, copyEv, 'คัดลอกจากงานต้นทาง', copyEv.customFields ?? []);
+  // its own copy of the platform's starter questions (no shared set since 3 Dec 2026)
+  seedStarterQuestions(db, copyEv);
   recordAudit(
     user,
     src.organizationId,
@@ -3661,16 +3677,59 @@ app.post('/api/events/:id/open-registration', (req, res) => {
   if (!hasOrgRole(user, target.organizationId, ['owner', 'event_manager'], target.id)) {
     return res.status(403).json({ ok: false, error: 'ไม่มีสิทธิ์เปิดรับสมัครงานวิ่งนี้' });
   }
-  if (target.status !== 'draft' && target.status !== 'in_review') {
-    return res.status(409).json({ ok: false, error: 'งานนี้ไม่ได้อยู่ในสถานะแบบร่าง' });
+  const now = Date.now();
+  const draft = target.status === 'draft' || target.status === 'in_review';
+  // a published event can still move or bring forward its opening while it is only announced
+  if (!draft && !isAnnounced(target, now)) {
+    return res.status(409).json({ ok: false, error: 'งานนี้เปิดรับสมัครแล้ว' });
   }
   const checks = draftChecks(target);
-  const missing = checks.filter((c) => !c.passed);
-  if (missing.length > 0) {
-    upsertEventRow({ ...target, readinessChecks: checks });
+  if (draft) {
+    const missing = checks.filter((c) => !c.passed);
+    if (missing.length > 0) {
+      upsertEventRow({ ...target, readinessChecks: checks });
+      return res.status(400).json({
+        ok: false,
+        error: `ยังเปิดรับสมัครไม่ได้: ${missing.map((c) => c.label).join(', ')}`,
+      });
+    }
+  }
+
+  /* opens now, or announced until opensAt ("YYYY-MM-DDTHH:MM", Bangkok time; 2 Dec 2026, approved
+     output/announce-follow-mockup). The first price tier moves to the opening day, so the page and
+     the prices agree; a tier that would end before it is refused. */
+  const today = todayIsoInTimeZone('Asia/Bangkok');
+  const rawAt = typeof req.body?.opensAt === 'string' ? req.body.opensAt.trim() : '';
+  let opensDay = today;
+  let opensAt: string | undefined;
+  if (rawAt) {
+    const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})$/.exec(rawAt);
+    const at = m ? Date.parse(`${m[1]}T${m[2]}:${m[3]}:00+07:00`) : NaN;
+    if (!m || !Number.isFinite(at)) return res.status(400).json({ ok: false, error: 'วันเวลาเปิดรับสมัครไม่ถูกต้อง' });
+    if (at <= now) return res.status(400).json({ ok: false, error: 'วันเวลาเปิดรับสมัครต้องอยู่หลังตอนนี้' });
+    if (m[1] > target.eventDate) return res.status(400).json({ ok: false, error: 'วันเปิดรับสมัครต้องไม่เกินวันงาน' });
+    opensDay = m[1];
+    opensAt = `${m[1]}T${m[2]}:${m[3]}:00+07:00`;
+  }
+  // the opening tier (the earliest start) moves with the opening, earlier or later; any tier that
+  // would start before the opening starts on it
+  const firstDay = firstTierStart(target);
+  const categories = target.categories.map((c) => ({
+    ...c,
+    priceTiers: c.priceTiers.map((t) => {
+      const day = t.startsAt.slice(0, 10);
+      if (opensAt) return day < opensDay || day === firstDay ? { ...t, startsAt: opensDay } : t;
+      // opens now: a first tier set to start later starts today
+      return t.startsAt.slice(0, 10) === firstTierStart(target) && t.startsAt.slice(0, 10) > today
+        ? { ...t, startsAt: today }
+        : t;
+    }),
+  }));
+  const ended = categories.flatMap((c) => c.priceTiers.map((t) => ({ c, t }))).find(({ t }) => t.startsAt.slice(0, 10) > t.endsAt.slice(0, 10));
+  if (ended) {
     return res.status(400).json({
       ok: false,
-      error: `ยังเปิดรับสมัครไม่ได้: ${missing.map((c) => c.label).join(', ')}`,
+      error: `ช่วงราคา "${ended.t.label}" ของระยะ ${ended.c.name} จบก่อนวันเปิดรับสมัคร เลือกวันที่เร็วขึ้น`,
     });
   }
   const updated: RaceEvent = {
@@ -3678,16 +3737,58 @@ app.post('/api/events/:id/open-registration', (req, res) => {
     status: 'published',
     statusNote: undefined,
     readinessChecks: checks,
+    categories,
   };
+  if (opensAt) updated.registrationOpensAt = opensAt;
+  else {
+    // opened now: the moment is kept, so followers who followed before it get the "opened" notice
+    const nowLocal = bangkokLocal(now);
+    updated.registrationOpensAt = `${nowLocal.date}T${nowLocal.time}:00+07:00`;
+  }
   upsertEventRow(updated);
   recordAudit(
     user,
     target.organizationId,
-    `เปิดรับสมัครงาน ${target.code}`,
-    `${target.status} -> published`,
+    opensAt
+      ? `${draft ? 'ประกาศงาน' : 'เลื่อนวันเปิดรับสมัครงาน'} ${target.code} เปิดรับสมัคร ${opensAt}`
+      : `เปิดรับสมัครงาน ${target.code}`,
+    `${target.status} -> published${opensAt ? ` (opens ${opensAt})` : ''}`,
     target.id
   );
   return okSnapshot(res, user!.id);
+});
+
+/* following an event (2 Dec 2026): signed-in runners only, live events only; the row holds the
+   account, the event and when, nothing else, and unfollowing deletes it */
+const followTarget = (req: Request, res: Response): { userId: string; ev: RaceEvent } | null => {
+  const { user } = resolveSessionUser(req);
+  if (!user) {
+    res.status(401).json({ ok: false, error: 'กรุณาเข้าสู่ระบบก่อนติดตามงาน' });
+    return null;
+  }
+  const row = db.prepare('SELECT detail_json FROM events WHERE id = ?').get(String(req.params.id)) as { detail_json: string } | undefined;
+  const ev = row ? (JSON.parse(row.detail_json) as RaceEvent) : null;
+  if (!ev || ev.status === 'draft' || ev.status === 'in_review') {
+    res.status(404).json({ ok: false, error: 'ไม่พบงานวิ่ง' });
+    return null;
+  }
+  return { userId: user.id, ev };
+};
+app.post('/api/events/:id/follow', (req, res) => {
+  const t = followTarget(req, res);
+  if (!t) return;
+  db.prepare('INSERT OR IGNORE INTO event_follows (user_id, event_id, created_at) VALUES (?, ?, ?)').run(
+    t.userId,
+    t.ev.id,
+    new Date().toISOString()
+  );
+  return okSnapshot(res, t.userId);
+});
+app.delete('/api/events/:id/follow', (req, res) => {
+  const t = followTarget(req, res);
+  if (!t) return;
+  db.prepare('DELETE FROM event_follows WHERE user_id = ? AND event_id = ?').run(t.userId, t.ev.id);
+  return okSnapshot(res, t.userId);
 });
 
 app.patch('/api/events/:id', (req, res) => {
@@ -3968,6 +4069,8 @@ app.patch('/api/events/:id', (req, res) => {
     nextEv.highlights = coreText.about.highlights;
     nextEv.racePackItems = coreText.racepack.items;
     nextEv.scheduleItems = coreText.schedule.items;
+    if (Object.keys(coreText.blockImages).length) nextEv.detailBlockImages = coreText.blockImages;
+    else delete nextEv.detailBlockImages;
     if (card) nextEv.detailRegisterCard = card;
     else delete nextEv.detailRegisterCard;
     recordAudit(
@@ -4023,7 +4126,11 @@ app.patch('/api/events/:id', (req, res) => {
         nextEv.overviewParagraphs = core.about.paragraphs.filter((p) => p.trim());
         nextEv.highlights = core.about.highlights.filter((h) => h.trim());
       }
-      if (core?.racepack) nextEv.racePackItems = core.racepack.items.filter((i) => i.title.trim());
+      if (core?.racepack) {
+        nextEv.racePackItems = core.racepack.items.filter((i) => i.title.trim());
+        if (core.racepack.showStock === true) nextEv.racePackShowStock = true;
+        else delete nextEv.racePackShowStock;
+      }
       if (core?.schedule) nextEv.scheduleItems = core.schedule.items.filter((i) => i.title.trim() || i.timeLabel.trim());
       nextEv.detailPageVersions = [
         ...versions,
@@ -4060,7 +4167,12 @@ app.patch('/api/events/:id', (req, res) => {
     );
   }
 
+  // a platform form template put on the event's live form: closed 3 Dec 2026 (questions come from the
+  // Platform Owner's library through the form editor, server/questions.ts)
   if (patch.templateId) {
+    return res.status(410).json({ ok: false, error: 'เลือกคำถามจากคลังได้ที่เมนู "หน้างานและฟอร์มสมัคร"' });
+  }
+  if (false as boolean) {
     const tplRow = db
       .prepare('SELECT detail_json FROM form_templates WHERE id = ?')
       .get(String(patch.templateId)) as { detail_json: string } | undefined;
@@ -4205,6 +4317,25 @@ const publishingDeps: PublishingDeps = {
   reply: (res, userId, extra) => okSnapshot(res, userId, extra),
 };
 registerPublishingRoutes(app, publishingDeps);
+// registration questions owned by the Platform Owner (3 Dec 2026): organizer requests
+registerQuestionRoutes(app, {
+  db,
+  sessionUser: publishingDeps.sessionUser,
+  canEdit: publishingDeps.canEdit,
+  audit: publishingDeps.audit,
+  stamp: nowThaiStamp,
+  reply: publishingDeps.reply,
+});
+// the shirts' and products' pictures the event page shows (3 Dec 2026)
+registerPageImageRoutes(app, {
+  db,
+  sessionUser: publishingDeps.sessionUser,
+  canEdit: publishingDeps.canEdit,
+  audit: publishingDeps.audit,
+  stamp: nowThaiStamp,
+  reply: publishingDeps.reply,
+  saveEvent: (ev) => upsertEventRow(ev),
+});
 
 app.patch('/api/admin/profile-config', (req, res) => {
   const { user } = resolveSessionUser(req);
@@ -4782,45 +4913,11 @@ app.post('/api/form-builder/templates/:id/publish', (req, res) => {
   return okSnapshot(res, user.id);
 });
 
-app.post('/api/form-builder/field-requests', (req, res) => {
-  const { user } = resolveSessionUser(req);
-  const payload = req.body ?? {};
-  const orgId = String(payload.organizationId ?? '');
-  if (!hasOrgRole(user, orgId, ['owner', 'event_manager'])) {
-    return res.status(403).json({ ok: false, error: 'ไม่มีสิทธิ์ส่งคำขอเพิ่มฟิลด์' });
-  }
-  const cnt = (
-    db.prepare('SELECT COUNT(*) AS cnt FROM field_requests').get() as { cnt: number }
-  ).cnt;
-  const newReq: OrganizerFieldRequest = {
-    ...payload,
-    id: freshId('field_requests', payload.id, `freq-${Date.now()}`),
-    requestCode: String(payload.requestCode || `REQ-FRM-260${cnt + 1}`),
-    status: 'pending',
-    createdAt: nowThaiStamp(),
-  };
-  db.prepare(`
-    INSERT INTO field_requests (id, sort_order, request_code, organization_id, event_id, status, created_at, detail_json)
-    VALUES (?, 1, ?, ?, ?, ?, ?, ?)
-  `).run(
-    newReq.id,
-    newReq.requestCode,
-    newReq.organizationId,
-    newReq.eventId,
-    newReq.status,
-    newReq.createdAt,
-    JSON.stringify(newReq)
-  );
-  recordAudit(
-    user,
-    newReq.organizationId,
-    `ผู้จัดส่งคำขอเพิ่มฟิลด์ใบสมัคร (${newReq.requestCode})`,
-    `${newReq.requestedLabelTh} [${newReq.inputType}] -> รอ Platform Owner อนุมัติ`,
-    newReq.eventId
-  );
-  return okSnapshot(res, user!.id);
+// the organizer's older request route took any payload and ignored event assignment: closed 3 Dec 2026,
+// requests go through POST /api/events/:id/question-requests (server/questions.ts)
+app.post('/api/form-builder/field-requests', (_req, res) => {
+  return res.status(410).json({ ok: false, error: 'ส่งคำขอคำถามได้ในตัวแก้ไขฟอร์มสมัครของงาน' });
 });
-
 app.post('/api/form-builder/field-requests/:id/resolve', (req, res) => {
   const { user } = resolveSessionUser(req);
   if (!isPlatformActor(user)) {
@@ -4861,16 +4958,27 @@ app.post('/api/form-builder/field-requests/:id/resolve', (req, res) => {
       options: freq.options,
       categoryTag: 'custom_library',
     };
-    db.prepare(`
-      INSERT OR IGNORE INTO global_fields (id, sort_order, field_key, policy, input_type, detail_json)
-      VALUES (?, 500, ?, ?, ?, ?)
-    `).run(
-      newGlobalField.id,
-      newGlobalField.fieldKey,
-      newGlobalField.policy,
-      newGlobalField.type,
-      JSON.stringify(newGlobalField)
-    );
+    // no shared set since 3 Dec 2026 (user decision "ใช้เฉพาะงานใครงานมัน"): the new question is the
+    // requesting event's own, never a starter question copied into other events
+    if (freq.eventId) {
+      const at = new Date().toISOString();
+      const own: LibraryQuestion = {
+        ...contentOf(newGlobalField),
+        id: newFieldId,
+        scope: 'event',
+        eventId: freq.eventId,
+        organizationId: freq.organizationId,
+        createdAt: at,
+        createdBy: user.fullNameTh || 'Platform Owner',
+        fromRequestId: freq.id,
+      };
+      db.prepare(
+        'INSERT OR IGNORE INTO event_questions (event_id, id, sort_order, detail_json, created_at) VALUES (?, ?, 900, ?, ?)'
+      ).run(freq.eventId, newFieldId, JSON.stringify(own), at);
+      updatedFreq.resultQuestionId = newFieldId;
+      updatedFreq.resultScope = 'event';
+      db.prepare('UPDATE field_requests SET detail_json = ? WHERE id = ?').run(JSON.stringify(updatedFreq), freq.id);
+    }
 
     const evRow = db
       .prepare('SELECT detail_json FROM events WHERE id = ?')
@@ -4902,6 +5010,7 @@ app.post('/api/form-builder/field-requests/:id/resolve', (req, res) => {
 
 app.post('/api/dev/reset', requireSandboxTools, (_req, res) => {
   seedDatabase(true);
+  migrateEventQuestions(db);
   clearSessionCookie(res);
   return okSnapshot(res, null);
 });

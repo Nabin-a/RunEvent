@@ -44,7 +44,7 @@ function blockFor(id: EventDetailBlockId, ev: ConvertEvent, page: EventDetailPag
       items = [
         { id: pid('cards'), kind: 'cards', cards: text.racepack.items },
         { id: pid('size-title'), kind: 'heading', text: 'ตารางไซส์เสื้อแข่งขัน' },
-        { id: pid('sizes'), kind: 'data', source: 'sizechart', options: { showStock: text.racepack.showStock !== false } },
+        { id: pid('sizes'), kind: 'data', source: 'sizechart', options: { showStock: text.racepack.showStock === true } },
       ];
       break;
     case 'schedule':
@@ -132,7 +132,7 @@ export function coreTextFromFreeBlocks(page: Pick<EventDetailPage, 'customBlocks
   if (cards)
     out.racepack = {
       items: (cards.cards ?? []).filter((c) => c.title.trim()),
-      ...(sizes?.options?.showStock === false ? { showStock: false } : {}),
+      ...(sizes?.options?.showStock === true ? { showStock: true } : {}),
     };
   const timeline = pieces('schedule').find((it) => it.kind === 'timeline');
   if (timeline) out.schedule = { items: (timeline.timeline ?? []).filter((t) => t.title.trim() || t.timeLabel.trim()) };

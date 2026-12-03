@@ -78,6 +78,81 @@ export function nestedPlaces(page: EventDetailPage): Map<string, { containerId: 
   return out;
 }
 
+/* ------------------------------------------------------------------ */
+/* Headings (3 Dec 2026, user decision)                                 */
+/* ------------------------------------------------------------------ */
+
+/** levels a page heading can take; H1 is the event's name */
+export type PageHeadingLevel = 2 | 3 | 4;
+export const PAGE_HEADING_LEVELS: PageHeadingLevel[] = [2, 3, 4];
+
+/** a heading piece's level (headings saved before levels existed read as H3) */
+export function headingLevelOf(it: Pick<EventPageItem, 'level'>): PageHeadingLevel {
+  return it.level === 2 || it.level === 4 ? it.level : 3;
+}
+
+/** the heading a block stands for: an untitled one-column block holding one heading piece only */
+export function headingBlockOf(b: EventCustomBlock): EventPageItem | null {
+  if (b.title.trim() || b.columns !== 1 || b.cells[0]?.length !== 1) return null;
+  const it = b.cells[0][0];
+  return it.kind === 'heading' ? it : null;
+}
+
+/** a top-level page entry in the outline: a heading block its level, a titled free block or a
+ *  built-in block (both draw an H2 title) 2, anything else (untitled content) null */
+export function outlineLevelOf(b: Pick<ResolvedDetailBlock, 'core' | 'custom'>): PageHeadingLevel | null {
+  if (b.core) return 2;
+  if (!b.custom) return null;
+  const h = headingBlockOf(b.custom);
+  if (h) return headingLevelOf(h);
+  return b.custom.title.trim() ? 2 : null;
+}
+
+/** one top-level entry of the page in the outline (the editor's tree and checks) */
+export interface PageOutlineEntry {
+  key: string;
+  /** heading level, or null for untitled content under the heading before it */
+  level: PageHeadingLevel | null;
+  /** how far it is indented: the headings it sits under */
+  depth: number;
+  /** the level it should have when it skips one (H2 then H4: 3), else null */
+  expected: PageHeadingLevel | null;
+  /** index after its section: the next entry of the same or a higher level (body: i + 1) */
+  end: number;
+}
+
+/** the page's entries (hidden ones too) as an outline: depth, skipped levels, where each section ends */
+export function pageOutline(page: EventDetailPage): PageOutlineEntry[] {
+  const entries = layoutEntries(page);
+  const levels = entries.map((e) => outlineLevelOf(e.resolved));
+  const stack: PageHeadingLevel[] = [];
+  return entries.map((e, i) => {
+    const level = levels[i];
+    let expected: PageHeadingLevel | null = null;
+    if (level !== null) {
+      while (stack.length && stack[stack.length - 1] >= level) stack.pop();
+      const above = stack.length ? stack[stack.length - 1] : 1;
+      if (level > above + 1) expected = (above + 1) as PageHeadingLevel;
+    }
+    const depth = stack.length;
+    if (level !== null) stack.push(level);
+    let end = i + 1;
+    if (level !== null) {
+      while (end < entries.length && (levels[end] === null || (levels[end] as number) > level)) end++;
+    }
+    return { key: e.item.block, level, depth, expected, end };
+  });
+}
+
+/** label and shortcut entry of a free block: its title, or the text of the heading it stands for */
+function customLabel(block: EventCustomBlock): { label: string; inShortcuts: boolean } {
+  if (block.title.trim()) return { label: block.title, inShortcuts: true };
+  const h = headingBlockOf(block);
+  // only top-level headings make an in-page shortcut; sub-headings would crowd the list
+  if (h) return { label: h.text ?? '', inShortcuts: headingLevelOf(h) === 2 && !!h.text?.trim() };
+  return { label: '', inShortcuts: false };
+}
+
 /** a free block or built-in block by its key, as the page draws it (null when it does not exist) */
 export function resolveBlockKey(page: EventDetailPage, key: string): ResolvedDetailBlock | null {
   if (isCoreBlock(key)) {
@@ -87,7 +162,7 @@ export function resolveBlockKey(page: EventDetailPage, key: string): ResolvedDet
   const cid = customIdOf(key);
   const block = cid ? page.customBlocks.find((c) => c.id === cid) : undefined;
   if (!block) return null;
-  return { id: key, sectionId: `sec-custom-${block.id}`, label: block.title, inShortcuts: true, locked: false, custom: block };
+  return { id: key, sectionId: `sec-custom-${block.id}`, ...customLabel(block), locked: false, custom: block };
 }
 
 /** does this free block hold a locked built-in block (then it can never be hidden) */
@@ -147,8 +222,7 @@ export function layoutEntries(page: EventDetailPage): { item: EventDetailLayoutI
       resolved: {
         id: key,
         sectionId: `sec-custom-${block.id}`,
-        label: block.title,
-        inShortcuts: true,
+        ...customLabel(block),
         locked: false,
         custom: block,
       },
@@ -189,7 +263,8 @@ export function resolveDetailBlocksDeep(page: EventDetailPage): ResolvedDetailBl
 /* ------------------------------------------------------------------ */
 
 export const PAGE_LIMITS = {
-  customBlocks: 12,
+  /** 3 Dec 2026: 12 -> 60, a heading is a block of its own now (the page's size cap still holds) */
+  customBlocks: 60,
   itemsPerColumn: 8,
   title: 80,
   heading: 120,
@@ -206,6 +281,8 @@ export const PAGE_LIMITS = {
   faqQuestion: 200,
   faqAnswer: 1000,
   galleryImages: 12,
+  /** pictures of one standard block (3 Dec 2026) */
+  blockImages: 6,
   fileName: 120,
   /** a downscaled JPEG data URL; about 1.1 MB of image */
   imageChars: 1_500_000,
@@ -310,8 +387,8 @@ export function normalizeDetailPage(input: unknown): PageCheck {
     const id = String(b?.id ?? '');
     if (!ID_RE.test(id) || ids.has(id)) return { ok: false, error: 'รหัสบล็อกไม่ถูกต้อง' };
     ids.add(id);
+    // a block may go without a title of its own (3 Dec 2026): headings are pieces now
     const title = cleanText(b.title, PAGE_LIMITS.title).trim();
-    if (!title) return { ok: false, error: 'ตั้งชื่อหัวข้อของบล็อกอิสระทุกบล็อก' };
     const columns = Number(b.columns);
     if (columns !== 1 && columns !== 2 && columns !== 3) return { ok: false, error: 'บล็อกแบ่งได้ 1–3 คอลัมน์' };
     const rawCells = Array.isArray(b.cells) ? (b.cells as unknown[]) : [];
@@ -327,7 +404,13 @@ export function normalizeDetailPage(input: unknown): PageCheck {
         if (!ID_RE.test(iid) || ids.has(iid)) return { ok: false, error: 'รหัสชิ้นส่วนไม่ถูกต้อง' };
         ids.add(iid);
         if (it.kind === 'heading') {
-          items.push({ id: iid, kind: 'heading', text: cleanText(it.text, PAGE_LIMITS.heading).replace(/\n/g, ' ') });
+          const level = it.level === 2 || it.level === 3 || it.level === 4 ? it.level : undefined;
+          items.push({
+            id: iid,
+            kind: 'heading',
+            text: cleanText(it.text, PAGE_LIMITS.heading).replace(/\n/g, ' '),
+            ...(level ? { level } : {}),
+          });
         } else if (it.kind === 'text') {
           items.push({ id: iid, kind: 'text', text: cleanText(it.text, PAGE_LIMITS.text) });
         } else if (it.kind === 'list') {
@@ -576,9 +659,10 @@ export function normalizePageContent(
     },
     racepack: {
       items: text.racepack.items.filter((i) => i.title.trim()),
-      ...(text.racepack.showStock === false ? { showStock: false } : {}),
+      ...(text.racepack.showStock === true ? { showStock: true } : {}),
     },
     schedule: { items: text.schedule.items.filter((i) => i.title.trim() || i.timeLabel.trim()) },
+    blockImages: text.blockImages ?? {},
   };
   const card = cleanCard(r.card);
   return { ok: true, value: { coreText, ...(card ? { card } : {}) } };
@@ -612,8 +696,8 @@ function cleanCoreText(v: unknown): EventCoreText | undefined | string {
         ...(typeof i?.icon === 'string' && i.icon !== 'gift' && CARD_ICONS.some((c) => c.name === i.icon) ? { icon: i.icon } : {}),
         ...(typeof i?.iconImage === 'string' && isCardIconImage(i.iconImage) ? { iconImage: i.iconImage } : {}),
       })),
-      // only "off" is stored; the stock column shows by default
-      ...(raw.racepack.showStock === false ? { showStock: false } : {}),
+      // only "on" is stored; the stock column is hidden by default (3 Dec 2026)
+      ...(raw.racepack.showStock === true ? { showStock: true } : {}),
     };
   }
   if (raw.schedule) {
@@ -627,7 +711,54 @@ function cleanCoreText(v: unknown): EventCoreText | undefined | string {
       })),
     };
   }
-  return out.about || out.racepack || out.schedule ? out : undefined;
+  if (raw.blockImages && typeof raw.blockImages === 'object') {
+    // the standard blocks' pictures (3 Dec 2026): up to 6 a block; the text may still be empty in
+    // a draft, publishing asks for it (missingPageImages)
+    const imgs: NonNullable<EventCoreText['blockImages']> = {};
+    for (const b of EVENT_DETAIL_BLOCKS) {
+      const list = (raw.blockImages as Record<string, unknown>)[b.id];
+      if (!Array.isArray(list) || !list.length) continue;
+      if (list.length > PAGE_LIMITS.blockImages) return `บล็อก "${b.label}" ใส่รูปได้ไม่เกิน ${PAGE_LIMITS.blockImages} รูป`;
+      const clean: { url: string; alt: string }[] = [];
+      for (const g of list as Record<string, unknown>[]) {
+        const url = String(g?.url ?? '').trim();
+        if (!isSafePageImage(url) || url.length > PAGE_LIMITS.galleryImageChars) return `รูปในบล็อก "${b.label}" ใช้ไม่ได้ (รองรับ JPG, PNG, WebP ที่ย่อแล้ว)`;
+        clean.push({ url, alt: cleanText(g?.alt, PAGE_LIMITS.alt).replace(/\n/g, ' ') });
+      }
+      imgs[b.id] = clean;
+    }
+    if (Object.keys(imgs).length) out.blockImages = imgs;
+  }
+  return out.about || out.racepack || out.schedule || out.blockImages ? out : undefined;
+}
+
+/* ------------------------------------------------------------------ */
+/* Pictures a page needs before it is published (3 Dec 2026)            */
+/* ------------------------------------------------------------------ */
+
+/** a picture missing before a new page version may go live; `section` = the organizer menu to add it */
+export type MissingImage = { key: string; text: string; section: string };
+
+/** the shirt sets' and products' pictures, and the text of the standard blocks' pictures */
+export function missingPageImages(
+  ev: Pick<RaceEvent, 'shirtSets' | 'shirtImages' | 'products'>,
+  page: Pick<EventDetailPage, 'coreText'>
+): MissingImage[] {
+  const out: MissingImage[] = [];
+  // the event's size sets as the page shows them (the server passes eventShirtSets(ev))
+  for (const s of (ev.shirtSets ?? []).filter((x) => x.sizes.length > 0)) {
+    const img = ev.shirtImages?.[s.id];
+    const lacks = [!img?.front && 'ด้านหน้า', !img?.back && 'ด้านหลัง'].filter(Boolean);
+    if (lacks.length) out.push({ key: `shirt:${s.id}`, text: `รูปเสื้อ "${s.name}" ${lacks.join(' และ ')}`, section: 'evt_kit' });
+  }
+  for (const p of ev.products ?? []) {
+    if (!p.imageUrl) out.push({ key: `product:${p.id}`, text: `รูปสินค้า "${p.nameTh}"`, section: 'evt_storefront' });
+  }
+  for (const b of EVENT_DETAIL_BLOCKS) {
+    const n = (page.coreText?.blockImages?.[b.id] ?? []).filter((g) => !g.alt.trim()).length;
+    if (n) out.push({ key: `alt:${b.id}`, text: `ข้อความแทนภาพ ${n} รูป ในบล็อก "${b.label}"`, section: '' });
+  }
+  return out;
 }
 
 /* ------------------------------------------------------------------ */
@@ -701,4 +832,28 @@ export function placementProblem(page: EventDetailPage, subject: DragSubject, pl
 /** Short random id for new blocks and pieces. */
 export function newPageId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+}
+
+/* ------------------------------------------------------------------ */
+/* The standard template (3 Dec 2026, user decision)                    */
+/* ------------------------------------------------------------------ */
+
+/** true while the page reads like the standard template: the built-in blocks in their order, all
+ *  shown, and no free block shown */
+export function isStandardLayout(page: Pick<EventDetailPage, 'layout' | 'customBlocks'>): boolean {
+  if (page.customBlocks.some((b) => b.cells.some((c) => c.some((it) => it.kind === 'nested')))) return false;
+  const shown = page.layout.filter((l) => l.visible).map((l) => l.block);
+  const std = DEFAULT_EVENT_DETAIL_LAYOUT.map((l) => l.block);
+  return shown.length === std.length && shown.every((k, i) => k === std[i]);
+}
+
+/** back to the standard template: built-in blocks in their order and shown; free blocks are kept
+ *  but hidden (never deleted), blocks nested in them come out to the top level */
+export function resetToStandard<T extends Pick<EventDetailPage, 'layout' | 'customBlocks'>>(page: T): T {
+  const customBlocks = page.customBlocks.map((b) => ({ ...b, cells: b.cells.map((c) => c.filter((it) => it.kind !== 'nested')) }));
+  const layout: EventDetailLayoutItem[] = [
+    ...DEFAULT_EVENT_DETAIL_LAYOUT.map((l) => ({ ...l })),
+    ...customBlocks.map((b) => ({ block: customKey(b.id), visible: false })),
+  ];
+  return { ...page, layout, customBlocks };
 }

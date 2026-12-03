@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, cloneElement, isValidElement, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type {
   EventProduct,
   FormCoreBlock,
@@ -2463,7 +2463,14 @@ export function RegistrationLabView({
                       }
                     };
                     const units = standardOrderOf(event.formStandardFields)
-                      .map((k) => ({ k, el: unitOf(k), kind: STANDARD_ORDER.find((o) => o.key === k)!.kind }))
+                      .map((k) => {
+                        // marked for the form editor: a field opened in its standard-set panel is
+                        // brought into view and flashed here, and the field can be dragged to
+                        // another place in the set (3 Dec 2026)
+                        const raw = unitOf(k);
+                        const el = isValidElement<Record<string, unknown>>(raw) ? cloneElement(raw, { 'data-std-key': k, 'data-form-drag': `std:${k}` }) : raw;
+                        return { k, el, kind: STANDARD_ORDER.find((o) => o.key === k)!.kind };
+                      })
                       .filter((u) => u.el);
                     const runs: { kind: (typeof units)[number]['kind']; units: typeof units }[] = [];
                     for (const u of units) {

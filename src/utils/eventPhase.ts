@@ -38,6 +38,8 @@ export interface RunnerEventPhase {
   postponed?: NonNullable<RaceEvent['postponement']>;
   /** the dates the detail line needs (ISO YYYY-MM-DD), formatted by the caller */
   opensOn?: string;
+  /** the exact opening moment when the organizer set one (ISO, +07:00) */
+  opensAt?: string;
   closesOn?: string;
   kitFrom?: string;
   kitTo?: string;
@@ -122,7 +124,11 @@ export function runnerEventPhase(
   if (ev.status === 'closed' || (closesOn && today > closesOn)) {
     return withPostponed({ ...base, id: 'closed', tone: 'mute', note: kit, ...kitDates });
   }
-  if (opensOn && today < opensOn) return withPostponed({ ...base, id: 'announced', tone: 'info', opensOn });
+  if (opensOn && today < opensOn) return withPostponed({ ...base, id: 'announced', tone: 'info', opensOn, opensAt: ev.registrationOpensAt });
+  // announced until a set moment on the opening day (2 Dec 2026, src/utils/registrationOpen.ts)
+  if (ev.registrationOpensAt && Date.now() < Date.parse(ev.registrationOpensAt)) {
+    return withPostponed({ ...base, id: 'announced', tone: 'info', opensOn: ev.registrationOpensAt.slice(0, 10), opensAt: ev.registrationOpensAt });
+  }
   if (ev.formHidden) return withPostponed({ ...base, id: 'paused', tone: 'warn', closesOn });
 
   const open = { ...base, canRegister: true, closesOn, note: kit, ...kitDates };

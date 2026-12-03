@@ -40,7 +40,9 @@ import type {
   MerchOrderRecord,
   Organization,
   OrganizationMembership,
+  EventFollow,
   OrganizerFieldRequest,
+  LibraryQuestion,
   PayoutBatch,
   PlatformProfileConfig,
   ProductionInquiry,
@@ -81,7 +83,11 @@ export interface SystemStatePayload {
   globalFields: GlobalFormFieldDef[];
   conditionalRules: ConditionalRule[];
   fieldRequests: OrganizerFieldRequest[];
+  /** questions the platform made for one event (3 Dec 2026); scoped to the event's organization */
+  eventQuestions: LibraryQuestion[];
   platformProfileConfig: PlatformProfileConfig;
+  /** who follows which event (2 Dec 2026); scoped to the viewer's own rows before it leaves */
+  eventFollows: EventFollow[];
 }
 
 export function initSchema(): void {
@@ -323,6 +329,26 @@ export function initSchema(): void {
     CREATE TABLE IF NOT EXISTS platform_config (
       key TEXT PRIMARY KEY,
       detail_json TEXT NOT NULL
+    );
+
+    -- questions the Platform Owner made for one event (3 Dec 2026, server/questions.ts); the
+    -- organizer's own questions from before moved here with their ids
+    CREATE TABLE IF NOT EXISTS event_questions (
+      event_id TEXT NOT NULL,
+      id TEXT NOT NULL,
+      sort_order INTEGER NOT NULL DEFAULT 1000,
+      detail_json TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (event_id, id)
+    );
+
+    -- a runner follows an announced event (2 Dec 2026, approved output/announce-follow-mockup):
+    -- only the account, the event and when; unfollowing deletes the row
+    CREATE TABLE IF NOT EXISTS event_follows (
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      event_id TEXT NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (user_id, event_id)
     );
   `);
 
@@ -1115,6 +1141,7 @@ export function seedDatabase(forceReset = false): void {
     if (forceReset) {
       db.exec(`
         DELETE FROM auth_sessions;
+        DELETE FROM event_follows;
         DELETE FROM organization_memberships;
         DELETE FROM invitations;
         DELETE FROM merch_orders;
@@ -1130,6 +1157,7 @@ export function seedDatabase(forceReset = false): void {
         DELETE FROM global_fields;
         DELETE FROM conditional_rules;
         DELETE FROM field_requests;
+        DELETE FROM event_questions;
         DELETE FROM platform_config;
       `);
     }
@@ -1458,12 +1486,31 @@ export function readSystemState(): SystemStatePayload {
       .all() as { detail_json: string }[]
   ).map((r) => JSON.parse(r.detail_json) as OrganizerFieldRequest);
 
+  const eventQuestions = (
+    db.prepare('SELECT detail_json FROM event_questions ORDER BY event_id ASC, sort_order ASC, rowid ASC').all() as { detail_json: string }[]
+  ).map((r) => JSON.parse(r.detail_json) as LibraryQuestion);
+
+  const eventFollows = (
+    db.prepare('SELECT user_id, event_id, created_at FROM event_follows ORDER BY created_at ASC').all() as {
+      user_id: string;
+      event_id: string;
+      created_at: string;
+    }[]
+  ).map((r) => ({ userId: r.user_id, eventId: r.event_id, createdAt: r.created_at }));
+  const followers = new Map<string, number>();
+  for (const f of eventFollows) followers.set(f.eventId, (followers.get(f.eventId) ?? 0) + 1);
+
   return {
     users,
     organizations,
     invitations,
-    // shirts taken are counted from the entries (1 Dec 2026, src/utils/shirtSets.ts)
-    events: events.map((e) => withOrgDefaults(withShirtCounts(e, registrations), organizations)),
+    // shirts taken are counted from the entries (1 Dec 2026, src/utils/shirtSets.ts); the
+    // follower count is a number only, never who (2 Dec 2026)
+    events: events.map((e) => ({
+      ...withOrgDefaults(withShirtCounts(e, registrations), organizations),
+      followerCount: followers.get(e.id) ?? 0,
+    })),
+    eventFollows,
     registrations,
     merchOrders,
     productionInquiries,
@@ -1474,6 +1521,7 @@ export function readSystemState(): SystemStatePayload {
     globalFields,
     conditionalRules,
     fieldRequests,
+    eventQuestions,
     platformProfileConfig: readPlatformProfileConfig(),
   };
 }

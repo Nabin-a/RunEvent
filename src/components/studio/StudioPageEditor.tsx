@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import Swal from 'sweetalert2';
+import { swalLook } from '../RegistrationFormEditor';
 import { ZoomControl, scaleOf, usePreviewZoom } from './previewZoom';
 import type {
   EditorLock,
@@ -8,6 +10,7 @@ import type {
   EventDetailLayoutItem,
   EventDetailPage,
   EventPageItem,
+  PageImage,
   RaceEvent,
 } from '../../types';
 import {
@@ -17,11 +20,16 @@ import {
   coreBlockDef,
   customIdOf,
   customKey,
+  headingBlockOf,
   isCoreBlock,
   isSafePageImage,
+  isStandardLayout,
   layoutEntries,
+  missingPageImages,
   newPageId,
   pageOf,
+  pageOutline,
+  resetToStandard,
 } from '../../data/eventDetailLayout';
 import { coreTextOf, mergedCoreText } from '../../data/eventDataPieces';
 import { isTotalQuotaEnabled } from '../../utils/eventConfig';
@@ -38,6 +46,7 @@ import {
   PALETTE,
   PALETTE_GROUPS,
   isCoreTextKey,
+  itemSummary,
   kindEntry,
   newItem,
   type CoreTextKey,
@@ -117,6 +126,14 @@ export const blockKeyOf = (key: PageSel): string | null => {
 
 const PREVIEW_WIDTH = { desktop: 1280, phone: 390 } as const;
 
+/** the one piece of an untitled one-column block: it stands on the page by itself (3 Dec 2026,
+ *  the page is one flow; a heading or a paragraph added to the page is such a block) */
+export function standalonePiece(b: EventCustomBlock | undefined): EventPageItem | null {
+  return b && !b.title.trim() && b.columns === 1 && b.cells[0]?.length === 1 ? b.cells[0][0] : null;
+}
+/** a piece added to the page as an entry of its own: a heading starts a section (H2) */
+const asEntry = (it: EventPageItem): EventPageItem => (it.kind === 'heading' ? { ...it, level: 2 } : it);
+
 /** put text edited in the preview into a piece (same paths as the earlier page editor) */
 function applyItemText(it: EventPageItem, path: string, value: string): EventPageItem {
   const [field, a, b] = path.split('.');
@@ -191,6 +208,13 @@ export function StudioPageEditor({
   const coreText = mergedCoreText(event, page.coreText);
 
   const fold = usePanelFold();
+  /** a "+" picked between entries in the preview (3 Dec 2026): the next piece goes before this entry
+   *  (null = at the end); undefined = none, pieces go after the selected entry */
+  const [insertBefore, setInsertBefore] = useState<string | null | undefined>(undefined);
+  const [insQuery, setInsQuery] = useState('');
+  useEffect(() => {
+    if (panelTab === 'set') setInsertBefore(undefined);
+  }, [panelTab, selected]);
   /* the cover: one file picker for the inspector's button and a double-click in the preview */
   const coverFileRef = useRef<HTMLInputElement | null>(null);
   const [coverError, setCoverError] = useState('');
@@ -220,6 +244,32 @@ export function StudioPageEditor({
   const patchEntry = (key: string, patch: Partial<EventDetailLayoutItem>) => setLayout((l) => l.map((x) => (x.block === key ? { ...x, ...patch } : x)));
   const setCoreText = (key: CoreTextKey, next: Required<EventCoreText>[CoreTextKey]) =>
     onChange({ ...page, coreText: { ...coreText, ...page.coreText, [key]: next } });
+  const setBlockImages = (id: EventDetailBlockId, next: PageImage[]) =>
+    onChange({ ...page, coreText: { ...coreText, ...page.coreText, blockImages: { ...coreText.blockImages, [id]: next } } });
+  /* the standard template (3 Dec 2026, user decision): every event starts from it and may change it;
+     going back hides the free blocks, never deletes them */
+  const standard = isStandardLayout(page);
+  const missing = missingPageImages(event, page);
+  const backToStandard = async () => {
+    if (!canEdit || standard) return;
+    if (layoutLocked) {
+      onStatus({ tone: 'err', text: tx('ล็อกโครงหน้าอยู่ ปลดล็อกก่อนจึงย้าย เพิ่ม หรือลบได้') });
+      return;
+    }
+    const res = await Swal.fire({
+      ...swalLook,
+      icon: 'question',
+      title: tx('คืนเป็นแม่แบบมาตรฐาน?'),
+      text: tx('บล็อกของระบบกลับไปเรียงตามแม่แบบและแสดงทุกบล็อก บล็อกที่สร้างเองจะถูกซ่อนไว้ ไม่ถูกลบ ข้อความและรูปยังอยู่ครบ เป็นฉบับร่างจนกว่าจะกดเผยแพร่'),
+      showCancelButton: true,
+      confirmButtonText: tx('คืนเป็นแม่แบบ'),
+      cancelButtonText: tx('ยกเลิก'),
+    });
+    if (!res.isConfirmed) return;
+    onChange(resetToStandard(page));
+    onSelect(null);
+    onStatus({ tone: 'idle', text: tx('คืนเป็นแม่แบบมาตรฐานแล้ว บล็อกที่สร้างเองซ่อนอยู่ เปิดกลับได้') });
+  };
   const guardMove = (key: string) => {
     if (!canEdit) return false;
     if (layoutLocked) {
@@ -262,27 +312,34 @@ export function StudioPageEditor({
     const i = sel ? page.layout.findIndex((l) => l.block === sel) : -1;
     return i < 0 ? page.layout.length : i + 1;
   };
+  /** where a new entry goes: the "+" spot picked in the preview, else after the selected entry */
+  const insertIndex = () => {
+    if (insertBefore === undefined) return afterSel(blockKeyOf(selected));
+    const i = insertBefore === null ? -1 : page.layout.findIndex((l) => l.block === insertBefore);
+    return i < 0 ? page.layout.length : i;
+  };
   /** a new free block after the selected block (or at the end), or at `atIndex` of the layout when
-   *  dropped in the preview (2 Dec 2026) */
+   *  dropped in the preview (2 Dec 2026). No title of its own (3 Dec 2026): headings are pieces */
   const addBlock = (columns: 1 | 2 | 3, first?: EventPageItem, atIndex?: number) => {
     if (!canEdit) return;
     if (layoutLocked) return onStatus({ tone: 'err', text: tx('ล็อกโครงหน้าอยู่ ปลดล็อกก่อนจึงเพิ่มได้') });
     if (page.customBlocks.length >= PAGE_LIMITS.customBlocks) {
       return onStatus({ tone: 'err', text: txf('เพิ่มบล็อกอิสระได้ไม่เกิน {0} บล็อก', PAGE_LIMITS.customBlocks) });
     }
-    const b: EventCustomBlock = { id: newPageId('blk'), title: tx('หัวข้อใหม่'), columns, cells: Array.from({ length: columns }, (_, i) => (i === 0 && first ? [first] : [])) };
-    const sel = blockKeyOf(selected);
-    const at = atIndex ?? afterSel(sel);
+    const b: EventCustomBlock = { id: newPageId('blk'), title: '', columns, cells: Array.from({ length: columns }, (_, i) => (i === 0 && first ? [first] : [])) };
+    const at = atIndex ?? insertIndex();
+    setInsertBefore(undefined);
     onChange({ ...page, customBlocks: [...page.customBlocks, b], layout: [...page.layout.slice(0, at), { block: customKey(b.id), visible: true }, ...page.layout.slice(at)] });
     onSelect(first ? `item:${b.id}:${first.id}` : customKey(b.id));
     onPanelTab('set');
   };
-  /** a piece into the selected free block (first column, at the end), else in a new block; dropped
-   *  in the preview: into the column it was let go over, or a new block at that place (2 Dec 2026) */
+  /** a piece as an entry of its own after the selected entry (or at the "+" spot); into a column of
+   *  the selected block only when that block has columns or a title of its own (3 Dec 2026, the page
+   *  is one flow). Dropped in the preview: into the column it was let go over, or at that place */
   const addPiece = (entry: PaletteEntry, drop?: PageDrop) => {
     if (entry.id === 'block') return addBlock(1, undefined, drop?.kind === 'layout' ? drop.at : undefined);
     const it = newItem(entry.id as Exclude<PaletteEntry['id'], 'block'>);
-    if (drop?.kind === 'layout') return addBlock(1, it, drop.at);
+    if (drop?.kind === 'layout') return addBlock(1, asEntry(it), drop.at);
     if (drop?.kind === 'col') {
       const into = page.customBlocks.find((b) => b.id === drop.blockId);
       if (!into || !editable(customKey(into.id))) return onStatus({ tone: 'err', text: tx('บล็อกนี้ล็อกทั้งหมดอยู่ ปลดล็อกก่อนจึงแก้ได้') });
@@ -304,19 +361,31 @@ export function StudioPageEditor({
     const key = blockKeyOf(selected);
     const cid = key ? customIdOf(key) : null;
     const target = cid ? page.customBlocks.find((b) => b.id === cid) : undefined;
-    if (!target || !editable(key)) return addBlock(1, it);
-    if (target.cells[0].length >= PAGE_LIMITS.itemsPerColumn) {
+    const intoBlock = insertBefore === undefined && target && editable(key) && entry.id !== 'heading' && (target.columns > 1 || !!target.title.trim());
+    if (!target || !intoBlock) return addBlock(1, asEntry(it));
+    // the column of the selected piece, right after it; else the end of the first column
+    const sp = itemParts(selected);
+    const col = Math.max(0, sp && sp.blockId === target.id ? target.cells.findIndex((c) => c.some((x) => x.id === sp.itemId)) : 0);
+    if (target.cells[col].length >= PAGE_LIMITS.itemsPerColumn) {
       return onStatus({ tone: 'err', text: txf('แต่ละคอลัมน์ใส่ได้ไม่เกิน {0} ชิ้น', PAGE_LIMITS.itemsPerColumn) });
     }
-    setBlock(target.id, (b) => ({ ...b, cells: b.cells.map((c, i) => (i === 0 ? [...c, it] : c)) }));
+    setBlock(target.id, (b) => ({
+      ...b,
+      cells: b.cells.map((c, i) => {
+        if (i !== col) return c;
+        const after = sp ? c.findIndex((x) => x.id === sp.itemId) : -1;
+        const at = after < 0 ? c.length : after + 1;
+        return [...c.slice(0, at), it, ...c.slice(at)];
+      }),
+    }));
     onSelect(`item:${target.id}:${it.id}`);
     onPanelTab('set');
   };
   /** a built-in block that was removed, back after the selected block (or where it was dropped) */
   const addCore = (id: EventDetailBlockId, atIndex?: number) => {
     if (!canEdit || layoutLocked) return;
-    const sel = blockKeyOf(selected);
-    const at = atIndex ?? afterSel(sel);
+    const at = atIndex ?? insertIndex();
+    setInsertBefore(undefined);
     onChange({ ...page, layout: [...page.layout.slice(0, at), { block: id, visible: true }, ...page.layout.slice(at)] });
     onSelect(id);
     onPanelTab('set');
@@ -374,8 +443,8 @@ export function StudioPageEditor({
     if (target.startsWith('title:')) {
       const id = target.slice(6);
       if (!editable(customKey(id))) return onStatus({ tone: 'err', text: tx('บล็อกนี้ล็อกทั้งหมดอยู่ ปลดล็อกก่อนจึงแก้ได้') });
+      // may be emptied (3 Dec 2026): the block then has no heading of its own
       const title = val.trim().slice(0, PAGE_LIMITS.title);
-      if (!title) return onStatus({ tone: 'err', text: tx('ชื่อหัวข้อของบล็อกต้องไม่ว่าง') });
       setBlock(id, (b) => ({ ...b, title }));
       onSelect(customKey(id));
       return;
@@ -449,6 +518,15 @@ export function StudioPageEditor({
   };
   const coreMoveRef = useRef(moveCoreItem);
   coreMoveRef.current = moveCoreItem;
+  /** a "+" between entries in the preview: open the add panel for that spot */
+  const insertRef = useRef<(before: string | null) => void>(() => undefined);
+  insertRef.current = (before) => {
+    if (!canEdit) return;
+    if (layoutLocked) return onStatus({ tone: 'err', text: tx('ล็อกโครงหน้าอยู่ ปลดล็อกก่อนจึงเพิ่มได้') });
+    onPanelTab('add');
+    if (fold.mini) fold.setMini(false);
+    setInsertBefore(before);
+  };
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
       if (e.origin !== window.location.origin || e.source !== frameRef.current?.contentWindow) return;
@@ -476,6 +554,7 @@ export function StudioPageEditor({
         onPanelTab('set');
         if (canEditRef.current) coverFileRef.current?.click();
       }
+      if (data?.type === 'kr-page-insert' && (typeof data.before === 'string' || data.before === null)) insertRef.current(data.before);
       if (data?.type === 'kr-page-edit-none') onStatus({ tone: 'idle', text: tx('ส่วนนี้แก้ข้อความในตัวอย่างไม่ได้ ใช้แผงตั้งค่าด้านขวา') });
     };
     window.addEventListener('message', onMessage);
@@ -594,7 +673,10 @@ export function StudioPageEditor({
   };
 
   /* ---------------- the right panel ---------------- */
-  const key = selected;
+  // an untitled block holding one piece is that piece: picking the block edits the piece
+  const loneOf = selected && customIdOf(selected) ? page.customBlocks.find((b) => b.id === customIdOf(selected)) : undefined;
+  const lone = standalonePiece(loneOf);
+  const key = lone && loneOf ? `item:${loneOf.id}:${lone.id}` : selected;
   const item = itemParts(key);
   const selBlock = item ? page.customBlocks.find((b) => b.id === item.blockId) : key && customIdOf(key) ? page.customBlocks.find((b) => b.id === customIdOf(key)) : undefined;
   const bKey = blockKeyOf(key);
@@ -633,6 +715,29 @@ export function StudioPageEditor({
       </div>
     </div>
   );
+
+  /* the "เพิ่ม" panel: search, and where the next piece goes */
+  const insMatch = (label: string, keywords: string) => {
+    const q = insQuery.trim().toLowerCase();
+    return !q || tx(label).toLowerCase().includes(q) || label.toLowerCase().includes(q) || keywords.toLowerCase().includes(q);
+  };
+  const insEmpty =
+    insQuery.trim() !== '' &&
+    !PALETTE.some((p) => p.id !== 'block' && insMatch(p.label, p.keywords)) &&
+    !insMatch(txf('{0} คอลัมน์', 2), 'columns column grid') &&
+    !missingCore.some((d) => insMatch(d.label, d.id));
+  const rowLabel = (k: string | null) => (k ? (pageRows(page).find((r) => r.key === k)?.label ?? '') : '');
+  const selIntoBlock = insertBefore === undefined && !!selBlock && editable(bKey) && (selBlock.columns > 1 || !!selBlock.title.trim());
+  const insWhere =
+    insertBefore === null
+      ? tx('ชิ้นใหม่จะไปท้ายหน้า')
+      : insertBefore !== undefined
+        ? txf('ชิ้นใหม่จะแทรกก่อน "{0}"', tx(rowLabel(insertBefore)))
+        : selIntoBlock && selBlock
+          ? txf('ชิ้นใหม่จะเข้าไปในบล็อก "{0}" ต่อจากที่เลือก (หัวข้อจะต่อจากบล็อกนี้)', selBlock.title.trim() || tx('บล็อกหลายคอลัมน์'))
+          : bKey && page.layout.some((l) => l.block === bKey)
+            ? txf('ชิ้นใหม่จะต่อจาก "{0}"', tx(rowLabel(bKey)))
+            : tx('ชิ้นใหม่จะไปท้ายหน้า');
 
   let inspector: React.ReactNode = (
     <div className="st-panel-sec">
@@ -685,12 +790,42 @@ export function StudioPageEditor({
           onText={isCoreTextKey(id) ? (next) => setCoreText(id, next) : undefined}
           onOpenSection={onOpenSection}
           hiddenOnPublic={id === 'merch' && event.products.length === 0}
+          images={coreText.blockImages[id] ?? []}
+          onImages={(next) => setBlockImages(id, next)}
+          onError={(text) => onStatus({ tone: 'err', text })}
         />
       </fieldset>
     );
   } else if (item && selBlock) {
     const col = selBlock.cells.findIndex((c) => c.some((x) => x.id === item.itemId));
     const it = selBlock.cells[col]?.find((x) => x.id === item.itemId);
+    const alone = standalonePiece(selBlock) === it;
+    // a heading of its own: where it sits in the outline (3 Dec 2026)
+    let headingNote: React.ReactNode = null;
+    if (it?.kind === 'heading' && alone) {
+      const outline = pageOutline(page);
+      const at = outline.findIndex((o) => o.key === customKey(selBlock.id));
+      const o = outline[at];
+      if (o) {
+        const under = o.end - at - 1;
+        headingNote = (
+          <div className="pe-hnote">
+            <p className="pe-hint">
+              {under > 0 ? txf('ใต้หัวข้อนี้มี {0} ส่วน ย้ายหัวข้อในเมนูซ้ายแล้วส่วนใต้หัวข้อไปด้วย', under) : tx('ยังไม่มีอะไรใต้หัวข้อนี้ กด + ในตัวอย่างใต้หัวข้อเพื่อเพิ่ม')}
+            </p>
+            {o.expected && (
+              <p className="pe-warn" role="status">
+                <FaIcon name="triangle-exclamation" />
+                <span>{txf('ข้ามระดับหัวข้อ: ก่อนหน้านี้เป็น H{0} หัวข้อนี้ควรเป็น H{1} โปรแกรมอ่านหน้าจอจะอ่านโครงหน้าผิด', o.expected - 1, o.expected)}</span>
+                <button type="button" className="btn-ghost-sm" onClick={() => setBlock(selBlock.id, (b) => ({ ...b, cells: [[{ ...it, level: o.expected ?? 3 }]] }))}>
+                  {txf('เปลี่ยนเป็น H{0}', o.expected)}
+                </button>
+              </p>
+            )}
+          </div>
+        );
+      }
+    }
     if (it) {
       inspector = (
         <fieldset className="st-plain" disabled={!editable(customKey(selBlock.id))}>
@@ -699,6 +834,8 @@ export function StudioPageEditor({
             block={selBlock}
             col={col}
             index={selBlock.cells[col].indexOf(it)}
+            standalone={alone}
+            headingNote={headingNote}
             onChange={(patch) => setBlock(selBlock.id, (b) => ({ ...b, cells: b.cells.map((c) => c.map((x) => (x.id === it.id ? { ...x, ...patch } : x))) }))}
             onMove={(dCol, dIdx) =>
               setBlock(selBlock.id, (b) => {
@@ -711,8 +848,14 @@ export function StudioPageEditor({
                 return { ...b, cells };
               })
             }
-            onDuplicate={() => setBlock(selBlock.id, (b) => ({ ...b, cells: b.cells.map((c) => c.flatMap((x) => (x.id === it.id ? [x, { ...x, id: newPageId('it') }] : [x]))) }))}
+            onDuplicate={() =>
+              alone
+                ? duplicateBlock(customKey(selBlock.id))
+                : setBlock(selBlock.id, (b) => ({ ...b, cells: b.cells.map((c) => c.flatMap((x) => (x.id === it.id ? [x, { ...x, id: newPageId('it') }] : [x]))) }))
+            }
             onRemove={() => {
+              // a piece standing alone takes its block with it
+              if (alone) return removeBlock(customKey(selBlock.id));
               setBlock(selBlock.id, (b) => ({ ...b, cells: b.cells.map((c) => c.filter((x) => x.id !== it.id)) }));
               onSelect(customKey(selBlock.id));
             }}
@@ -763,6 +906,16 @@ export function StudioPageEditor({
             ))}
           </span>
           <span className="fe-hint">{tx('คลิกเพื่อเลือก ดับเบิลคลิกข้อความเพื่อแก้ในที่')}</span>
+          <span className={`pg-tpl${standard ? '' : ' is-custom'}`}>
+            <FaIcon name={standard ? 'table-list' : 'pen-ruler'} />
+            {tx(standard ? 'แม่แบบมาตรฐาน' : 'ปรับแต่งแล้ว')}
+          </span>
+          {!standard && canEdit && (
+            <button type="button" className="btn-ghost-sm" onClick={() => void backToStandard()}>
+              <FaIcon name="rotate-left" />
+              <span>{tx('คืนเป็นแม่แบบมาตรฐาน')}</span>
+            </button>
+          )}
           <span className="fe-count">{txf('บล็อกอิสระ {0}/{1}', page.customBlocks.length, PAGE_LIMITS.customBlocks)}</span>
           <ZoomControl zoom={zoom} fit={fit} onChange={setZoom} />
         </div>
@@ -814,51 +967,90 @@ export function StudioPageEditor({
         </div>
         {panelTab === 'set' ? (
           <>
+            {missing.length > 0 && !fold.mini && (
+              <div className="pg-missing" role="note">
+                <strong>
+                  <FaIcon name="image" />
+                  {txf('ยังเผยแพร่หน้าฉบับใหม่ไม่ได้ ขาดรูป {0} รายการ', missing.length)}
+                </strong>
+                <ul>
+                  {missing.map((m) => {
+                    const blk = m.key.startsWith('alt:') ? (m.key.slice(4) as EventDetailBlockId) : null;
+                    return (
+                      <li key={m.key}>
+                        <span>{tx(m.text)}</span>
+                        <button type="button" className="btn-ghost-sm" onClick={() => (blk ? onSelect(blk) : onOpenSection(m.section))}>
+                          <FaIcon name={blk ? 'pen' : 'arrow-up-right-from-square'} />
+                          <span>{tx(blk ? 'ใส่คำอธิบาย' : 'ไปใส่รูป')}</span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
             {inspector}
             {lockSeg}
           </>
         ) : (
-          <div className="st-panel-sec">
-            <h3>
-              <FaIcon name="plus" /> {tx('เพิ่มในหน้า')}
-            </h3>
-            <p className="fe-hint">
-              {selBlock
-                ? txf('ชิ้นส่วนจะเข้าไปในบล็อก "{0}" (คอลัมน์แรก)', selBlock.title)
-                : tx('บล็อกใหม่จะต่อจากบล็อกที่เลือก หรือท้ายหน้า')}
-            </p>
-            <p className="fe-hint">{tx('หรือลากไปวางตรงที่ต้องการในตัวอย่าง')}</p>
-            {layoutLocked && <p className="fe-hint">{tx('ล็อกโครงหน้าอยู่ ปลดล็อกก่อนจึงเพิ่มได้')}</p>}
-            <div className="st-addrow">
-              {([1, 2, 3] as const).map((n) => (
-                <button key={n} type="button" className="fe-pal-item" disabled={!canEdit || layoutLocked} onClick={palClick(() => addBlock(n))} {...palDrag({ kind: 'block', columns: n }, txf('บล็อก {0} คอลัมน์', n))}>
-                  <FaIcon name="table-columns" />
-                  <span>{txf('บล็อก {0} คอลัมน์', n)}</span>
+          /* WordPress-style inserter (3 Dec 2026, user decision): search, then tiles by group */
+          <div className="st-panel-sec st-ins">
+            <label className="st-ins-search">
+              <FaIcon name="magnifying-glass" />
+              <span className="sr-only">{tx('ค้นหาชิ้นส่วน')}</span>
+              <input type="search" value={insQuery} placeholder={tx('ค้นหา เช่น หัวข้อ ตาราง ภาพ')} onChange={(e) => setInsQuery(e.target.value)} />
+            </label>
+            <p className="st-ins-where">
+              <FaIcon name="location-crosshairs" />
+              <span>{insWhere}</span>
+              {insertBefore !== undefined && (
+                <button type="button" className="btn-ghost-sm" onClick={() => setInsertBefore(undefined)}>
+                  {tx('ยกเลิกตำแหน่งนี้')}
                 </button>
-              ))}
-            </div>
-            {PALETTE_GROUPS.filter((g) => g.id !== 'layout').map((g) => (
-              <div key={g.id} className="fe-pal-group">
-                <span className="fe-pal-title">{tx(g.label)}</span>
-                {PALETTE.filter((p) => p.group === g.id).map((p) => (
-                  <button key={p.id} type="button" className="fe-pal-item" disabled={!canEdit || (layoutLocked && !selBlock)} onClick={palClick(() => addPiece(p))} {...palDrag({ kind: 'piece', entry: p }, tx(p.label))}>
-                    <FaIcon name={p.icon} />
-                    <span>{tx(p.label)}</span>
-                  </button>
-                ))}
-              </div>
-            ))}
-            {missingCore.length > 0 && (
-              <div className="fe-pal-group">
+              )}
+            </p>
+            <p className="fe-hint">{tx('คลิกเพื่อเพิ่ม หรือลากไปวางตรงที่ต้องการในตัวอย่าง กด + ระหว่างส่วนในตัวอย่างเพื่อเลือกตำแหน่ง')}</p>
+            {layoutLocked && <p className="fe-hint">{tx('ล็อกโครงหน้าอยู่ ปลดล็อกก่อนจึงเพิ่มได้')}</p>}
+            {PALETTE_GROUPS.map((g) => {
+              const pieces = PALETTE.filter((p) => p.group === g.id && p.id !== 'block' && insMatch(p.label, p.keywords));
+              const cols = g.id === 'layout' ? ([2, 3] as const).filter((n) => insMatch(txf('{0} คอลัมน์', n), 'columns column grid')) : [];
+              if (pieces.length === 0 && cols.length === 0) return null;
+              return (
+                <div key={g.id} className="st-ins-group">
+                  <span className="fe-pal-title">{tx(g.label)}</span>
+                  <div className="st-ins-grid">
+                    {pieces.map((p) => (
+                      <button key={p.id} type="button" className="st-ins-tile" disabled={!canEdit || (layoutLocked && !selBlock)} onClick={palClick(() => addPiece(p))} {...palDrag({ kind: 'piece', entry: p }, tx(p.label))}>
+                        <FaIcon name={p.icon} />
+                        <span>{tx(p.label)}</span>
+                      </button>
+                    ))}
+                    {cols.map((n) => (
+                      <button key={`cols-${n}`} type="button" className="st-ins-tile" disabled={!canEdit || layoutLocked} onClick={palClick(() => addBlock(n))} {...palDrag({ kind: 'block', columns: n }, txf('{0} คอลัมน์', n))}>
+                        <FaIcon name="table-columns" />
+                        <span>{txf('{0} คอลัมน์', n)}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+            {missingCore.filter((d) => insMatch(d.label, d.id)).length > 0 && (
+              <div className="st-ins-group">
                 <span className="fe-pal-title">{tx('บล็อกของระบบที่เอาออกไปแล้ว')}</span>
-                {missingCore.map((d) => (
-                  <button key={d.id} type="button" className="fe-pal-item" disabled={!canEdit || layoutLocked} onClick={palClick(() => addCore(d.id))} {...palDrag({ kind: 'core', id: d.id }, tx(d.label))}>
-                    <FaIcon name={BLOCK_ICON[d.id]} />
-                    <span>{tx(d.label)}</span>
-                  </button>
-                ))}
+                <div className="st-ins-grid">
+                  {missingCore
+                    .filter((d) => insMatch(d.label, d.id))
+                    .map((d) => (
+                      <button key={d.id} type="button" className="st-ins-tile" disabled={!canEdit || layoutLocked} onClick={palClick(() => addCore(d.id))} {...palDrag({ kind: 'core', id: d.id }, tx(d.label))}>
+                        <FaIcon name={BLOCK_ICON[d.id]} />
+                        <span>{tx(d.label)}</span>
+                      </button>
+                    ))}
+                </div>
               </div>
             )}
+            {insEmpty && <p className="fe-hint">{txf('ไม่พบชิ้นส่วนที่ตรงกับ "{0}"', insQuery.trim())}</p>}
           </div>
         )}
       </aside>
@@ -872,18 +1064,33 @@ export function StudioPageEditor({
   );
 }
 
-/** the menu rows of the page: every block in order (hidden ones too), and their pieces */
+/** the menu rows of the page: every block in order (hidden ones too), and their pieces. A piece
+ *  standing alone (an untitled one-piece block) is a row of its own; rows carry the outline (heading
+ *  level, indent, a skipped level, where a heading's section ends) since 3 Dec 2026 */
 export function pageRows(page: EventDetailPage) {
-  return layoutEntries(page).map((e) => {
+  const outline = pageOutline(page);
+  return layoutEntries(page).map((e, i) => {
     const custom = e.resolved.custom;
+    const lone = standalonePiece(custom);
+    const heading = custom ? headingBlockOf(custom) : null;
+    const o = outline[i];
+    const loneLabel = lone ? ((lone.kind === 'heading' || lone.kind === 'text') && lone.text?.trim() ? itemSummary(lone) : (kindEntry(lone)?.label ?? lone.kind)) : '';
     return {
       key: e.item.block,
-      label: custom ? custom.title : coreBlockDef(e.item.block as EventDetailBlockId).label,
-      icon: custom ? 'table-columns' : BLOCK_ICON[e.item.block as EventDetailBlockId],
+      /** what a click selects: the piece itself when it stands alone */
+      pickKey: lone && custom ? `item:${custom.id}:${lone.id}` : e.item.block,
+      label: custom ? custom.title.trim() || loneLabel || 'กลุ่มคอลัมน์' : coreBlockDef(e.item.block as EventDetailBlockId).label,
+      icon: lone ? (kindEntry(lone)?.icon ?? 'square') : custom ? 'table-columns' : BLOCK_ICON[e.item.block as EventDetailBlockId],
       core: !custom,
+      /** a heading of its own (its section moves with it) */
+      heading: !!heading,
+      level: o?.level ?? null,
+      depth: o?.depth ?? 0,
+      expected: o?.expected ?? null,
+      end: o?.end ?? i + 1,
       visible: e.item.visible,
       lock: e.item.lock,
-      pieces: custom ? custom.cells.flat().map((it) => ({ key: `item:${custom.id}:${it.id}`, label: kindEntry(it)?.label ?? it.kind, icon: kindEntry(it)?.icon ?? 'square' })) : [],
+      pieces: custom && !lone ? custom.cells.flat().map((it) => ({ key: `item:${custom.id}:${it.id}`, label: kindEntry(it)?.label ?? it.kind, icon: kindEntry(it)?.icon ?? 'square' })) : [],
     };
   });
 }

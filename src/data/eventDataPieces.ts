@@ -53,7 +53,7 @@ export function defaultDataOptions(source: EventDataSource): EventDataPieceOptio
     case 'quota':
       return { quotaMode: 'per-category', quotaStyle: 'number' };
     case 'sizechart':
-      return { showStock: true };
+      return { showStock: false }; // stock left is off by default (3 Dec 2026)
     case 'venue':
       return { showDate: true };
     case 'contact':
@@ -119,6 +119,8 @@ export const CORE_TEXT_LIMITS = {
 type CoreTextEvent = Pick<
   RaceEvent,
   | 'titleTh'
+  | 'racePackShowStock'
+  | 'detailBlockImages'
   | 'titleEn'
   | 'venue'
   | 'province'
@@ -146,6 +148,7 @@ export function coreTextOf(ev: CoreTextEvent): Required<EventCoreText> {
       highlights: ev.highlights ?? [],
     },
     racepack: {
+      ...(ev.racePackShowStock ? { showStock: true } : {}),
       items:
         ev.racePackItems && ev.racePackItems.length > 0
           ? ev.racePackItems
@@ -201,6 +204,7 @@ export function coreTextOf(ev: CoreTextEvent): Required<EventCoreText> {
               },
             ],
     },
+    blockImages: ev.detailBlockImages ?? {},
   };
 }
 
@@ -211,5 +215,6 @@ export function mergedCoreText(ev: CoreTextEvent, draft?: EventCoreText): Requir
     about: draft?.about ?? base.about,
     racepack: draft?.racepack ?? base.racepack,
     schedule: draft?.schedule ?? base.schedule,
+    blockImages: draft?.blockImages ?? base.blockImages,
   };
 }

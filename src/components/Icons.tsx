@@ -538,6 +538,13 @@ export const IconBell: React.FC<IconProps> = ({ size, className }) => (
   </svg>
 );
 
+/** a heart; add the class `is-filled` to fill it (following an event, 2 Dec 2026) */
+export const IconHeart: React.FC<IconProps> = ({ size, className }) => (
+  <svg {...baseProps(size, className)}>
+    <path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 8 3.4 4.5 6.9 4.5c2.1 0 3.6 1.2 5.1 3 1.5-1.8 3-3 5.1-3 3.5 0 5.5 3.5 4.2 6.8-1.8 4.6-9.3 9.2-9.3 9.2Z" />
+  </svg>
+);
+
 export const IconChevronDown: React.FC<IconProps> = ({ size, className }) => (
   <svg {...baseProps(size, className)}>
     <path d="m6 9 6 6 6-6" />

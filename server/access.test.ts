@@ -276,6 +276,25 @@ test('a cover in the page draft changes nothing until the page is published', as
   assert.equal(draft.status, 200, JSON.stringify(draft.body));
   assert.equal((await eventOf()).coverImageUrl, before.coverImageUrl);
 
+  // a new page version needs the shirts' and products' pictures (3 Dec 2026)
+  const noPictures = await call('POST', `/api/events/${id}/page/publish`, {}, owner.cookie);
+  assert.equal(noPictures.status, 409);
+  assert.match(String(noPictures.body.error), /รูป/);
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  assert.equal((await call('PUT', `/api/events/${id}/products/${String((before.products as Json[])[0]?.id)}/image`, { imageUrl: 'javascript:alert(1)' }, owner.cookie)).status, 400);
+  assert.equal((await call('PUT', `/api/events/${id}/products/x-none/image`, { imageUrl: PNG }, owner.cookie)).status, 404);
+  for (const p of (before.products as Json[]) ?? []) {
+    const r = await call('PUT', `/api/events/${id}/products/${String(p.id)}/image`, { imageUrl: PNG }, owner.cookie);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+  }
+  for (const s of (before.shirtSets as Json[]) ?? []) {
+    const r = await call('PUT', `/api/events/${id}/shirt-sets/${String(s.id)}/images`, { front: PNG, back: PNG }, owner.cookie);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+  }
+  // a runner may not put pictures on an organizer's event
+  const runner = await signIn(RUNNER);
+  assert.equal((await call('PUT', `/api/events/${id}/products/${String((before.products as Json[])[0]?.id)}/image`, { imageUrl: '' }, runner.cookie)).status, 403);
+
   const published = await call('POST', `/api/events/${id}/page/publish`, {}, owner.cookie);
   assert.equal(published.status, 200, JSON.stringify(published.body));
   const after = await eventOf();
@@ -286,4 +305,70 @@ test('a cover in the page draft changes nothing until the page is published', as
   await call('POST', `/api/events/${id}/page/draft`, { page: { ...page, cover: { url: '' } } }, owner.cookie);
   await call('POST', `/api/events/${id}/page/publish`, {}, owner.cookie);
   assert.equal((await eventOf()).coverImageUrl, undefined);
+});
+
+/* announce first, open later; runners follow (2 Dec 2026, approved output/announce-follow-mockup) */
+test('an announced event cannot be entered before it opens, and runners can follow it', async () => {
+  const owner = await signIn(OWNER);
+  const runner = await signIn(RUNNER);
+  // the seeded event left waiting for the old review (an earlier test closed its shirts; open them again)
+  const target = 'evt-phuketoldtown-2027';
+  const shirts = await call(
+    'PATCH',
+    `/api/events/${target}`,
+    { shirtStocks: ['XS', 'S', 'M', 'L', 'XL', '2XL'].map((size) => ({ size, total: 10, reservedOrConfirmed: 0 })) },
+    owner.cookie
+  );
+  assert.equal(shirts.status, 200, JSON.stringify(shirts.body));
+  const ev = async (cookie: string | null) =>
+    ((await call('GET', '/api/bootstrap', undefined, cookie)).body.state.events as Json[]).find((e) => e.id === target);
+  const tomorrow = new Date(Date.now() + 7 * 3_600_000 + 86_400_000).toISOString().slice(0, 10);
+
+  // a time in the past is refused
+  const past = await call('POST', `/api/events/${target}/open-registration`, { opensAt: '2020-01-01T09:00' }, owner.cookie);
+  assert.equal(past.status, 400);
+
+  const announced = await call('POST', `/api/events/${target}/open-registration`, { opensAt: `${tomorrow}T09:00` }, owner.cookie);
+  assert.equal(announced.status, 200, JSON.stringify(announced.body));
+  const live = await ev(null);
+  assert.equal(live?.status, 'published');
+  assert.equal(live?.registrationOpensAt, `${tomorrow}T09:00:00+07:00`);
+  // the opening price tier moves with the opening, so the page and the prices agree
+  const firstStart = (live?.categories as Json[]).flatMap((c) => (c.priceTiers as Json[]).map((t) => String(t.startsAt).slice(0, 10))).sort()[0];
+  assert.equal(firstStart, tomorrow);
+
+  // no entry before it opens
+  const early = await call(
+    'POST',
+    '/api/registration-orders',
+    { eventId: target, entries: [{ categoryId: (live!.categories as Json[])[0].id, participantNameTh: 'ทดสอบ' }], acceptedRules: true, acceptedPaymentTermsVersion: 'v1', acceptedPrivacyVersion: 'v1' },
+    runner.cookie
+  );
+  assert.equal(early.status, 409, JSON.stringify(early.body));
+
+  // following: signed-in only, counted, the list is the runner's own
+  assert.equal((await call('POST', `/api/events/${target}/follow`)).status, 401);
+  const f = await call('POST', `/api/events/${target}/follow`, undefined, runner.cookie);
+  assert.equal(f.status, 200);
+  assert.ok((f.body.state.eventFollows as Json[]).some((x) => x.eventId === target));
+  assert.equal((await ev(null))?.followerCount, 1);
+  assert.equal(((await call('GET', '/api/bootstrap', undefined, owner.cookie)).body.state.eventFollows as Json[]).length, 0);
+  // following twice still counts once
+  await call('POST', `/api/events/${target}/follow`, undefined, runner.cookie);
+  assert.equal((await ev(null))?.followerCount, 1);
+  const un = await call('DELETE', `/api/events/${target}/follow`, undefined, runner.cookie);
+  assert.equal(un.status, 200);
+  assert.equal((await ev(null))?.followerCount, 0);
+
+  // a draft cannot be followed
+  assert.equal((await call('POST', '/api/events/evt-drf-none/follow', undefined, runner.cookie)).status, 404);
+
+  // the organizer opens it now: the opening becomes this moment (kept for followers' notices),
+  // entries are taken again
+  const now = await call('POST', `/api/events/${target}/open-registration`, {}, owner.cookie);
+  assert.equal(now.status, 200, JSON.stringify(now.body));
+  const openedAt = Date.parse(String((await ev(null))?.registrationOpensAt));
+  assert.ok(Number.isFinite(openedAt) && openedAt <= Date.now(), 'the opening moment is now');
+  // and once open, asking again is refused
+  assert.equal((await call('POST', `/api/events/${target}/open-registration`, {}, owner.cookie)).status, 409);
 });

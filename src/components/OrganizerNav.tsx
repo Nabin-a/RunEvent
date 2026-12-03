@@ -282,24 +282,27 @@ function useEventGroups(p: OrgNavProps): { home: NavItem | null; groups: NavGrou
 
 function useOrgTabs(p: OrgNavProps) {
   return useMemo(() => {
-    const tabs: { section: OrgSection; label: string; match: OrgSection[] }[] = [
+    // `short`: the name the bar shows when it is narrow (3 Dec 2026); the full name stays for screen readers
+    const tabs: { section: OrgSection; label: string; short: string; match: OrgSection[] }[] = [
       {
         section: 'org_events',
         label: 'งานทั้งหมด',
+        short: 'งาน',
         match: ['org_events', 'org_overview', 'org_merch_production'],
       },
     ];
     if (p.canViewFinance) {
-      tabs.push({ section: 'org_finance', label: 'การเงินและรอบโอน', match: ['org_finance'] });
+      tabs.push({ section: 'org_finance', label: 'การเงินและรอบโอน', short: 'การเงิน', match: ['org_finance'] });
     }
     if (!p.isStaff) {
       tabs.push({
         section: 'org_team_settings',
         label: 'ทีมและข้อมูลองค์กร',
+        short: 'ทีม',
         match: ['org_team_settings'],
       });
       // the organization's own size tables, reused by its events (1 Dec 2026)
-      tabs.push({ section: 'org_size_sets', label: 'ชุดไซซ์เสื้อ', match: ['org_size_sets'] });
+      tabs.push({ section: 'org_size_sets', label: 'ชุดไซซ์เสื้อ', short: 'ไซซ์เสื้อ', match: ['org_size_sets'] });
     }
     return tabs;
   }, [p.canViewFinance, p.isStaff]);
@@ -407,6 +410,7 @@ export const OrganizerTopBar: React.FC<OrgNavProps> = (p) => {
   // (when the bar is drawn into the site header there is nothing to publish)
   const topRef = useRef<HTMLDivElement>(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  const searchBtnRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const el = topRef.current;
     const root = document.documentElement;
@@ -502,6 +506,11 @@ export const OrganizerTopBar: React.FC<OrgNavProps> = (p) => {
             e.preventDefault();
             choose(hits[activeIdx]);
           } else if (e.key === 'Escape') {
+            // first Escape clears the words; on an empty box it closes the folded search row
+            if (!query && searchOpen) {
+              setSearchOpen(false);
+              searchBtnRef.current?.focus();
+            }
             setQuery('');
             setOpen(false);
           }
@@ -553,7 +562,10 @@ export const OrganizerTopBar: React.FC<OrgNavProps> = (p) => {
             aria-current={active ? 'page' : undefined}
             onClick={() => p.onNavigate(t.section, null)}
           >
-            {tx(t.label)}
+            <span className="orgnav-tab-long">{tx(t.label)}</span>
+            <span className="orgnav-tab-short" aria-hidden="true">
+              {tx(t.short)}
+            </span>
             {t.section === 'org_events' && (
               <span className="orgnav-tab-count">{p.events.length}</span>
             )}
@@ -580,6 +592,7 @@ export const OrganizerTopBar: React.FC<OrgNavProps> = (p) => {
         {!p.selectedEvent && tabsNav}
         {searchBox}
         <button
+          ref={searchBtnRef}
           type="button"
           className="orgbar-search-btn"
           aria-label={tx(searchOpen ? 'ปิดช่องค้นหา' : 'ค้นหา')}

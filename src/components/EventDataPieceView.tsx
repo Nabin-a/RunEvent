@@ -161,7 +161,7 @@ export function EventDataPieceView({ item, ctx, preview }: { item: EventPageItem
     case 'sizechart': {
       // the piece's own setting decides (2 Dec 2026, user request "คุมเองได้เลย"); the event-wide
       // switch only covers souvenirs
-      const stockOn = o.showStock !== false;
+      const stockOn = o.showStock === true; // off unless turned on (3 Dec 2026)
       return (
         <div className="table-scroll data-piece">
           <table className="ops-table">
@@ -272,7 +272,7 @@ export function EventDataPieceView({ item, ctx, preview }: { item: EventPageItem
             {list.map((p) => (
               <li key={p.id}>
                 <button type="button" className="data-product" onClick={() => ctx.onOpenStore(p.id)}>
-                  <ProductArt categoryLabel={p.categoryLabel} name={p.nameTh} kind={souvenirArt(p.categoryLabel, p.nameTh)} className="data-product-art" />
+                  {p.imageUrl ? <img src={p.imageUrl} alt="" className="data-product-art is-photo" loading="lazy" decoding="async" /> : <ProductArt categoryLabel={p.categoryLabel} name={p.nameTh} kind={souvenirArt(p.categoryLabel, p.nameTh)} className="data-product-art" />}
                   <span className="data-product-name">{tx(p.nameTh)}</span>
                   <strong className="mono-num">{formatThb(p.priceSatang)}</strong>
                 </button>

@@ -210,3 +210,13 @@ test('each language links to the other, and the sitemap lists both', () => {
   assert.match(map, /<loc>https:\/\/kratai.example.test\/events\/EVT-AAA-2601\?lang=en<\/loc>/);
   assert.match(map, /hreflang="en" href="https:\/\/kratai.example.test\/\?lang=en"/);
 });
+
+test('an English page never shows a Thai cover description', () => {
+  const ev = event({ coverImageUrl: '/event-covers/a.webp', coverImageAlt: 'ภาพแบนเนอร์ที่ไม่มีคำแปล' });
+  const en = renderPage(INDEX, '/events/EVT-AAA-2601', data([ev]), ORIGIN, NOW, 'en');
+  assert.match(en.html, /<img src="\/event-covers\/a.webp" alt="Test Run"/);
+  const th = renderPage(INDEX, '/events/EVT-AAA-2601', data([ev]), ORIGIN, NOW);
+  assert.match(th.html, /alt="ภาพแบนเนอร์ที่ไม่มีคำแปล"/);
+  const plain = renderPage(INDEX, '/events/EVT-AAA-2601', data([event({ coverImageUrl: '/event-covers/a.webp', coverImageAlt: 'Runners at dawn' })]), ORIGIN, NOW, 'en');
+  assert.match(plain.html, /alt="Runners at dawn"/);
+});

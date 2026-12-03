@@ -229,6 +229,10 @@ export function scopeSnapshot(full: SystemStatePayload, viewer: Viewer): SystemS
     globalFields: full.globalFields,
     conditionalRules: full.conditionalRules,
     fieldRequests: full.fieldRequests.filter((f) => canSee(f.organizationId, f.eventId)),
+    // an event's own questions: its organization's team only (the form carries what runners need)
+    eventQuestions: (full.eventQuestions ?? []).filter((q) => canSee(q.organizationId, q.eventId)),
     platformProfileConfig: full.platformProfileConfig,
+    // only the viewer's own follows; others see a count on the event, never who (2 Dec 2026)
+    eventFollows: me ? (full.eventFollows ?? []).filter((f) => f.userId === me.id) : [],
   };
 }

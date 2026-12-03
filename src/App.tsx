@@ -47,6 +47,7 @@ import {
   OrganizationType,
   OrganizerDocumentItem,
   OrganizerFieldRequest,
+  LibraryQuestion,
   OrganizerVerificationWorkflowStatus,
   OrgRole,
   OrgSizeSet,
@@ -103,6 +104,7 @@ import {
   IconShield,
   IconHistory,
   IconSunMoon,
+  IconHeart,
   IconSliders,
   IconSwitch,
   IconUsers,
@@ -113,6 +115,7 @@ import {
   OrgSection,
 } from './components/OrganizerDashboardView';
 import { EventStudio } from './components/EventStudio';
+import type { EventFollow } from './types';
 import type { EventSetupPayload } from './components/EventSetupForm';
 import {
   PlatformAdminView,
@@ -123,7 +126,9 @@ import { addEnTerms, tx, txf, useI18n } from './i18n';
 import { apiRequest } from './api/client';
 import { LangSwitch } from './components/LangSwitch';
 import { DefaultAvatarImg } from './components/DefaultAvatar';
+import { NotificationBell } from './components/NotificationBell';
 import { ROLE_LABEL, roleDuties } from './data/orgRoles';
+import { libraryFor } from './data/questionLibrary';
 
 type RootSurface =
   | 'customer'
@@ -152,7 +157,11 @@ interface PersistedSystemState {
   globalFields: GlobalFormFieldDef[];
   conditionalRules: ConditionalRule[];
   fieldRequests: OrganizerFieldRequest[];
+  /** questions the platform made for one event (3 Dec 2026) */
+  eventQuestions?: LibraryQuestion[];
   platformProfileConfig?: PlatformProfileConfig;
+  /** the viewer's own follows (2 Dec 2026) */
+  eventFollows?: EventFollow[];
 }
 
 function createDefaultState(): PersistedSystemState {
@@ -1521,6 +1530,15 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
     const res = await syncApi('PUT', `/api/events/${encodeURIComponent(eventId)}/shirt-sets`, { sets });
     return { ok: Boolean(res.ok), error: res.error as string | undefined };
   };
+  // pictures the event page draws (3 Dec 2026): saved on their own so stock counts are never sent along
+  const handleSaveShirtImage = async (eventId: string, setId: string, side: 'front' | 'back', url: string) => {
+    const res = await syncApi('PUT', `/api/events/${encodeURIComponent(eventId)}/shirt-sets/${encodeURIComponent(setId)}/images`, { [side]: url });
+    return { ok: Boolean(res.ok), error: res.error as string | undefined };
+  };
+  const handleSaveProductImage = async (eventId: string, productId: string, url: string) => {
+    const res = await syncApi('PUT', `/api/events/${encodeURIComponent(eventId)}/products/${encodeURIComponent(productId)}/image`, { imageUrl: url });
+    return { ok: Boolean(res.ok), error: res.error as string | undefined };
+  };
 
   const handleSubmitOrganizerOnboarding = async (payload: {
     firstName: string;
@@ -2387,9 +2405,16 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
 
   /* the organizer opens registration; no platform review (2 Dec 2026, user decision). The server
      checks readiness again and refuses with the missing parts, which the home page shows. */
-  const handleOpenRegistration = async (eventId: string): Promise<{ ok: boolean; error?: string }> => {
-    const res = await syncApi('POST', `/api/events/${eventId}/open-registration`);
+  const handleOpenRegistration = async (eventId: string, opensAt?: string): Promise<{ ok: boolean; error?: string }> => {
+    const res = await syncApi('POST', `/api/events/${eventId}/open-registration`, opensAt ? { opensAt } : {});
     if (!res.ok) return { ok: false, error: res.error ? tx(res.error) : tx('เปิดรับสมัครไม่สำเร็จ ลองอีกครั้ง') };
+    return { ok: true };
+  };
+
+  /* a runner follows an event before registration opens (2 Dec 2026, approved announce-follow mockup) */
+  const handleToggleFollow = async (eventId: string, follow: boolean): Promise<{ ok: boolean; error?: string }> => {
+    const res = await syncApi(follow ? 'POST' : 'DELETE', `/api/events/${eventId}/follow`);
+    if (!res.ok) return { ok: false, error: res.error ? tx(res.error) : tx('บันทึกไม่สำเร็จ ลองอีกครั้ง') };
     return { ok: true };
   };
 
@@ -3351,6 +3376,14 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
                 >
                   <IconSunMoon size={15} />
                 </button>
+                {currentUser && (
+                  <NotificationBell
+                    userId={currentUser.id}
+                    events={sys.events}
+                    follows={sys.eventFollows ?? []}
+                    onOpenEvent={(eventId) => navigateCustomer('event_detail', eventId, 'info_results')}
+                  />
+                )}
               </>
             )}
             {!currentUser ? (
@@ -3510,6 +3543,15 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
                       >
                         <IconUsers size={15} />
                         <span>{tx("บัญชีของฉัน")}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        className="profile-menu-item"
+                        onClick={() => navigateRunnerProfile('following')}
+                      >
+                        <IconHeart size={15} />
+                        <span>{tx("งานที่ติดตาม")}</span>
                       </button>
 
                       <button
@@ -3820,6 +3862,8 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
               onCheckoutMerchCart={handleCheckoutMerchCart}
               onPayHeldRegistration={handlePayHeldRegistration}
               onCancelHeldRegistration={handleCancelHeldRegistration}
+              followedEventIds={(sys.eventFollows ?? []).map((f) => f.eventId)}
+              onToggleFollow={handleToggleFollow}
             />
           )}
 
@@ -3884,6 +3928,8 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
                 }
                 onPersonalDirtyChange={handlePersonalDirtyChange}
                 discardSignal={personalDiscardSeq}
+                followedEventIds={(sys.eventFollows ?? []).map((f) => f.eventId)}
+                onToggleFollow={handleToggleFollow}
               />
             )}
 
@@ -3962,6 +4008,22 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
                         return counts;
                       })()}
                       call={(part, action, body) => handleStudioCall(ev.id, part, action, body)}
+                      library={libraryFor(ev.id, sys.eventQuestions ?? [])}
+                      fieldRequests={(sys.fieldRequests ?? []).filter((r) => r.eventId === ev.id)}
+                      requestActions={
+                        canEditEv
+                          ? {
+                              send: async (input) => {
+                                const res = await syncApi('POST', `/api/events/${ev.id}/question-requests`, input);
+                                return res.ok ? { ok: true } : { ok: false, error: res.error ?? tx('ส่งคำขอไม่สำเร็จ') };
+                              },
+                              cancel: async (rid) => {
+                                const res = await syncApi('POST', `/api/events/${ev.id}/question-requests/${encodeURIComponent(rid)}/cancel`);
+                                return res.ok ? { ok: true } : { ok: false, error: res.error ?? tx('ยกเลิกคำขอไม่สำเร็จ') };
+                              },
+                            }
+                          : undefined
+                      }
                       onOpenSection={(section) => closeEditor(section as OrgSection)}
                       onExit={() => closeEditor()}
                       onPart={editorPartToUrl}
@@ -4058,6 +4120,8 @@ export const App: React.FC<{ mode?: 'public' | 'admin' }> = ({ mode = 'public' }
                 onUpdateEventShirtConfig={handleUpdateEventShirtConfig}
                 onSaveOrgSizeSets={handleSaveOrgSizeSets}
                 onSaveEventShirtSets={handleSaveEventShirtSets}
+                onSaveShirtImage={handleSaveShirtImage}
+                onSaveProductImage={handleSaveProductImage}
                 onSaveFinisherSets={handleSaveFinisherSets}
               />
             ) : (

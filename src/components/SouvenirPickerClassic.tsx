@@ -172,7 +172,7 @@ export function SouvenirPickerClassic({
             <article key={p.id} className={`sv-item ${totalOf(p.id) > 0 ? 'is-picked' : ''} ${out ? 'is-out' : ''}`}>
               <div className={`sv-main ${hasSizes ? '' : 'has-qty'}`}>
                 <div className="sv-art" aria-hidden="true">
-                  <ProductArt categoryLabel={p.categoryLabel} name={p.nameTh} kind={souvenirArt(p.categoryLabel, p.nameTh)} className="sf-art-svg" />
+                  <ProductArt categoryLabel={p.categoryLabel} imageUrl={p.imageUrl} name={p.nameTh} kind={souvenirArt(p.categoryLabel, p.nameTh)} className="sf-art-svg" />
                 </div>
                 <div className="sv-copy">
                   <strong className="sv-name">{tx(p.nameTh)}</strong>
