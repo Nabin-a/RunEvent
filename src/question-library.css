@@ -88,6 +88,12 @@
 .runner-modal-dialog.ql-dialog.is-wide { width: min(56rem, 100%); }
 .runner-modal-dialog.ql-dialog,
 .ql-dialog .runner-modal-form { max-height: min(46rem, calc(100dvh - 2.5rem)); }
+/* the picking dialog keeps one height (3 Dec 2026, user report "dialog นี้กระพริบ"): the preview
+   on the right follows the question under the pointer and is taller for some questions, so a
+   dialog sized by its content grew, re-centred, slid another question under the pointer and
+   swapped back again and again. A fixed height lets only the list scroll. */
+.runner-modal-dialog.ql-dialog:has(.ql-pick-body),
+.ql-dialog .runner-modal-form:has(.ql-pick-body) { height: min(40rem, calc(100dvh - 2.5rem)); }
 .ql-head-main { display: grid; gap: 0.6rem; min-width: 0; flex: 1; }
 .ql-sub { margin: 0; font-size: 0.8125rem; color: var(--ink-secondary); line-height: 1.5; }
 .ql-kinds { display: flex; flex-wrap: wrap; gap: 0.35rem; }
@@ -256,6 +262,8 @@
   .runner-modal-backdrop.ql-backdrop { align-items: flex-end; padding: 0; }
   .runner-modal-dialog.ql-dialog,
   .ql-dialog .runner-modal-form { width: 100%; max-height: 92dvh; border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
+  .runner-modal-dialog.ql-dialog:has(.ql-pick-body),
+  .ql-dialog .runner-modal-form:has(.ql-pick-body) { height: 92dvh; }
   .ql-foot .fe-hint { width: 100%; }
   .ql-preview { display: none; }
 }
