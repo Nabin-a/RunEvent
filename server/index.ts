@@ -55,7 +55,7 @@ import { formGate } from '../src/data/publishState';
 import { registerPublishingRoutes, runDuePublishes, type PublishingDeps } from './publishing';
 import { scopeSnapshot, withoutSecrets, type Viewer } from './scope';
 import { AVATAR_MAX_DATA_URL_CHARS, MAX_EMERGENCY_CONTACTS } from '../src/data/runnerProfileDefaults';
-import { renderPage, robotsTxt, siteOrigin, sitemapXml } from './prerender';
+import { pageLang, renderPage, robotsTxt, siteOrigin, sitemapXml } from './prerender';
 import { firstFriendContactProblem, friendContactProblems } from '../src/utils/friendContact';
 import { cloneCustomFieldsSchema, isTotalQuotaEnabled, validateQuotaUpdate } from '../src/utils/eventConfig';
 import {
@@ -4935,7 +4935,7 @@ if (process.env.SERVE_STATIC === '1' || process.env.NODE_ENV === 'production') {
         }
         let page: { html: string; status: number };
         try {
-          page = renderPage(indexHtml, req.path, visitorView(), originOf(req));
+          page = renderPage(indexHtml, req.path, visitorView(), originOf(req), Date.now(), pageLang(req.query.lang));
         } catch (err) {
           console.error('[prerender] fell back to the plain page:', err);
           page = { html: indexHtml, status: 200 };

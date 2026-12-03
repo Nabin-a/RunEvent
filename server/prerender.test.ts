@@ -5,7 +5,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Organization, RaceEvent } from '../src/types';
-import { renderPage, robotsTxt, sitemapXml, siteOrigin, thaiDate } from './prerender';
+import { pageLang, renderPage, robotsTxt, sitemapXml, siteOrigin, thaiDate } from './prerender';
+import { toEnglish } from '../src/i18n';
 
 const INDEX = `<!doctype html>
 <html lang="th">
@@ -74,7 +75,7 @@ test('the event list carries every public event, not drafts or hidden pages', ()
     NOW
   );
   assert.equal(r.status, 200);
-  assert.match(r.html, /<div id="root"><main class="pr">/);
+  assert.match(r.html, /<div id="root"><main class="pr" lang="th">/);
   assert.match(r.html, /งานวิ่งทดสอบ/);
   assert.match(r.html, /href="\/events\/EVT-AAA-2601"/);
   assert.match(r.html, /900 บาท/);
@@ -158,4 +159,54 @@ test('the site address and Thai dates', () => {
   assert.equal(siteOrigin('localhost:3001', undefined), 'http://localhost:3001');
   assert.equal(siteOrigin('kratai.hybrid.run', 'https'), 'https://kratai.hybrid.run');
   assert.equal(thaiDate('2026-12-13'), '13 ธ.ค. 2569');
+});
+
+// English at ?lang=en (3 Dec 2026, user request "ทำ pre-render ภาษาอังกฤษด้วย")
+const KNOWN = 'ปล่อยตัวเช้ามืดอากาศเย็น ปิดการจราจรช่วงขาขึ้นดอย 04:00–08:30 น.';
+
+test('?lang=en writes the event list and the event page in English', () => {
+  assert.equal(pageLang('en'), 'en');
+  assert.equal(pageLang(undefined), 'th');
+  assert.equal(pageLang(['en', 'th']), 'th');
+  assert.notEqual(toEnglish(KNOWN), KNOWN, 'the dictionary knows this text');
+  const ev = event({ highlights: [KNOWN] });
+  const list = renderPage(INDEX, '/events', data([ev]), ORIGIN, NOW, 'en');
+  assert.equal(list.status, 200);
+  assert.match(list.html, /<html lang="en"/);
+  assert.match(list.html, /<h1>All running events<\/h1>/);
+  assert.match(list.html, /href="\/events\/EVT-AAA-2601\?lang=en">Test Run<\/a>/);
+  assert.match(list.html, /THB 900/);
+  assert.ok(list.html.includes(`Status: ${toEnglish('เปิดรับสมัคร')}`));
+  assert.match(list.html, /<link rel="canonical" href="https:\/\/kratai.example.test\/events\?lang=en">/);
+
+  const page = renderPage(INDEX, '/events/EVT-AAA-2601', data([ev]), ORIGIN, NOW, 'en');
+  assert.equal(page.status, 200);
+  assert.match(page.html, /<title>Test Run — Kratai<\/title>/);
+  for (const text of ['Race day: 20 Dec 2026', 'Organizer: Test Club', 'Distances and entry fees', '10 km', 'THB 900 (Regular)', toEnglish(KNOWN)]) {
+    assert.ok(page.html.includes(text), text);
+  }
+  // a text the dictionary does not know stays as the organizer wrote it, as in the app
+  assert.ok(page.html.includes('วิ่งรับลมหนาว'));
+  assert.match(page.html, /<link rel="alternate" hreflang="th" href="https:\/\/kratai.example.test\/events\/EVT-AAA-2601">/);
+  assert.match(page.html, /<link rel="alternate" hreflang="en" href="https:\/\/kratai.example.test\/events\/EVT-AAA-2601\?lang=en">/);
+  assert.match(page.html, /href="\/events\/EVT-AAA-2601\/register\?lang=en"/);
+  const ld = JSON.parse(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(page.html)![1]);
+  assert.equal(ld.name, 'Test Run');
+  assert.equal(ld.alternateName, 'งานวิ่งทดสอบ');
+  assert.equal(ld.inLanguage, 'en');
+  assert.equal(ld.organizer.name, 'Test Club');
+
+  const missing = renderPage(INDEX, '/events/EVT-NOPE-0000', data([ev]), ORIGIN, NOW, 'en');
+  assert.equal(missing.status, 404);
+  assert.match(missing.html, /<title>Event not found — Kratai<\/title>/);
+});
+
+test('each language links to the other, and the sitemap lists both', () => {
+  const th = renderPage(INDEX, '/events/EVT-AAA-2601', data([event({})]), ORIGIN, NOW);
+  assert.match(th.html, /<a href="\/events\/EVT-AAA-2601\?lang=en" hreflang="en" lang="en">English<\/a>/);
+  const en = renderPage(INDEX, '/events/EVT-AAA-2601', data([event({})]), ORIGIN, NOW, 'en');
+  assert.match(en.html, /<a href="\/events\/EVT-AAA-2601" hreflang="th" lang="th">ภาษาไทย<\/a>/);
+  const map = sitemapXml(ORIGIN, [event({})]);
+  assert.match(map, /<loc>https:\/\/kratai.example.test\/events\/EVT-AAA-2601\?lang=en<\/loc>/);
+  assert.match(map, /hreflang="en" href="https:\/\/kratai.example.test\/\?lang=en"/);
 });

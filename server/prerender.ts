@@ -1,6 +1,7 @@
 import type { Organization, RaceEvent } from '../src/types';
 import { getCurrentTier } from '../src/utils/pricing';
 import { runnerEventPhase, type RunnerEventPhaseId } from '../src/utils/eventPhase';
+import { toEnglish } from '../src/i18n';
 
 /*
  * Public pages in the first HTML response (3 Dec 2026, user request "ทำ pre-render หรือ SSR ให้หน้าสาธารณะ").
@@ -10,11 +11,19 @@ import { runnerEventPhase, type RunnerEventPhaseId } from '../src/utils/eventPha
  * The server now writes the public pages' text into index.html before sending it: the event list
  * on / and /events, and an event's own page on /events/<code>[/register|/shop|/results].
  *
+ * Thai by default; English at the same address with ?lang=en (3 Dec 2026, user request "ทำ
+ * pre-render ภาษาอังกฤษด้วย"). The English text is the app's own: event titles and organization
+ * names from their English fields, everything else through the app's dictionary (toEnglish), so
+ * a text the dictionary does not know stays Thai exactly as it does in the app. The app opens in
+ * English at a ?lang=en address too (src/i18n/index.tsx).
+ *
  * This is plain HTML inside <div id="root">, not the React tree: main.tsx mounts with createRoot,
  * which replaces it on the first render, so the app never hydrates against it and the two can
  * never disagree in a way that breaks the page. The text comes from the same visitor-scoped
  * snapshot /api/bootstrap gives a signed-out visitor, so nothing private reaches it.
  */
+
+export type PageLang = 'th' | 'en';
 
 /** Thai words for each runner-facing state; the same words as PHASE_LABEL in src/components/EventPhaseParts.tsx */
 const PHASE_LABEL: Record<RunnerEventPhaseId, string> = {
@@ -34,8 +43,71 @@ const PHASE_LABEL: Record<RunnerEventPhaseId, string> = {
   cancelled: 'ยกเลิกงาน',
 };
 
-const SITE_NAME = 'กระต่าย';
-const SITE_DESCRIPTION = 'รวมงานวิ่งทั่วประเทศไทย ดูรายละเอียดงาน ระยะ ราคา และสมัครวิ่งออนไลน์';
+/** this page's own words */
+const WORDS = {
+  th: {
+    siteName: 'กระต่าย',
+    homeTitle: 'กระต่าย — แพลตฟอร์มงานวิ่งและระบบบริหารผู้จัดงาน',
+    siteDescription: 'รวมงานวิ่งทั่วประเทศไทย ดูรายละเอียดงาน ระยะ ราคา และสมัครวิ่งออนไลน์',
+    allEvents: 'งานวิ่งทั้งหมด',
+    backToAll: '← งานวิ่งทั้งหมด',
+    noEvents: 'ยังไม่มีงานวิ่งที่เปิดให้ดูในตอนนี้',
+    notFound: 'ไม่พบงานวิ่งนี้',
+    distances: 'ระยะ',
+    fee: 'ค่าสมัคร',
+    status: 'สถานะ',
+    raceDay: 'วันแข่ง',
+    venue: 'สถานที่',
+    organizer: 'ผู้จัดงาน',
+    registration: 'ช่วงรับสมัคร',
+    kitPickup: 'รับอุปกรณ์',
+    distancesAndFees: 'ระยะและค่าสมัคร',
+    category: 'ประเภท',
+    distance: 'ระยะ',
+    startTime: 'เวลาปล่อยตัว',
+    about: 'เกี่ยวกับงาน',
+    highlights: 'ไฮไลต์',
+    schedule: 'กำหนดการ',
+    racePack: 'สิ่งที่ได้รับ',
+    register: 'สมัครวิ่งงานนี้',
+    otherLang: 'English',
+    km: (n: number) => `${n} กม.`,
+    clock: (t: string) => `${t} น.`,
+    baht: (n: string) => `${n} บาท`,
+    locale: 'th_TH',
+  },
+  en: {
+    siteName: 'Kratai',
+    homeTitle: 'Kratai — Running event platform and organizer management',
+    siteDescription: 'Running events across Thailand: event details, distances, prices and online registration.',
+    allEvents: 'All running events',
+    backToAll: '← All running events',
+    noEvents: 'There are no running events to show right now.',
+    notFound: 'Event not found',
+    distances: 'Distances',
+    fee: 'Entry fee',
+    status: 'Status',
+    raceDay: 'Race day',
+    venue: 'Venue',
+    organizer: 'Organizer',
+    registration: 'Registration',
+    kitPickup: 'Kit pickup',
+    distancesAndFees: 'Distances and entry fees',
+    category: 'Category',
+    distance: 'Distance',
+    startTime: 'Start time',
+    about: 'About the event',
+    highlights: 'Highlights',
+    schedule: 'Schedule',
+    racePack: 'Race pack',
+    register: 'Register for this event',
+    otherLang: 'ภาษาไทย',
+    km: (n: number) => `${n} km`,
+    clock: (t: string) => t,
+    baht: (n: string) => `THB ${n}`,
+    locale: 'en_US',
+  },
+} as const;
 
 /** pages of the app that belong to one account or one team: never indexed */
 const PRIVATE_PREFIXES = [
@@ -75,15 +147,29 @@ export function bangkokToday(now = Date.now()): string {
   return new Date(now + 7 * 3600_000).toISOString().slice(0, 10);
 }
 
-const THAI_DATE = new Intl.DateTimeFormat('th-TH', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
-/** "2026-12-13" as "13 ธ.ค. 2569", the way formatBasisDate() in src/utils/age.ts writes it in Thai */
-export function thaiDate(iso: string | undefined): string {
+const DATE_FORMAT: Record<PageLang, Intl.DateTimeFormat> = {
+  th: new Intl.DateTimeFormat('th-TH', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }),
+  en: new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }),
+};
+/** "2026-12-13" as "13 ธ.ค. 2569" / "13 Dec 2026", the way formatBasisDate() in src/utils/age.ts writes it */
+export function thaiDate(iso: string | undefined, lang: PageLang = 'th'): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso ?? '');
   if (!m) return '';
-  return THAI_DATE.format(new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))));
+  return DATE_FORMAT[lang].format(new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))));
 }
 
-const baht = (satang: number) => `${(satang / 100).toLocaleString('en-US', { maximumFractionDigits: 2 })} บาท`;
+/** everything a page needs to write itself in one language */
+function speaker(lang: PageLang) {
+  const w = WORDS[lang];
+  const t = (s: string | undefined): string => (!s ? '' : lang === 'en' ? toEnglish(s) : s);
+  const title = (e: RaceEvent) => (lang === 'en' && e.titleEn?.trim() ? e.titleEn : t(e.titleTh));
+  const orgName = (o: Organization) => (lang === 'en' && o.nameEn?.trim() ? o.nameEn : t(o.nameTh));
+  const money = (satang: number) => w.baht((satang / 100).toLocaleString('en-US', { maximumFractionDigits: 2 }));
+  /** an address on this site in this language */
+  const href = (p: string) => (lang === 'en' ? `${p}?lang=en` : p);
+  return { lang, w, t, title, orgName, money, href, date: (iso: string | undefined) => thaiDate(iso, lang) };
+}
+type Speaker = ReturnType<typeof speaker>;
 
 const eventPath = (e: RaceEvent) => `/events/${encodeURIComponent(e.code)}`;
 
@@ -99,25 +185,25 @@ function absolute(origin: string, url: string | undefined): string | undefined {
   return undefined; // data: URLs and the like are not worth a preview
 }
 
-function placeLine(e: RaceEvent): string {
-  return [e.venue, e.province].filter((s) => s && s.trim()).join(', ');
+function placeLine(e: RaceEvent, s: Speaker): string {
+  return [e.venue, e.province].filter((x) => x && x.trim()).map((x) => s.t(x)).join(', ');
 }
 
-function priceLine(e: RaceEvent): string {
+function priceLine(e: RaceEvent, s: Speaker): string {
   const prices = e.categories.map((c) => getCurrentTier(c)?.priceSatang).filter((n): n is number => typeof n === 'number');
   if (prices.length === 0) return '';
   const lo = Math.min(...prices);
   const hi = Math.max(...prices);
-  return lo === hi ? baht(lo) : `${baht(lo)} – ${baht(hi)}`;
+  return lo === hi ? s.money(lo) : `${s.money(lo)} – ${s.money(hi)}`;
 }
 
-function distancesLine(e: RaceEvent): string {
-  return e.categories.map((c) => `${c.distanceKm} กม.`).join(' / ');
+function distancesLine(e: RaceEvent, s: Speaker): string {
+  return e.categories.map((c) => s.w.km(c.distanceKm)).join(' / ');
 }
 
-function phaseText(e: RaceEvent, today: string): string {
+function phaseText(e: RaceEvent, today: string, s: Speaker): string {
   const p = runnerEventPhase(e, today);
-  return p ? PHASE_LABEL[p.id] : '';
+  return p ? s.t(PHASE_LABEL[p.id]) : '';
 }
 
 const STYLE = `<style id="prerender-style">
@@ -129,7 +215,14 @@ const STYLE = `<style id="prerender-style">
 .pr table{border-collapse:collapse;width:100%;background:#ffffff}.pr th,.pr td{text-align:left;padding:0.35rem 0.6rem;border-bottom:1px solid #e2e8f0}
 </style>`;
 
-function listBody(events: RaceEvent[], today: string): string {
+/** link to the same page in the other language */
+function langSwitch(pathname: string, s: Speaker): string {
+  const other = s.lang === 'en' ? pathname : `${pathname}?lang=en`;
+  const hreflang = s.lang === 'en' ? 'th' : 'en';
+  return `<p><a href="${esc(other)}" hreflang="${hreflang}" lang="${hreflang}">${esc(s.w.otherLang)}</a></p>`;
+}
+
+function listBody(events: RaceEvent[], today: string, s: Speaker, pathname: string): string {
   const shown = events
     .filter(pageShown)
     .slice()
@@ -142,99 +235,118 @@ function listBody(events: RaceEvent[], today: string): string {
     });
   const items = shown
     .map((e) => {
+      const place = placeLine(e, s);
+      const dist = distancesLine(e, s);
+      const price = priceLine(e, s);
+      const phase = phaseText(e, today, s);
       const lines = [
-        `<p class="pr-meta">${esc(thaiDate(e.eventDate))}${placeLine(e) ? ` · ${esc(placeLine(e))}` : ''}</p>`,
-        distancesLine(e) ? `<p class="pr-meta">ระยะ: ${esc(distancesLine(e))}${priceLine(e) ? ` · ค่าสมัคร ${esc(priceLine(e))}` : ''}</p>` : '',
-        phaseText(e, today) ? `<p class="pr-meta">สถานะ: ${esc(phaseText(e, today))}</p>` : '',
-        e.tagline ? `<p>${esc(e.tagline)}</p>` : '',
+        `<p class="pr-meta">${esc(s.date(e.eventDate))}${place ? ` · ${esc(place)}` : ''}</p>`,
+        dist ? `<p class="pr-meta">${esc(s.w.distances)}: ${esc(dist)}${price ? ` · ${esc(s.w.fee)} ${esc(price)}` : ''}</p>` : '',
+        phase ? `<p class="pr-meta">${esc(s.w.status)}: ${esc(phase)}</p>` : '',
+        e.tagline ? `<p>${esc(s.t(e.tagline))}</p>` : '',
       ].join('');
-      return `<li><h2><a href="${esc(eventPath(e))}">${esc(e.titleTh)}</a></h2>${lines}</li>`;
+      return `<li><h2><a href="${esc(s.href(eventPath(e)))}">${esc(s.title(e))}</a></h2>${lines}</li>`;
     })
     .join('');
-  return `<main class="pr"><h1>งานวิ่งทั้งหมด</h1><p>${esc(SITE_DESCRIPTION)}</p>${
-    shown.length ? `<ul class="pr-list">${items}</ul>` : '<p>ยังไม่มีงานวิ่งที่เปิดให้ดูในตอนนี้</p>'
+  return `<main class="pr" lang="${s.lang}">${langSwitch(pathname, s)}<h1>${esc(s.w.allEvents)}</h1><p>${esc(s.w.siteDescription)}</p>${
+    shown.length ? `<ul class="pr-list">${items}</ul>` : `<p>${esc(s.w.noEvents)}</p>`
   }</main>`;
 }
 
-function detailBody(e: RaceEvent, org: Organization | undefined, today: string): string {
+function detailBody(e: RaceEvent, org: Organization | undefined, today: string, s: Speaker, pathname: string): string {
+  const { w } = s;
   const parts: string[] = [];
-  parts.push(`<p><a href="/events">← งานวิ่งทั้งหมด</a></p>`);
+  parts.push(langSwitch(pathname, s));
+  parts.push(`<p><a href="${esc(s.href('/events'))}">${esc(w.backToAll)}</a></p>`);
   if (e.coverImageUrl && !e.coverImageUrl.startsWith('data:')) {
-    parts.push(`<img src="${esc(e.coverImageUrl)}" alt="${esc(e.coverImageAlt || e.titleTh)}" width="960" height="400">`);
+    parts.push(`<img src="${esc(e.coverImageUrl)}" alt="${esc(e.coverImageAlt ? s.t(e.coverImageAlt) : s.title(e))}" width="960" height="400">`);
   }
-  parts.push(`<h1>${esc(e.titleTh)}</h1>`);
-  if (e.tagline) parts.push(`<p>${esc(e.tagline)}</p>`);
+  parts.push(`<h1>${esc(s.title(e))}</h1>`);
+  if (e.tagline) parts.push(`<p>${esc(s.t(e.tagline))}</p>`);
   const facts: string[] = [];
-  facts.push(`<li>วันแข่ง: ${esc(thaiDate(e.eventDate))}</li>`);
-  if (placeLine(e)) facts.push(`<li>สถานที่: ${esc(placeLine(e))}</li>`);
-  if (org) facts.push(`<li>ผู้จัดงาน: ${esc(org.nameTh)}</li>`);
-  if (phaseText(e, today)) facts.push(`<li>สถานะ: ${esc(phaseText(e, today))}</li>`);
-  if (e.registrationPeriodLabel) facts.push(`<li>ช่วงรับสมัคร: ${esc(e.registrationPeriodLabel)}</li>`);
-  if (e.kitPickupWindow) facts.push(`<li>รับอุปกรณ์: ${esc(e.kitPickupWindow)}</li>`);
+  facts.push(`<li>${esc(w.raceDay)}: ${esc(s.date(e.eventDate))}</li>`);
+  const place = placeLine(e, s);
+  if (place) facts.push(`<li>${esc(w.venue)}: ${esc(place)}</li>`);
+  if (org) facts.push(`<li>${esc(w.organizer)}: ${esc(s.orgName(org))}</li>`);
+  const phase = phaseText(e, today, s);
+  if (phase) facts.push(`<li>${esc(w.status)}: ${esc(phase)}</li>`);
+  if (e.registrationPeriodLabel) facts.push(`<li>${esc(w.registration)}: ${esc(s.t(e.registrationPeriodLabel))}</li>`);
+  if (e.kitPickupWindow) facts.push(`<li>${esc(w.kitPickup)}: ${esc(s.t(e.kitPickupWindow))}</li>`);
   parts.push(`<ul>${facts.join('')}</ul>`);
 
   if (e.categories.length) {
     const rows = e.categories
       .map((c) => {
         const tier = getCurrentTier(c);
-        return `<tr><td>${esc(c.name)}</td><td>${esc(c.distanceKm)} กม.</td><td>${esc(c.startTimeLocal)} น.</td><td>${
-          tier ? `${esc(baht(tier.priceSatang))}${tier.label ? ` (${esc(tier.label)})` : ''}` : ''
+        return `<tr><td>${esc(s.t(c.name))}</td><td>${esc(w.km(c.distanceKm))}</td><td>${esc(w.clock(c.startTimeLocal))}</td><td>${
+          tier ? `${esc(s.money(tier.priceSatang))}${tier.label ? ` (${esc(s.t(tier.label))})` : ''}` : ''
         }</td></tr>`;
       })
       .join('');
     parts.push(
-      `<h2>ระยะและค่าสมัคร</h2><table><thead><tr><th>ประเภท</th><th>ระยะ</th><th>เวลาปล่อยตัว</th><th>ค่าสมัคร</th></tr></thead><tbody>${rows}</tbody></table>`
+      `<h2>${esc(w.distancesAndFees)}</h2><table><thead><tr><th>${esc(w.category)}</th><th>${esc(w.distance)}</th><th>${esc(w.startTime)}</th><th>${esc(w.fee)}</th></tr></thead><tbody>${rows}</tbody></table>`
     );
   }
   const about = (e.overviewParagraphs ?? []).filter((p) => p.trim());
-  if (about.length) parts.push(`<h2>เกี่ยวกับงาน</h2>${about.map((p) => `<p>${esc(p)}</p>`).join('')}`);
+  if (about.length) parts.push(`<h2>${esc(w.about)}</h2>${about.map((p) => `<p>${esc(s.t(p))}</p>`).join('')}`);
   const highlights = (e.highlights ?? []).filter((h) => h.trim());
-  if (highlights.length) parts.push(`<h2>ไฮไลต์</h2><ul>${highlights.map((h) => `<li>${esc(h)}</li>`).join('')}</ul>`);
-  const schedule = (e.scheduleItems ?? []).filter((s) => s.title?.trim() || s.timeLabel?.trim());
+  if (highlights.length) parts.push(`<h2>${esc(w.highlights)}</h2><ul>${highlights.map((h) => `<li>${esc(s.t(h))}</li>`).join('')}</ul>`);
+  const schedule = (e.scheduleItems ?? []).filter((i) => i.title?.trim() || i.timeLabel?.trim());
   if (schedule.length) {
     parts.push(
-      `<h2>กำหนดการ</h2><ul>${schedule
-        .map((s) => `<li><strong>${esc(s.timeLabel)}</strong> ${esc(s.title)}${s.detail ? ` — ${esc(s.detail)}` : ''}</li>`)
+      `<h2>${esc(w.schedule)}</h2><ul>${schedule
+        .map((i) => `<li><strong>${esc(s.t(i.timeLabel))}</strong> ${esc(s.t(i.title))}${i.detail ? ` — ${esc(s.t(i.detail))}` : ''}</li>`)
         .join('')}</ul>`
     );
   }
   const pack = (e.racePackItems ?? []).filter((i) => i.title?.trim());
   if (pack.length) {
     parts.push(
-      `<h2>สิ่งที่ได้รับ</h2><ul>${pack
-        .map((i) => `<li><strong>${esc(i.title)}</strong>${i.detail ? ` — ${esc(i.detail)}` : ''}${i.scope ? ` (${esc(i.scope)})` : ''}</li>`)
+      `<h2>${esc(w.racePack)}</h2><ul>${pack
+        .map((i) => `<li><strong>${esc(s.t(i.title))}</strong>${i.detail ? ` — ${esc(s.t(i.detail))}` : ''}${i.scope ? ` (${esc(s.t(i.scope))})` : ''}</li>`)
         .join('')}</ul>`
     );
   }
-  const phase = runnerEventPhase(e, today);
-  if (phase?.canRegister) parts.push(`<p><a href="${esc(eventPath(e))}/register">สมัครวิ่งงานนี้</a></p>`);
-  return `<main class="pr">${parts.join('')}</main>`;
+  if (runnerEventPhase(e, today)?.canRegister) parts.push(`<p><a href="${esc(s.href(`${eventPath(e)}/register`))}">${esc(w.register)}</a></p>`);
+  return `<main class="pr" lang="${s.lang}">${parts.join('')}</main>`;
 }
 
-function eventJsonLd(e: RaceEvent, org: Organization | undefined, origin: string) {
+function eventJsonLd(e: RaceEvent, org: Organization | undefined, origin: string, s: Speaker) {
   const statusMap: Partial<Record<RaceEvent['status'], string>> = {
     cancelled: 'https://schema.org/EventCancelled',
     suspended: 'https://schema.org/EventPostponed',
   };
   const image = absolute(origin, e.coverImageUrl);
+  const other = s.lang === 'en' ? e.titleTh : e.titleEn;
   return {
     '@context': 'https://schema.org',
     '@type': 'SportsEvent',
-    name: e.titleTh,
-    alternateName: e.titleEn || undefined,
-    description: e.tagline || undefined,
+    name: s.title(e),
+    alternateName: other && other !== s.title(e) ? other : undefined,
+    description: e.tagline ? s.t(e.tagline) : undefined,
+    inLanguage: s.lang,
     startDate: e.eventDate,
     eventStatus: statusMap[e.status] ?? 'https://schema.org/EventScheduled',
     eventAttendanceMode: 'https://schema.org/OfflineEventAttendanceMode',
-    location: { '@type': 'Place', name: e.venue || e.province, address: { '@type': 'PostalAddress', addressRegion: e.province, addressCountry: 'TH' } },
+    location: {
+      '@type': 'Place',
+      name: s.t(e.venue || e.province),
+      address: { '@type': 'PostalAddress', addressRegion: s.t(e.province), addressCountry: 'TH' },
+    },
     image: image ? [image] : undefined,
-    url: origin + eventPath(e),
-    organizer: org ? { '@type': 'Organization', name: org.nameTh } : undefined,
+    url: origin + s.href(eventPath(e)),
+    organizer: org ? { '@type': 'Organization', name: s.orgName(org) } : undefined,
     offers: e.categories
       .map((c) => {
         const tier = getCurrentTier(c);
         return tier
-          ? { '@type': 'Offer', name: c.name, price: (tier.priceSatang / 100).toFixed(2), priceCurrency: 'THB', url: `${origin}${eventPath(e)}/register` }
+          ? {
+              '@type': 'Offer',
+              name: s.t(c.name),
+              price: (tier.priceSatang / 100).toFixed(2),
+              priceCurrency: 'THB',
+              url: origin + s.href(`${eventPath(e)}/register`),
+            }
           : null;
       })
       .filter(Boolean),
@@ -244,59 +356,87 @@ function eventJsonLd(e: RaceEvent, org: Organization | undefined, origin: string
 interface Head {
   title: string;
   description: string;
-  canonical?: string;
+  /** the page's address without ?lang, for canonical and the language alternates */
+  path?: string;
   image?: string;
   noindex?: boolean;
   jsonLd?: unknown;
   ogType?: string;
 }
 
-function headTags(h: Head): string {
+function headTags(h: Head, origin: string, s: Speaker): string {
   const tags = [
     `<meta name="description" content="${esc(h.description)}">`,
-    `<meta property="og:site_name" content="${esc(SITE_NAME)}">`,
+    `<meta property="og:site_name" content="${esc(s.w.siteName)}">`,
     `<meta property="og:title" content="${esc(h.title)}">`,
     `<meta property="og:description" content="${esc(h.description)}">`,
     `<meta property="og:type" content="${esc(h.ogType ?? 'website')}">`,
-    `<meta property="og:locale" content="th_TH">`,
+    `<meta property="og:locale" content="${s.w.locale}">`,
     `<meta name="twitter:card" content="${h.image ? 'summary_large_image' : 'summary'}">`,
   ];
-  if (h.canonical) tags.push(`<link rel="canonical" href="${esc(h.canonical)}">`, `<meta property="og:url" content="${esc(h.canonical)}">`);
+  if (h.path) {
+    const canonical = origin + s.href(h.path);
+    tags.push(
+      `<link rel="canonical" href="${esc(canonical)}">`,
+      `<meta property="og:url" content="${esc(canonical)}">`,
+      `<link rel="alternate" hreflang="th" href="${esc(origin + h.path)}">`,
+      `<link rel="alternate" hreflang="en" href="${esc(`${origin}${h.path}?lang=en`)}">`,
+      `<link rel="alternate" hreflang="x-default" href="${esc(origin + h.path)}">`
+    );
+  }
   if (h.image) tags.push(`<meta property="og:image" content="${esc(h.image)}">`);
   if (h.noindex) tags.push('<meta name="robots" content="noindex">');
   if (h.jsonLd) tags.push(`<script type="application/ld+json">${jsonForScript(h.jsonLd)}</script>`);
   return tags.join('\n    ');
 }
 
-/** index.html with the page's own title, head tags and (for public pages) text in #root */
-function fill(indexHtml: string, head: Head, body: string | null): string {
-  let out = indexHtml.replace(/<title>[\s\S]*?<\/title>/, `<title>${esc(head.title)}</title>`);
-  out = out.replace('</head>', `    ${headTags(head)}\n    ${body ? STYLE : ''}\n  </head>`);
+/** index.html with the page's language, title, head tags and (for public pages) text in #root */
+function fill(indexHtml: string, head: Head, body: string | null, origin: string, s: Speaker): string {
+  let out = indexHtml.replace(/<html lang="[^"]*"/, `<html lang="${s.lang}"`);
+  out = out.replace(/<title>[\s\S]*?<\/title>/, `<title>${esc(head.title)}</title>`);
+  out = out.replace('</head>', `    ${headTags(head, origin, s)}\n    ${body ? STYLE : ''}\n  </head>`);
   if (body) out = out.replace(/<div id="root"><\/div>/, `<div id="root">${body}</div>`);
   return out;
+}
+
+/** the language a request asks for: ?lang=en, else Thai */
+export function pageLang(query: unknown): PageLang {
+  return query === 'en' ? 'en' : 'th';
 }
 
 /**
  * The HTML to send for a GET of `pathname`.
  * @param origin the site's own address, e.g. https://kratai.hybrid.run (no trailing slash)
  */
-export function renderPage(indexHtml: string, pathname: string, data: PublicData, origin: string, now = Date.now()): Rendered {
+export function renderPage(
+  indexHtml: string,
+  pathname: string,
+  data: PublicData,
+  origin: string,
+  now = Date.now(),
+  lang: PageLang = 'th'
+): Rendered {
+  const s = speaker(lang);
+  const { w } = s;
   const today = bangkokToday(now);
-  const clean = (pathname.replace(/\/+$/, '') || '/').toLowerCase();
-  const homeTitle = `${SITE_NAME} — แพลตฟอร์มงานวิ่งและระบบบริหารผู้จัดงาน`;
+  const trimmed = pathname.replace(/\/+$/, '') || '/';
+  const clean = trimmed.toLowerCase();
 
   if (clean === '/' || clean === '/events' || clean === '/calendar') {
+    const path = clean === '/calendar' ? '/' : clean;
     return {
       status: 200,
       html: fill(
         indexHtml,
-        { title: clean === '/' ? homeTitle : `งานวิ่งทั้งหมด — ${SITE_NAME}`, description: SITE_DESCRIPTION, canonical: `${origin}${clean === '/calendar' ? '/' : clean}` },
-        listBody(data.events, today)
+        { title: clean === '/' ? w.homeTitle : `${w.allEvents} — ${w.siteName}`, description: w.siteDescription, path },
+        listBody(data.events, today, s, path),
+        origin,
+        s
       ),
     };
   }
 
-  const m = /^\/events\/([^/]+)(?:\/(register|register-b|shop|results))?$/.exec(pathname.replace(/\/+$/, ''));
+  const m = /^\/events\/([^/]+)(?:\/(register|register-b|shop|results))?$/.exec(trimmed);
   if (m) {
     let slug = m[1];
     try {
@@ -308,26 +448,31 @@ export function renderPage(indexHtml: string, pathname: string, data: PublicData
     if (!ev || !pageShown(ev)) {
       return {
         status: 404,
-        html: fill(indexHtml, { title: `ไม่พบงานวิ่งนี้ — ${SITE_NAME}`, description: SITE_DESCRIPTION, noindex: true }, null),
+        html: fill(indexHtml, { title: `${w.notFound} — ${w.siteName}`, description: w.siteDescription, noindex: true }, null, origin, s),
       };
     }
     const org = data.organizations.find((o) => o.id === ev.organizationId);
-    const desc = [ev.tagline, `${thaiDate(ev.eventDate)}${placeLine(ev) ? ` · ${placeLine(ev)}` : ''}`, distancesLine(ev) && `ระยะ ${distancesLine(ev)}`]
+    const place = placeLine(ev, s);
+    const dist = distancesLine(ev, s);
+    const desc = [ev.tagline ? s.t(ev.tagline) : '', `${s.date(ev.eventDate)}${place ? ` · ${place}` : ''}`, dist && `${w.distances} ${dist}`]
       .filter(Boolean)
       .join(' · ');
+    const path = eventPath(ev);
     return {
       status: 200,
       html: fill(
         indexHtml,
         {
-          title: `${ev.titleTh} — ${SITE_NAME}`,
+          title: `${s.title(ev)} — ${w.siteName}`,
           description: desc.slice(0, 300),
-          canonical: origin + eventPath(ev),
+          path,
           image: absolute(origin, ev.coverImageUrl),
-          jsonLd: eventJsonLd(ev, org, origin),
+          jsonLd: eventJsonLd(ev, org, origin, s),
           ogType: 'article',
         },
-        detailBody(ev, org, today)
+        detailBody(ev, org, today, s, path),
+        origin,
+        s
       ),
     };
   }
@@ -335,7 +480,7 @@ export function renderPage(indexHtml: string, pathname: string, data: PublicData
   const isPrivate = PRIVATE_PREFIXES.some((p) => clean === p || clean.startsWith(`${p}/`));
   return {
     status: 200,
-    html: fill(indexHtml, { title: homeTitle, description: SITE_DESCRIPTION, noindex: isPrivate }, null),
+    html: fill(indexHtml, { title: w.homeTitle, description: w.siteDescription, noindex: isPrivate }, null, origin, s),
   };
 }
 
@@ -350,11 +495,15 @@ export function robotsTxt(origin: string): string {
   ].join('\n');
 }
 
+/** every public page in both languages, each entry naming its other-language twin */
 export function sitemapXml(origin: string, events: RaceEvent[]): string {
-  const urls = [`${origin}/`, ...events.filter(pageShown).map((e) => origin + eventPath(e))];
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls
-    .map((u) => `  <url><loc>${esc(u)}</loc></url>`)
-    .join('\n')}\n</urlset>\n`;
+  const paths = ['/', ...events.filter(pageShown).map(eventPath)];
+  const entry = (loc: string, path: string) =>
+    `  <url><loc>${esc(loc)}</loc>` +
+    `<xhtml:link rel="alternate" hreflang="th" href="${esc(origin + path)}"/>` +
+    `<xhtml:link rel="alternate" hreflang="en" href="${esc(`${origin}${path}?lang=en`)}"/></url>`;
+  const urls = paths.flatMap((p) => [entry(origin + p, p), entry(`${origin}${p}?lang=en`, p)]);
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${urls.join('\n')}\n</urlset>\n`;
 }
 
 /**

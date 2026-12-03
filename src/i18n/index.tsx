@@ -7,6 +7,13 @@ const LANG_STORAGE_KEY = 'kratai_v2_lang';
 
 function readInitialLang(): Lang {
   try {
+    // ?lang=en / ?lang=th picks the language and keeps it (3 Dec 2026): the server pre-renders the
+    // public pages in English at these addresses (server/prerender.ts), so the app must agree
+    const asked = new URLSearchParams(window.location.search).get('lang');
+    if (asked === 'th' || asked === 'en') {
+      window.localStorage.setItem(LANG_STORAGE_KEY, asked);
+      return asked;
+    }
     const saved = window.localStorage.getItem(LANG_STORAGE_KEY);
     if (saved === 'th' || saved === 'en') return saved;
   } catch {
@@ -49,8 +56,13 @@ function getCompiledTemplates(): CompiledTemplate[] {
   return compiledTemplates;
 }
 
-function lookup(th: string, depth = 0): string {
+function lookup(th: string): string {
   if (currentLang === 'th' || !th) return th;
+  return lookupEn(th);
+}
+
+function lookupEn(th: string, depth = 0): string {
+  if (!th) return th;
   const direct = EN_DICT[th];
   if (direct !== undefined) return direct;
   const norm = normalizeKey(th);
@@ -69,7 +81,7 @@ function lookup(th: string, depth = 0): string {
     if (m) {
       const translated = tpl.enTemplate.replace(/\{(\d+)\}/g, (_, idxStr: string) => {
         const captured = m[Number(idxStr) + 1] ?? '';
-        return lookup(captured, depth + 1);
+        return lookupEn(captured, depth + 1);
       });
       if (dynamicMissCache.size < 1000) dynamicMissCache.set(norm, translated);
       const lead = th.match(/^\s*/)?.[0] ?? '';
@@ -96,6 +108,11 @@ export function txf(template: string, ...args: unknown[]): string {
     const v = args[Number(i)];
     return v === undefined || v === null ? '' : String(tx(v as string));
   });
+}
+
+/** English for a Thai text whatever language is showing; Thai when there is no translation (server pre-render) */
+export function toEnglish(th: string): string {
+  return lookupEn(th);
 }
 
 /**
