@@ -3,7 +3,9 @@
   "detector": {
     "ignoreRules": [],
     "ignoreFiles": [
-      "output/form-block-panel-mockup/index.html"
+      "output/form-block-panel-mockup/index.html",
+      "output/size-sets-mockup/index.html",
+      "output/size-tabs-mockup/index.html"
     ],
     "ignoreValues": []
   }
