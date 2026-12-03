@@ -55,6 +55,7 @@ import { formGate } from '../src/data/publishState';
 import { registerPublishingRoutes, runDuePublishes, type PublishingDeps } from './publishing';
 import { scopeSnapshot, withoutSecrets, type Viewer } from './scope';
 import { AVATAR_MAX_DATA_URL_CHARS, MAX_EMERGENCY_CONTACTS } from '../src/data/runnerProfileDefaults';
+import { renderPage, robotsTxt, siteOrigin, sitemapXml } from './prerender';
 import { firstFriendContactProblem, friendContactProblems } from '../src/utils/friendContact';
 import { cloneCustomFieldsSchema, isTotalQuotaEnabled, validateQuotaUpdate } from '../src/utils/eventConfig';
 import {
@@ -4913,10 +4914,33 @@ const INDEX_HTML_PATH = path.join(DIST_DIR, 'index.html');
 
 if (process.env.SERVE_STATIC === '1' || process.env.NODE_ENV === 'production') {
   if (fs.existsSync(INDEX_HTML_PATH)) {
-    app.use(express.static(DIST_DIR));
+    // public pages carry their text in the first response (server/prerender.ts, 3 Dec 2026)
+    const indexHtml = fs.readFileSync(INDEX_HTML_PATH, 'utf8');
+    const originOf = (req: Request) => siteOrigin(req.get('host'), req.get('x-forwarded-proto'));
+    const visitorView = () => scopeSnapshot(readSystemState(), { user: null, adminScope: false, sandbox: false });
+    app.get('/robots.txt', (req, res) => {
+      res.type('text/plain').send(robotsTxt(originOf(req)));
+    });
+    app.get('/sitemap.xml', (req, res) => {
+      res.type('application/xml').send(sitemapXml(originOf(req), visitorView().events));
+    });
+    // index: false, so "/" goes through the pre-render too instead of the bare index.html
+    app.use(express.static(DIST_DIR, { index: false }));
     app.use((req, res, next) => {
-      if (req.method === 'GET' && !req.path.startsWith('/api/')) {
-        res.sendFile(INDEX_HTML_PATH);
+      if ((req.method === 'GET' || req.method === 'HEAD') && !req.path.startsWith('/api/')) {
+        // a request for a missing file (an old hashed asset) is not a page
+        if (path.extname(req.path) && !req.path.startsWith('/events/')) {
+          res.status(404).end();
+          return;
+        }
+        let page: { html: string; status: number };
+        try {
+          page = renderPage(indexHtml, req.path, visitorView(), originOf(req));
+        } catch (err) {
+          console.error('[prerender] fell back to the plain page:', err);
+          page = { html: indexHtml, status: 200 };
+        }
+        res.status(page.status).type('html').set('Cache-Control', 'no-cache').send(page.html);
         return;
       }
       next();
