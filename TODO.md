@@ -695,8 +695,7 @@
 
 คำสั่งผู้ใช้ "ทำ pre-render หรือ SSR ให้หน้าสาธารณะ" — รายละเอียดใน README หัวข้อ "หน้าสาธารณะอ่านได้โดยไม่ต้องรัน JavaScript"
 - [x] เซิร์ฟเวอร์ใส่เนื้อหารายการงานและหน้ารายละเอียดงานลงใน HTML แรก พร้อม meta / Open Graph / JSON-LD, `robots.txt`, `sitemap.xml` (`server/prerender.ts`) — ตรวจ: `server/prerender.test.ts` 7 กรณี (`npm test` 38/38), typecheck, build, เปิดเซิร์ฟเวอร์ในเครื่องแบบ `SERVE_STATIC=1` แล้ว `curl` ได้รายการ 17 งานและรายละเอียดงานครบ, รหัสงานที่ไม่มี 404, ไฟล์ asset เก่า 404, ภาพปก 200, เบราว์เซอร์: React แทนที่เนื้อหา pre-render ได้ ไม่มี error ใน console
-- [ ] deploy ขึ้น VM แล้วตรวจจากอินเทอร์เน็ตด้วยตัวดึงหน้าเว็บที่ไม่รัน JavaScript
-- [ ] (ไม่บังคับ) ตั้ง `PUBLIC_SITE_URL=https://kratai.hybrid.run` ใน service `runevent` ถ้าลิงก์ใน `sitemap.xml` ออกมาเป็น `http`
+- [x] deploy commit `e96c62d` ขึ้นตัวจริงและ `:3002` (3 ธ.ค. 2026 ตามคำสั่งผู้ใช้ "Ship it") — ตรวจจากอินเทอร์เน็ต: ตัวดึงหน้าเว็บของ Claude (ไม่รัน JavaScript) อ่าน `/events` ได้ 17 งาน และหน้า `/events/EVT-CMI-2601` ได้วันแข่ง สถานที่ ผู้จัด ระยะกับค่าสมัครครบ, `canonical` / `og:image` / `sitemap.xml` เป็น `https://kratai.hybrid.run` (gate ส่ง `X-Forwarded-Proto https` จึงไม่ต้องตั้ง `PUBLIC_SITE_URL` ตอนรัน), รหัสงานที่ไม่มี 404, ภาพปก 200, `sandboxTools: true` เหมือนเดิม; `:3002` หน้าแรกและ `/admin/` 200 — สำรองก่อน deploy: `data/` และ `data-demo/backup-pre-prerender-20261203-0817.sqlite`
 - [ ] ตัดสินใจภายหลัง: ใส่เนื้อหาภาษาอังกฤษ (ตอนนี้ pre-render เป็นภาษาไทยอย่างเดียว) และหน้าร้านสินค้า `/events/<รหัส>/shop` แสดงรายการสินค้า (ตอนนี้แสดงรายละเอียดงาน)
 
 
