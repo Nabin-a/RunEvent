@@ -1559,9 +1559,13 @@ export function RegistrationLabView({
   const extraFields = placedFields.filter(
     (f) => page && f.stepKey === page.id && !isContentField(f) && fieldShown(f, answers, { raceDistance: category?.code, shirtSize })
   );
-  const isAnswered = (v: unknown) => v !== undefined && v !== null && v !== '' && v !== false;
+  // a group head says "ครบ" only when every field shown in it has an answer, optional ones too
+  // (3 Dec 2026, user request "ครบก็ต่อเมื่อกรอกครบทุก field ที่อยู่ในนั้น"); one empty field, required
+  // or not, keeps it "ยังไม่ครบ". What may be sent (the required checks) is unchanged.
+  const isAnswered = (v: unknown) =>
+    v !== undefined && v !== null && v !== false && (typeof v === 'string' ? v.trim() !== '' : Array.isArray(v) ? v.length > 0 : true);
   const extraAnswered = extraFields.filter((f) => isAnswered(answers[f.id])).length;
-  const extraDone = extraFields.every((f) => !f.required || isAnswered(answers[f.id]));
+  const extraDone = extraFields.every((f) => isAnswered(answers[f.id]));
   const generalDone = Boolean(
     // a group order picks the distance inside this group (30 Nov 2026)
     (!group || picked) &&
@@ -1570,15 +1574,15 @@ export function RegistrationLabView({
       emergencyName.trim() &&
       emergencyRelation.trim() &&
       emergencyPhone.trim() &&
-      (!dobRequired || dob) &&
       (!ageCheck || ageCheck.eligible) &&
-      // the standard set's fields the organizer made required (30 Nov 2026)
-      (!stdNeed('nameTh') || (firstTh.trim() && lastTh.trim())) &&
-      (!stdNeed('nickname') || nickTh.trim()) &&
-      (!stdNeed('gender') || gender === 'ชาย' || gender === 'หญิง') &&
-      (!stdNeed('phone') || phone.trim() || (forSelf === true && profile?.phone)) &&
-      (!stdNeed('idDoc') || idNumber.trim()) &&
-      (forSelf !== false || (phone.trim() && email.trim()))
+      // every standard field the organizer shows, filled
+      (!stdOn('nameTh') || (firstTh.trim() && lastTh.trim())) &&
+      (!stdOn('nickname') || (nickTh.trim() && nickEn.trim())) &&
+      (!stdOn('dob') || dob) &&
+      (!stdOn('gender') || gender === 'ชาย' || gender === 'หญิง') &&
+      phone.trim() &&
+      (!stdOn('idDoc') || idNumber.trim()) &&
+      (forSelf !== false || email.trim())
   );
   const generalSummary = [
     group && picked && category ? tx(category.name) : '',
@@ -2560,7 +2564,7 @@ export function RegistrationLabView({
                           icon={<IconLedger size={18} />}
                           title={pg.title}
                           summary={txf('ตอบแล้ว {0} จาก {1} ข้อ', answered, asked.length)}
-                          done={asked.every((f) => !f.required || isAnswered(answers[f.id]))}
+                          done={asked.every((f) => isAnswered(answers[f.id]))}
                           todo="ยังไม่ครบ"
                         >
                           <section className="reg-lab-section reg-lab-custom">
